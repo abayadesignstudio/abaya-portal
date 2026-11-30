@@ -13,8 +13,8 @@ import base64, json, os, subprocess, sys, time, urllib.request, urllib.error
 import jwt  # PyJWT
 
 API = 'https://api.appstoreconnect.apple.com/v1'
-APP_ID, WIDGET_ID = 'com.abayadesignstudio.portal', 'com.abayadesignstudio.portal.widgets'
-PROFILES = {APP_ID: 'Abaya CI App', WIDGET_ID: 'Abaya CI Widgets'}
+APP_ID, WIDGET_ID, SHARE_ID = 'com.abayadesignstudio.portal', 'com.abayadesignstudio.portal.widgets', 'com.abayadesignstudio.portal.share'
+PROFILES = {APP_ID: 'Abaya CI App', WIDGET_ID: 'Abaya CI Widgets', SHARE_ID: 'Abaya CI Share'}
 CERT_CN = 'Abaya CI'
 WORK = os.environ['WORK']
 
@@ -47,7 +47,7 @@ def sh(*args, **kw):
 
 # 1. Bundle IDs
 ids = {}
-for ident, name in ((APP_ID, 'Abaya Portal'), (WIDGET_ID, 'Abaya Widgets')):
+for ident, name in ((APP_ID, 'Abaya Portal'), (WIDGET_ID, 'Abaya Widgets'), (SHARE_ID, 'Abaya Share')):
     found = [b for b in call('GET', f'/bundleIds?filter[identifier]={ident}&limit=200')['data'] if b['attributes']['identifier'] == ident]
     if found:
         ids[ident] = found[0]['id']

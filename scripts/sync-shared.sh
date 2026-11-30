@@ -6,5 +6,5 @@ for f in send-invoice track-open invoice-public reminders daily-digest send-upda
 done
 for f in send-invoice reminders; do cp _shared/invoice-mail.ts "$f/invoice-mail.ts"; done
 for f in daily-digest send-update; do cp _shared/update-mail.ts "$f/update-mail.ts"; done
-for f in google-oauth task-sync calendar-feed calendar-event email-sync; do cp _shared/google.ts "$f/google.ts"; done
+for f in google-oauth task-sync calendar-feed calendar-event email-sync widget; do cp _shared/google.ts "$f/google.ts"; done
 for f in invoice-pay stripe-webhook; do cp _shared/stripe.ts "$f/stripe.ts"; done

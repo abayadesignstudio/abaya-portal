@@ -80,6 +80,7 @@ jobs:
             <key>provisioningProfiles</key><dict>
               <key>com.abayadesignstudio.portal</key><string>Abaya CI App</string>
               <key>com.abayadesignstudio.portal.widgets</key><string>Abaya CI Widgets</string>
+              <key>com.abayadesignstudio.portal.share</key><string>Abaya CI Share</string>
             </dict>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>

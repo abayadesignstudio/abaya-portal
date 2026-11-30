@@ -58,6 +58,7 @@ targets:
           PROVISIONING_PROFILE_SPECIFIER: Abaya CI App
     dependencies:
       - target: AbayaWidgets
+      - target: AbayaShare
     scheme: {}
   AbayaWidgets:
     type: app-extension
@@ -85,3 +86,36 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Abaya CI Widgets
+  AbayaShare:
+    type: app-extension
+    platform: iOS
+    sources: [Share, Shared/WidgetLink.swift]
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: Abaya
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppIdentifierPrefix: $(AppIdentifierPrefix)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+            NSExtensionJavaScriptPreprocessingFile: Selection
+    entitlements:
+      path: Share/AbayaShare.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)com.abayadesignstudio.shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.abayadesignstudio.portal.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Abaya CI Share

@@ -3,8 +3,11 @@
 //   POST { action: 'register' }  with the user's JWT                → { token }   (stored hashed; one per device label)
 //   POST { action: 'feed' }      header x-widget-token               → { timer, recent, items }
 //   POST { action: 'start'|'pause'|'resume'|'stop' } header x-widget-token → { ok } then the widget reloads
+//   POST { action: 'share-options' } header x-widget-token             → { projects, people } for the share sheet
+//   POST { action: 'share', item: { kind, title, ... } } header x-widget-token → { ok, message }
+//        The iPhone share sheet ("Share → Abaya"): adds an event (Google Calendar), task, milestone, deliverable or project note.
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import { accessToken, listEvents } from './google.ts'
+import { accessToken, listEvents, writeEvent, pushTask, googleConfigured } from './google.ts'
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-widget-token', 'Access-Control-Allow-Methods': 'POST, OPTIONS' }
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
@@ -130,12 +133,98 @@ async function act(db: SupabaseClient, me: string, action: string) {
   }
 }
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/, TIME = /^\d{2}:\d{2}$/
+const addDay = (d: string, n: number) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+const clip = (v: unknown, n: number) => String(v ?? '').trim().slice(0, n)
+
+async function shareOptions(db: SupabaseClient, me: string) {
+  const [{ data: ps }, { data: recent }, { data: people }] = await Promise.all([
+    db.from('projects').select('id, number, name, sector').in('status', ['active', 'paused']).order('number', { ascending: false }),
+    db.from('time_entries').select('project_id').eq('profile_id', me).order('created_at', { ascending: false }).limit(120),
+    db.from('profiles').select('id, full_name').in('role', ['admin', 'staff']).order('full_name'),
+  ])
+  const order: string[] = []
+  for (const r of (recent ?? []) as { project_id: string }[]) if (!order.includes(r.project_id)) order.push(r.project_id)
+  // deno-lint-ignore no-explicit-any
+  const projects = ((ps ?? []) as any[]).filter((p) => p.number !== 'OH')
+    .map((p) => ({ id: p.id, number: p.number, name: p.name, color: SECTOR[p.sector ?? 'internal'] ?? '#6b7280', recent: order.indexOf(p.id) }))
+    .sort((a, b) => (a.recent < 0 ? 999 : a.recent) - (b.recent < 0 ? 999 : b.recent) || (a.number < b.number ? 1 : -1))
+    .map(({ recent: _r, ...p }) => p)
+  return { projects, people: (people ?? []).map((p: { id: string; full_name: string | null }) => ({ id: p.id, name: p.full_name ?? 'Unnamed', me: p.id === me })) }
+}
+
+// deno-lint-ignore no-explicit-any
+async function share(db: SupabaseClient, me: string, it: any) {
+  const kind = String(it?.kind ?? '')
+  const title = clip(it?.title, 300), notes = clip(it?.notes, 4000), location = clip(it?.location, 300)
+  const project_id = typeof it?.project_id === 'string' && /^[0-9a-f-]{36}$/i.test(it.project_id) ? it.project_id : null
+  const date = DAY.test(it?.date ?? '') ? it.date : null
+  if (kind !== 'note' && !title) throw new Error('Add a title.')
+  const { data: proj } = project_id ? await db.from('projects').select('id, number, name').eq('id', project_id).maybeSingle() : { data: null }
+  if (project_id && !proj) throw new Error('That project wasn’t found.')
+  const where = proj ? ` to ${proj.number}` : ''
+  if (kind === 'task') {
+    const assignee = typeof it?.assignee === 'string' && /^[0-9a-f-]{36}$/i.test(it.assignee) ? it.assignee : me
+    const { data: ok } = await db.from('profiles').select('id').eq('id', assignee).in('role', ['admin', 'staff']).maybeSingle()
+    if (!ok) throw new Error('Choose someone on the team.')
+    const { data, error } = await db.from('tasks').insert({ title, notes: notes || null, assignee, created_by: me, due_on: date, due_time: date && TIME.test(it?.time ?? '') ? it.time : null, project_id }).select('id').single()
+    if (error) throw new Error(error.message)
+    try { // mirror into Google Tasks like the portal does
+      if (googleConfigured()) { const { data: fs } = await db.from('firm_settings').select('public_base_url').eq('id', 1).maybeSingle()
+        await pushTask(db, data.id, `${(fs?.public_base_url ?? '').replace(/\/$/, '')}/portal/`) }
+    } catch { /* the task is saved either way */ }
+    return { ok: true, message: `Task added${where}.` }
+  }
+  if (kind === 'milestone' || kind === 'deliverable') {
+    if (!proj) throw new Error(`Choose the project for the ${kind}.`)
+    if (!date) throw new Error('Choose a date.')
+    const { error } = kind === 'milestone'
+      ? await db.from('milestones').insert({ project_id, title, date })
+      : await db.from('deliverables').insert({ project_id, title, due_date: date })
+    if (error) throw new Error(error.message)
+    return { ok: true, message: `${kind === 'milestone' ? 'Milestone' : 'Deliverable'} added${where}.` }
+  }
+  if (kind === 'note') {
+    if (!proj) throw new Error('Choose the project for the note.')
+    const body = [title, notes].filter(Boolean).join('\n\n')
+    if (!body) throw new Error('The note is empty.')
+    const { error } = await db.from('updates').insert({ project_id, author: me, kind: 'memo', title: null, body, items: [], photo_paths: [], visible_to_client: false, notify: 'none' })
+    if (error) throw new Error(error.message)
+    return { ok: true, message: `Internal note added${where}.` }
+  }
+  if (kind === 'event') {
+    if (!date) throw new Error('Choose a date.')
+    if (!googleConfigured()) throw new Error('Google Calendar isn’t set up for the portal.')
+    const { data: c } = await db.from('google_connections').select('refresh_token').eq('profile_id', me).maybeSingle()
+    if (!c) throw new Error('Connect Google on My account in the portal first.')
+    let token: string
+    try { token = await accessToken(c.refresh_token) } catch { throw new Error('Google access expired. Reconnect Google on My account.') }
+    const allDay = !TIME.test(it?.time ?? '')
+    const tz = typeof it?.time_zone === 'string' && /^[A-Za-z_]+\/[A-Za-z_\/-]+$/.test(it.time_zone) ? it.time_zone : TZ
+    let start, end
+    if (allDay) { start = { date }; end = { date: addDay(date, 1) } }
+    else {
+      const endT = TIME.test(it?.end_time ?? '') ? it.end_time : `${String((+it.time.slice(0, 2) + 1) % 24).padStart(2, '0')}${it.time.slice(2)}`
+      const endOn = endT <= it.time ? addDay(date, 1) : date
+      start = { dateTime: `${date}T${it.time}:00`, timeZone: tz }; end = { dateTime: `${endOn}T${endT}:00`, timeZone: tz }
+    }
+    const r = await writeEvent(token, 'POST', null, { summary: title, location: location || undefined,
+      description: [notes, proj ? `Portal project: ${proj.number} · ${proj.name}` : ''].filter(Boolean).join('\n\n') || undefined, start, end })
+    if (r.insufficientScope) throw new Error('Reconnect Google on My account to let the portal add events.')
+    if (r.status >= 300 || !r.data) throw new Error(`Google error ${r.status}`)
+    if (proj) await db.from('calendar_event_projects').upsert({ google_event_id: r.data.id, project_id: proj.id, set_by: me, updated_at: new Date().toISOString() })
+    return { ok: true, message: 'Event added to your Google Calendar.' }
+  }
+  throw new Error('Choose what to add.')
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
   const url = Deno.env.get('SUPABASE_URL')!
   const db = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
-  let body: { action?: string; label?: string } = {}
+  // deno-lint-ignore no-explicit-any
+  let body: { action?: string; label?: string; item?: any } = {}
   try { body = await req.json() } catch { /* empty */ }
 
   if (body.action === 'register') {
@@ -161,6 +250,8 @@ Deno.serve(async (req) => {
   db.from('widget_tokens').update({ last_used_at: new Date().toISOString() }).eq('id', w.id).then(() => {})
 
   try {
+    if (body.action === 'share-options') return json(await shareOptions(db, w.profile_id))
+    if (body.action === 'share') return json(await share(db, w.profile_id, body.item))
     if (body.action && body.action !== 'feed') await act(db, w.profile_id, body.action)
     return json(await feed(db, w.profile_id))
   } catch (e) { return json({ error: (e as Error).message }, 400) }
