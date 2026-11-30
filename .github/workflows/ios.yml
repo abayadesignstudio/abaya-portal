@@ -12,7 +12,7 @@ permissions: { contents: read }
 concurrency: { group: ios-signing, cancel-in-progress: false }
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel # arm64 Macs were at capacity (Nov 30); intel builds the same app
     defaults: { run: { working-directory: ios } }
     env:
       ABAYA_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
