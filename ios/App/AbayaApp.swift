@@ -105,7 +105,7 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
         refresh.addTarget(self, action: #selector(reload(_:)), for: .valueChanged)
         web.scrollView.refreshControl = refresh
         view.addSubview(web)
-        overrideUserInterfaceStyle = .light
+        applyTheme()
         web.hideKeyboardAccessoryBar() // native feel: no "‹ › Done" bar above the keyboard
         web.load(URLRequest(url: portalURL))
 
@@ -135,13 +135,26 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { pageReady = false; showTime(false) }
 
+    // MARK: theme (navy by default; the portal's account menu switches it)
+
+    private func applyTheme() {
+        let isNavy = UserDefaults.standard.object(forKey: "navyTheme") as? Bool ?? true
+        overrideUserInterfaceStyle = isNavy ? .dark : .light // never follow the phone's own Dark Mode: colours are designed per theme
+        view.backgroundColor = UIColor(red: 2 / 255, green: 37 / 255, blue: 61 / 255, alpha: 1)
+        if let host = timeHost { addTimeHostTheme(host) }
+    }
+    private func addTimeHostTheme(_ host: UIViewController) {
+        let isNavy = UserDefaults.standard.object(forKey: "navyTheme") as? Bool ?? true
+        host.overrideUserInterfaceStyle = isNavy ? .dark : .light
+        host.view.backgroundColor = isNavy ? UIColor(red: 2 / 255, green: 37 / 255, blue: 61 / 255, alpha: 1) : UIColor(red: 231 / 255, green: 231 / 255, blue: 228 / 255, alpha: 1)
+    }
+
     // MARK: native Time tab
 
     private func showTime(_ show: Bool) {
         if show && timeHost == nil {
             let host = UIHostingController(rootView: TimeScreen(m: TimeModel.shared))
-            host.view.backgroundColor = UIColor(red: 231 / 255, green: 231 / 255, blue: 228 / 255, alpha: 1)
-            host.overrideUserInterfaceStyle = .light // the portal is a light design; Dark Mode turned .primary text white on white
+            addTimeHostTheme(host)
             addChild(host); view.addSubview(host.view); host.didMove(toParent: self)
             timeHost = host
         }
@@ -219,6 +232,11 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
             let show = (body["show"] as? Bool) ?? false
             timeInsets = (CGFloat((body["top"] as? NSNumber)?.doubleValue ?? 0), CGFloat((body["bottom"] as? NSNumber)?.doubleValue ?? 0))
             showTime(show)
+        case "theme":
+            let isNavy = (body["navy"] as? Bool) ?? true
+            UserDefaults.standard.set(isNavy, forKey: "navyTheme")
+            Task { @MainActor in TimeModel.shared.navyTheme = isNavy }
+            applyTheme()
         case "haptic":
             hapticTap.impactOccurred(intensity: 0.6); hapticTap.prepare()
         case "timeChanged":

@@ -86,7 +86,12 @@ private func str(_ v: Any?) -> String? { (v as? String).flatMap { $0.isEmpty ? n
 private func num(_ v: Any?) -> Double { (v as? Double) ?? (v as? NSNumber)?.doubleValue ?? Double((v as? String) ?? "") ?? 0 }
 
 let navy = Color(red: 2 / 255, green: 37 / 255, blue: 61 / 255)
-let paper = Color(red: 231 / 255, green: 231 / 255, blue: 228 / 255)
+/// Navy theme (default) or light, set from the portal's account menu.
+enum Theme { static var navy: Bool { UserDefaults.standard.object(forKey: "navyTheme") as? Bool ?? true } }
+var paper: Color { Theme.navy ? navy : Color(red: 231 / 255, green: 231 / 255, blue: 228 / 255) }
+var surface: Color { Theme.navy ? Color(red: 13 / 255, green: 53 / 255, blue: 83 / 255) : .white }
+var ink: Color { Theme.navy ? Color(red: 242 / 255, green: 238 / 255, blue: 230 / 255) : navy }
+let cream = Color(red: 237 / 255, green: 230 / 255, blue: 214 / 255)
 let runGreen = Color(red: 3 / 255, green: 152 / 255, blue: 85 / 255)
 func sectorColor(_ s: String?, number: String?) -> Color {
     if number == "OH" { return Color(red: 0.42, green: 0.45, blue: 0.5) }
@@ -135,6 +140,7 @@ struct TCard: Identifiable { let task: TaskKey; var minutes: Int; let number: St
     @Published var loaded = false
     @Published var gpsOn = TripTracker.shared.running
     @Published var gpsMiles = TripTracker.shared.miles
+    @Published var navyTheme = Theme.navy
     private var me = ""
     private var memberRoles: [String: String] = [:]   // project → role on its team
     private var lastRoles: [String: String] = [:]     // project → role last used
@@ -304,7 +310,7 @@ struct TimeScreen: View {
                 weekStrip
                 if let r = m.running { runningCard(r).padding(.horizontal, 14).padding(.top, 14) }
                 else { startButton.padding(.horizontal, 14).padding(.top, 14) }
-                HStack { Text("Hours this week: ").foregroundStyle(.secondary) + Text(hhmm(minutes: m.days.reduce(0) { $0 + (m.perDay[$1] ?? 0) })).bold().monospacedDigit(); Spacer() }
+                HStack { Text("Hours this week: ").foregroundStyle(.secondary) + Text(hhmm(minutes: m.days.reduce(0) { $0 + (m.perDay[$1] ?? 0) })).bold().monospacedDigit().foregroundStyle(ink); Spacer() }
                     .font(.system(size: 16)).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
                 if !m.error.isEmpty { Text(m.error).font(.footnote).foregroundStyle(.red).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading) }
                 LazyVStack(spacing: 10) {
@@ -312,7 +318,7 @@ struct TimeScreen: View {
                     if m.loaded && m.cards.isEmpty { Text("No time on this day.").foregroundStyle(.secondary).padding(.top, 30) }
                 }.padding(.horizontal, 14).padding(.top, 4)
                 Button { PortalController.current?.openWebSheet("manual") } label: {
-                    Label("Manual entry", systemImage: "square.and.pencil").font(.system(size: 16, weight: .semibold)).foregroundStyle(navy)
+                    Label("Manual entry", systemImage: "square.and.pencil").font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
                 }.padding(.top, 18).padding(.bottom, 28)
             }
         }
@@ -321,11 +327,12 @@ struct TimeScreen: View {
         .task { await m.load() }
         .sheet(item: $sheet) { k in
             switch k {
-            case .start: StartTimerSheet(m: m).preferredColorScheme(.light)
-            case .running: RunningSheet(m: m).preferredColorScheme(.light)
+            case .start: StartTimerSheet(m: m).preferredColorScheme(m.navyTheme ? .dark : .light)
+            case .running: RunningSheet(m: m).preferredColorScheme(m.navyTheme ? .dark : .light)
             }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(m.navyTheme ? .dark : .light)
+        .id(m.navyTheme)
     }
 
     private var dayBar: some View {
@@ -338,7 +345,7 @@ struct TimeScreen: View {
             Button { m.shift(7) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 40) }.accessibilityLabel("Next week")
             if m.day != m.today { Button("Today") { m.pick(m.today) }.font(.system(size: 15, weight: .semibold)) }
         }
-        .foregroundStyle(navy).padding(.horizontal, 16).padding(.vertical, 6).background(.white)
+        .foregroundStyle(ink).padding(.horizontal, 16).padding(.vertical, 6).background(surface)
     }
 
     private var weekStrip: some View {
@@ -348,13 +355,13 @@ struct TimeScreen: View {
                 Button { m.pick(d) } label: {
                     VStack(spacing: 2) {
                         Text(String(dt.formatted(.dateTime.weekday(.abbreviated)).prefix(2))).font(.system(size: 13)).foregroundStyle(on ? navy : .secondary)
-                        Text("\(Calendar.current.component(.day, from: dt))").font(.system(size: 20, weight: .bold)).foregroundStyle(on ? navy : .primary)
-                        Text(mins > 0 ? hrsText(mins) : "–").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                        Text("\(Calendar.current.component(.day, from: dt))").font(.system(size: 20, weight: .bold)).foregroundStyle(on ? navy : ink)
+                        Text(mins > 0 ? hrsText(mins) : "–").font(.system(size: 11.5)).foregroundStyle(on ? navy.opacity(0.6) : .secondary)
                     }.frame(maxWidth: .infinity).padding(.vertical, 6)
                     .background(on ? Color(red: 0xed / 255, green: 0xe6 / 255, blue: 0xd6 / 255) : .clear, in: RoundedRectangle(cornerRadius: 12))
                 }.buttonStyle(.plain)
             }
-        }.padding(.horizontal, 6).padding(.vertical, 8).background(.white).shadow(color: .black.opacity(0.05), radius: 5, y: 4)
+        }.padding(.horizontal, 6).padding(.vertical, 8).background(surface).shadow(color: .black.opacity(Theme.navy ? 0.25 : 0.05), radius: 5, y: 4)
     }
 
     private var startButton: some View {
@@ -365,7 +372,7 @@ struct TimeScreen: View {
                 Spacer()
                 Image(systemName: "location").opacity(0.8)
                 Text("GPS optional").font(.system(size: 13)).opacity(0.8)
-            }.foregroundStyle(.white).padding(.horizontal, 18).frame(height: 56).background(navy, in: RoundedRectangle(cornerRadius: 16))
+            }.foregroundStyle(Theme.navy ? navy : .white).padding(.horizontal, 18).frame(height: 56).background(Theme.navy ? cream : navy, in: RoundedRectangle(cornerRadius: 16))
         }.buttonStyle(.plain)
     }
 
@@ -504,7 +511,7 @@ struct StartTimerSheet: View {
                     Section {
                         Toggle(isOn: $trip) {
                             Label { VStack(alignment: .leading, spacing: 2) { Text("Track mileage (GPS)"); Text("Miles and site stops go with this task").font(.caption).foregroundStyle(.secondary) } }
-                                icon: { Image(systemName: "location.fill").foregroundStyle(navy) }
+                                icon: { Image(systemName: "location.fill").foregroundStyle(m.navyTheme ? cream : navy) }
                         }.disabled(m.gpsOn)
                         if m.gpsOn { Text(String(format: "A trip is already running (%.1f mi).", m.gpsMiles)).font(.footnote).foregroundStyle(.secondary) }
                     }
@@ -581,14 +588,14 @@ struct RunningSheet: View {
                             if m.gpsOn { TripTracker.shared.stop(); dismiss() } else { TripTracker.shared.start() }
                         } label: {
                             HStack {
-                                Image(systemName: m.gpsOn ? "location.fill" : "location").foregroundStyle(navy)
+                                Image(systemName: m.gpsOn ? "location.fill" : "location").foregroundStyle(m.navyTheme ? cream : navy)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(m.gpsOn ? String(format: "Trip running · %.1f mi", m.gpsMiles) : "Track mileage (GPS)").foregroundStyle(.primary)
                                     Text(m.gpsOn ? "End the trip to save miles and site stops to \(l.number == "OH" ? "a project" : l.number)" : "Records miles and site stops for this task, even with the phone locked")
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Text(m.gpsOn ? "End trip" : "Start").bold().foregroundStyle(m.gpsOn ? .red : navy)
+                                Text(m.gpsOn ? "End trip" : "Start").bold().foregroundStyle(m.gpsOn ? .red : (m.navyTheme ? cream : navy))
                             }
                         }
                     }
@@ -606,7 +613,7 @@ struct RunningSheet: View {
             .navigationTitle(m.running?.paused == true ? "Paused" : "Running")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $switching) { StartTimerSheet(m: m).preferredColorScheme(.light) }
+            .sheet(isPresented: $switching) { StartTimerSheet(m: m).preferredColorScheme(m.navyTheme ? .dark : .light) }
             .confirmationDialog("Discard the time on this timer? It won’t be logged.", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard", role: .destructive) { Task { await m.discard(); dismiss() } }
             }

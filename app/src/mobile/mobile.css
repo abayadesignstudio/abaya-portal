@@ -321,3 +321,4 @@ body.phone .mapp-menu{animation:ios-pop .22s cubic-bezier(.2,.9,.3,1.15);transfo
 @keyframes ios-up{from{transform:translateY(100%)}to{transform:none}}
 @keyframes ios-pop{from{transform:scale(.92);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){body.phone .mapp-sheet,body.phone .fc-sheet,body.phone .qp,body.phone .mapp-menu{animation:none}body.phone input[type=checkbox]::after{transition:none}}
+.mapp-theme{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;font-size:16px;cursor:pointer}

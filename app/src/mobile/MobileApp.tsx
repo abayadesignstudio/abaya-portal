@@ -17,6 +17,7 @@ import { useField } from '../lib/field'
 import { TimerPop, TripSheet, RecordSheet, VoiceSheet, IconMicSmall, useSince } from './Field'
 import FeeCalcScreen from './FeeCalc'
 import './mobile.css'
+import './navy.css'
 
 type Tab = 'calendar' | 'time' | 'expenses' | 'invoices'
 type Sheet = null | 'add' | 'timeMenu' | 'timer' | 'manual' | 'expense' | 'note' | 'me' | 'pop' | 'trip' | 'record' | 'voice' | 'voiceGo' | { edit: Card } | { expense: Exp }
@@ -64,8 +65,15 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       last = Date.now(); toNative({ type: 'haptic' })
     }
     document.addEventListener('pointerdown', tap, { passive: true })
-    return () => { document.body.classList.remove('phone'); document.removeEventListener('pointerdown', tap) }
+    return () => { document.body.classList.remove('phone', 'navy'); document.removeEventListener('pointerdown', tap) }
   }, [])
+  // Appearance: navy (default) or light; the iPhone app's native screens follow it
+  const [navyTheme, setNavyTheme] = useState(() => remember('abaya.m.theme', 'navy') !== 'light')
+  useEffect(() => {
+    document.body.classList.toggle('navy', navyTheme)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#02253d')
+    toNative({ type: 'theme', navy: navyTheme })
+  }, [navyTheme])
   useEffect(() => {
     exposeNativeAuth(async () => (await supabase.auth.getSession()).data.session)
     return onNative((m) => {
@@ -147,6 +155,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       {sheet === 'me' && <div className="mapp-menu mapp-menu-top" role="menu">
         <div className="mapp-who"><strong>{profile?.full_name}</strong><span>{profile?.email}</span></div>
         <PushToggle compact />
+        <label className="mapp-theme"><span>Navy theme</span><input type="checkbox" checked={navyTheme} onChange={(e) => { setNavyTheme(e.target.checked); keep('abaya.m.theme', e.target.checked ? 'navy' : 'light') }} /></label>
         <button role="menuitem" onClick={() => { setSheet(null); nav('/settings') }}>Settings</button>
         <button role="menuitem" onClick={() => { setSheet(null); onFullSite() }}>Full portal</button>
         <button role="menuitem" onClick={signOut}>Sign out</button>
