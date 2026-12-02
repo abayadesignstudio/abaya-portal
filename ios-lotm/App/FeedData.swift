@@ -78,6 +78,7 @@ final class FeedModel: ObservableObject {
         guard let a = await auth() else { if posts.isEmpty { failed = "Couldn’t reach the club. Pull to try again." }; return }
         me = a.me; UserDefaults.standard.set(a.me, forKey: "lotm.me")
         let db = Supa(a: a)
+        Task { await Seasons.shared.load(db) }      // the seasonal header's calendar (on its own, so it can't hold the feed up)
         do {
             async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status")
             async let feed = loadPosts(db)

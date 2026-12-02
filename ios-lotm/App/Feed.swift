@@ -191,14 +191,113 @@ struct Splash: View {
     }
 }
 
+/// The seasonal header: a decoration at the top of the app for part of the year (leaves in autumn, a garland and candles
+/// in winter). Administrators set the first and last day of each (Settings › Seasonal header); a season with no days
+/// never shows. The calendar is kept on the phone between launches so the header is right from the first frame.
+@MainActor final class Seasons: ObservableObject {
+    static let shared = Seasons()
+    struct Row: Equatable, Identifiable { var season: String; var from: String?; var to: String?; var id: String { season } }
+    /// In the order they are listed for administrators; `ready` = its artwork exists.
+    struct Kind: Identifiable { let id: String, name: String, what: String, ready: Bool }
+    static let all: [Kind] = [
+        Kind(id: "winter", name: "Winter", what: "A garland, a velvet bow and candles along the foot of the header", ready: true),
+        Kind(id: "spring", name: "Spring", what: "Artwork not made yet", ready: false),
+        Kind(id: "summer", name: "Summer", what: "Artwork not made yet", ready: false),
+        Kind(id: "fall", name: "Fall", what: "Leaves drifting down behind the title", ready: true)]
+    @Published private(set) var rows: [Row] = []
+    private init() {
+        if let d = UserDefaults.standard.array(forKey: "lotm.seasons") as? [[String: String]] { rows = d.map { Row(season: $0["season"] ?? "", from: $0["from"], to: $0["to"]) } }
+    }
+    static func day(_ d: Date) -> String {
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
+    }
+    static func date(_ s: String?) -> Date? {
+        guard let s else { return nil }
+        let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.date(from: s)
+    }
+    /// The season whose header shows today (of two that overlap, the one that began later).
+    var now: String? {
+        let t = Self.day(Date())
+        return rows.filter { r in
+            guard Self.all.first(where: { $0.id == r.season })?.ready == true, let a = r.from, let b = r.to else { return false }
+            return a <= t && t <= b
+        }.sorted { ($0.from ?? "") > ($1.from ?? "") }.first?.season
+    }
+    func row(_ season: String) -> Row { rows.first { $0.season == season } ?? Row(season: season) }
+    private func keep(_ r: [Row]) {
+        rows = r
+        UserDefaults.standard.set(r.map { x -> [String: String] in var d = ["season": x.season]; if let a = x.from { d["from"] = a }; if let b = x.to { d["to"] = b }; return d }, forKey: "lotm.seasons")
+    }
+    func load(_ db: Supa) async {
+        guard let r = try? await db.rows("/rest/v1/header_seasons?select=season,starts_on,ends_on") else { return }
+        keep(r.map { Row(season: $0["season"] as? String ?? "", from: $0["starts_on"] as? String, to: $0["ends_on"] as? String) })
+    }
+    func save(_ row: Row, db: Supa) async throws {
+        let body: [String: Any] = ["season": row.season, "starts_on": row.from ?? NSNull(), "ends_on": row.to ?? NSNull(), "updated_by": db.a.me]
+        try await db.req("POST", "/rest/v1/header_seasons", json: body, prefer: "resolution=merge-duplicates,return=minimal")
+        keep(rows.filter { $0.season != row.season } + [row])
+    }
+}
+
+/// Winter: an evergreen garland with berries and pinecones lies along the foot of the header, a velvet bow at its left
+/// end, and brass candlesticks stand in it beside the title, their flames flickering. The greenery, bow and candles
+/// are pictures (drawn once, the same as on the web); only the flames are drawn here, so they can move.
+struct WinterMantel: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @ObservedObject private var over = Overlays.shared
+    @Environment(\.scenePhase) private var phase
+    /// The room the garland needs under the title.
+    static let foot: CGFloat = 20
+    private struct Candle { let x: CGFloat; let tall: Bool; var height: CGFloat { tall ? 44.6 : 32.6 } }   // foot to wick
+    /// The candles stand in the gaps beside the title: two a side, or one on a narrow phone.
+    private static func candles(_ w: CGFloat) -> [Candle] {
+        let l = max(80, w / 2 - 118), r = w - l
+        var c = [Candle(x: l - 22, tall: true), Candle(x: r + 22, tall: true)]
+        if w >= 388 { c += [Candle(x: l - 10, tall: false), Candle(x: r + 10, tall: false)] }
+        return c
+    }
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height, base = h - 13, cs = Self.candles(w)
+            ZStack {
+                ForEach(cs.indices, id: \.self) { i in
+                    Image(cs[i].tall ? "winter-candle-tall" : "winter-candle-short").position(x: cs[i].x, y: base - 2 - 25)      // the picture is 50 tall, its foot at the bottom
+                }
+                Image("winter-garland").resizable(resizingMode: .tile).frame(width: w, height: 40).position(x: w / 2, y: h - 20)
+                Image("winter-bow").position(x: 27, y: base + 4.5)
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: still || over.count > 0 || phase != .active)) { tl in
+                    Canvas { g, _ in
+                        let t = still ? 1.3 : tl.date.timeIntervalSinceReferenceDate
+                        for (i, c) in cs.enumerated() { Self.flame(&g, x: c.x, y: base - 2 - c.height, t: t, i: i) }
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private static func flame(_ g: inout GraphicsContext, x: CGFloat, y: CGFloat, t: Double, i: Int) {
+        let k = Double(i)
+        let f = 0.86 + 0.14 * sin(t * 7.3 + k * 2.1) * sin(t * 3.1 + k) + 0.05 * sin(t * 17 + k * 5)
+        let lean = CGFloat(sin(t * 2.3 + k * 1.7) * 0.7)
+        let glow = Gradient(stops: [.init(color: Color(rgb: 0xffc46e, 0.34 * f), location: 0), .init(color: Color(rgb: 0xffaa50, 0.12 * f), location: 0.4), .init(color: Color(rgb: 0xffaa50, 0), location: 1)])
+        g.fill(Path(ellipseIn: CGRect(x: x - 19, y: y - 22, width: 38, height: 38)), with: .radialGradient(glow, center: CGPoint(x: x, y: y - 3), startRadius: 0, endRadius: 19))
+        let h = CGFloat(7.2 * f), w: CGFloat = 1.9
+        var p = Path()
+        p.move(to: CGPoint(x: x, y: y + 0.6))
+        p.addCurve(to: CGPoint(x: x + lean, y: y - h), control1: CGPoint(x: x - w * 1.25, y: y - h * 0.25), control2: CGPoint(x: x - w * 0.7 + lean * 0.4, y: y - h * 0.7))
+        p.addCurve(to: CGPoint(x: x, y: y + 0.6), control1: CGPoint(x: x + w * 0.7 + lean * 0.4, y: y - h * 0.7), control2: CGPoint(x: x + w * 1.25, y: y - h * 0.25))
+        let fire = Gradient(stops: [.init(color: Color(rgb: 0xffb04a), location: 0), .init(color: Color(rgb: 0xffd98a), location: 0.35), .init(color: Color(rgb: 0xfff6d8), location: 1)])
+        g.fill(p, with: .linearGradient(fire, startPoint: CGPoint(x: x, y: y), endPoint: CGPoint(x: x, y: y - h)))
+        g.fill(Path(ellipseIn: CGRect(x: x - 0.9, y: y - 1.7, width: 1.8, height: 2.2)), with: .color(Color(rgb: 0x6e8cff, 0.35)))
+    }
+}
+
 /// Autumn: a few leaves drift down behind the title, now and then, and fall out of the bottom of the header.
 /// Each of a handful of slots drops one leaf per cycle and then waits, so there are never many at once.
 struct Leaves: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @ObservedObject private var over = Overlays.shared
     @Environment(\.scenePhase) private var phase
-    /// Through the end of November.
-    static var inSeason: Bool { let c = Calendar.current.dateComponents([.year, .month], from: Date()); return c.year == 2026 && c.month == 11 }
     private static let colors: [Color] = ([0xc8782a, 0xa8521e, 0xd9a441, 0x8f3b1b, 0xb8862d] as [UInt32]).map { Color(rgb: $0) }
     private static func rnd(_ a: Int, _ b: Int, _ c: Int) -> Double {
         var x = UInt64(truncatingIfNeeded: a &* 73856093 ^ b &* 19349663 ^ c &* 83492791) &+ 0x9E3779B97F4A7C15
@@ -246,17 +345,19 @@ struct Mast: View {
     let unread: Int
     let settings: () -> Void, bell: () -> Void, title: () -> Void
     var wide = false
+    @ObservedObject private var seasons = Seasons.shared
     var body: some View {
+        let season = seasons.now
         HStack(spacing: 8) {
             ibtn("bell", bell).overlay(alignment: .topTrailing) { badge(unread) }.accessibilityLabel(unread > 0 ? "Notifications, \(unread) unread" : "Notifications")
             Wordmark().frame(maxWidth: .infinity).contentShape(Rectangle()).onTapGesture(perform: title)
             ibtn("settings", settings).accessibilityLabel("Settings")
         }
-        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
+        .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12 + (season == "winter" ? WinterMantel.foot : 0))
         .background {
             ZStack {
                 LinearGradient(stops: [.init(color: T.tan, location: 0), .init(color: T.tan, location: 0.3), .init(color: T.paper, location: 1)], startPoint: .top, endPoint: .bottom)
-                if Leaves.inSeason { Leaves() }
+                if season == "fall" { Leaves() } else if season == "winter" { WinterMantel() }
             }
             .ignoresSafeArea(edges: .top)
         }

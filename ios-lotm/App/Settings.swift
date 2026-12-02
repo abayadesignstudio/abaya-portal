@@ -11,7 +11,7 @@ struct Reminders: Equatable { var morning = false, noon = false, evening = false
 private struct Draft: Identifiable { let id: String, title: String, when: Date, scheduled: Bool }
 private struct Report: Identifiable { let id: String, reporter: String, reason: String, post: String?, created: Date }
 
-private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports; var id: String { rawValue } }
+private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons; var id: String { rawValue } }
 
 final class SettingsModel: ObservableObject {
     @Published var me = Me()
@@ -153,9 +153,10 @@ struct SettingsScreen: View {
                     Card14 {
                         GroupRow(icon: "mute", label: "Blocked members", action: { sheet = .mutes }) { HStack(spacing: 8) { CountText(n: m.mutes.count); Chevron() } }
                         if m.admin { GroupLine(); GroupRow(icon: "flag", label: "Reports", action: { sheet = .reports }) { HStack(spacing: 8) { LikeBadge(n: m.reports.count); Chevron() } } }
+                        if m.admin { GroupLine(); GroupRow(icon: "calendar", label: "Seasonal header", action: { sheet = .seasons }) { Chevron() } }
                     }
                     .padding(.top, 12)
-                    if m.admin { Text("Reports are shown to administrators only.").font(.sans(12)).foregroundStyle(T.muted).padding(.horizontal, 30).padding(.top, 6) }
+                    if m.admin { Text("Reports and the seasonal header are shown to administrators only.").font(.sans(12)).foregroundStyle(T.muted).padding(.horizontal, 30).padding(.top, 6) }
                     Card14 {
                         GroupRow(icon: "link", label: "Open the classic site", action: { openInApp(URL(string: "https://lotmstudy.org/?classic=1")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
                         GroupRow(icon: "link", label: "Terms of Use", action: { openInApp(URL(string: "https://lotmstudy.org/terms")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
@@ -212,6 +213,7 @@ struct SettingsScreen: View {
         case .drafts: DraftsSheet(m: m) { id in sheet = nil; web.go("/write?draft=\(id)") }
         case .mutes: MutesSheet(m: m, people: feed.people)
         case .reports: ReportsSheet(m: m, people: feed.people) { id in sheet = nil; feed.open(id, false) }
+        case .seasons: SeasonsSheet(auth: { await feed.auth() })
         }
     }
 }
@@ -423,6 +425,54 @@ private struct MutesSheet: View {
                     }.buttonStyle(.plain)
                 }
             }
+        }
+    }
+}
+
+/// Administrators: when each seasonal header shows at the top of the app, for everyone.
+private struct SeasonsSheet: View {
+    let auth: () async -> SupaAuth?
+    @ObservedObject private var seasons = Seasons.shared
+    @State private var error: String?
+    var body: some View {
+        SheetBody {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Seasonal header").font(.serif(22, .semibold)).foregroundStyle(T.ink)
+                Text("A decoration at the top of the app for part of the year. Turn a season on and set its first and last day; everyone sees it between them.")
+                    .font(.sans(14)).foregroundStyle(T.muted).lineSpacing(2).padding(.top, 4).padding(.bottom, 12).fixedSize(horizontal: false, vertical: true)
+                if let error { Text(error).font(.sans(13)).foregroundStyle(T.danger).padding(.bottom, 8) }
+                ForEach(Seasons.all) { s in
+                    let r = seasons.row(s.id), on = r.from != nil && r.to != nil
+                    T.rule.frame(height: 1)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(s.name).font(.sans(16, .semibold)).foregroundStyle(T.ink)
+                            if seasons.now == s.id { Text("SHOWING NOW").font(.sans(11, .bold)).tracking(0.7).foregroundStyle(T.like) }
+                            Spacer(minLength: 0)
+                            if s.ready {
+                                Toggle("", isOn: Binding(get: { on }, set: { v in
+                                    let a = Date(), b = Calendar.current.date(byAdding: .month, value: 3, to: a) ?? a
+                                    keep(Seasons.Row(season: s.id, from: v ? Seasons.day(a) : nil, to: v ? Seasons.day(b) : nil))
+                                })).labelsHidden().tint(T.green).accessibilityLabel("\(s.name) header on the calendar")
+                            }
+                        }
+                        Text(s.what).font(.sans(13)).foregroundStyle(T.muted)
+                        if s.ready, on, let a = Seasons.date(r.from), let b = Seasons.date(r.to) {
+                            DatePicker("First day", selection: Binding(get: { a }, set: { d in keep(Seasons.Row(season: s.id, from: Seasons.day(d), to: Seasons.day(max(d, b)))) }), displayedComponents: .date).font(.sans(15)).foregroundStyle(T.ink)
+                            DatePicker("Last day", selection: Binding(get: { b }, set: { d in keep(Seasons.Row(season: s.id, from: Seasons.day(min(a, d)), to: Seasons.day(d))) }), displayedComponents: .date).font(.sans(15)).foregroundStyle(T.ink)
+                        }
+                    }
+                    .padding(.vertical, 12).opacity(s.ready ? 1 : 0.55)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18)
+        }
+        .tint(T.ink)
+    }
+    private func keep(_ r: Seasons.Row) {
+        Task {
+            guard let a = await auth() else { error = "Couldn’t reach the club."; return }
+            do { try await seasons.save(r, db: Supa(a: a)); error = nil; Haptic.tap() } catch let e { error = e.localizedDescription }
         }
     }
 }
