@@ -21,7 +21,8 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: Health
+        CFBundleDisplayName: Abaya Health
+        CFBundleName: Abaya Health
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
