@@ -1,3 +1,4 @@
+import ObjectiveC
 import SwiftUI
 import UIKit
 import WebKit
@@ -35,6 +36,12 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()          // keeps the sign-in between launches
         config.allowsInlineMediaPlayback = true
+        // A native app doesn't zoom: pin the page's scale before it draws (pinch, double-tap and focus zoom all go).
+        let lock = """
+        (function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m);}
+        m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');})();
+        """
+        config.userContentController.addUserScript(WKUserScript(source: lock, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: view.bounds, configuration: config)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
@@ -52,6 +59,8 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         web.scrollView.refreshControl = refresh
 
         view.addSubview(web)
+        web.hideKeyboardAccessoryBar()
+        lockZoom()
         web.load(URLRequest(url: healthURL))
 
         let center = NotificationCenter.default
@@ -107,6 +116,15 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         offline?.removeFromSuperview(); offline = nil
+        webView.hideKeyboardAccessoryBar()   // WebKit can rebuild its content view on a new page
+        lockZoom()
+    }
+
+    private func lockZoom() {
+        let sv = web.scrollView
+        sv.minimumZoomScale = 1; sv.maximumZoomScale = 1; sv.zoomScale = 1
+        sv.pinchGestureRecognizer?.isEnabled = false
+        sv.bouncesZoom = false
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
@@ -150,5 +168,27 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
 
     private func retry() {
         web.load(URLRequest(url: web.url ?? healthURL))
+    }
+}
+
+// iOS puts its own "‹ › Done" bar above the keyboard for web text fields; a native app doesn't have one.
+// Swap WebKit's content view for a subclass that returns no accessory view (same as the Abaya and Life of the Mind apps).
+private final class NoAccessory: NSObject { @objc var inputAccessoryView: AnyObject? { nil } }
+extension WKWebView {
+    func hideKeyboardAccessoryBar() {
+        guard let content = scrollView.subviews.first(where: { String(describing: type(of: $0)).hasPrefix("WKContent") }),
+              let base = object_getClass(content) else { return }
+        if String(describing: base).hasSuffix("_HealthNoAccessory") { return }
+        let name = "\(base)_HealthNoAccessory"
+        var cls: AnyClass? = NSClassFromString(name)
+        if cls == nil, let c = objc_allocateClassPair(base, name, 0) {
+            if let m = class_getInstanceMethod(NoAccessory.self, #selector(getter: NoAccessory.inputAccessoryView)) {
+                class_addMethod(c, #selector(getter: NoAccessory.inputAccessoryView), method_getImplementation(m), method_getTypeEncoding(m))
+            }
+            objc_registerClassPair(c); cls = c
+        }
+        if let cls { object_setClass(content, cls) }
+        content.inputAssistantItem.leadingBarButtonGroups = []
+        content.inputAssistantItem.trailingBarButtonGroups = []
     }
 }
