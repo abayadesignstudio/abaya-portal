@@ -108,15 +108,15 @@ export default function InvoiceView() {
         {!paid && !returned && (online || inv.wire || inv.zelle ? <>
           <div className="iv-paybtns">
             {online && inv.allow_ach && <button className="iv-btn" onClick={() => pay('ach')} disabled={!!paying}>{paying === 'ach' ? 'Opening…' : 'Pay by bank (ACH)'}</button>}
-            {inv.zelle && <button className={'iv-btn' + (online && inv.allow_ach ? ' secondary' : '')} aria-expanded={panel === 'zelle'} onClick={() => toggle('zelle')}>Pay with Zelle</button>}
-            {inv.wire && <button className="iv-btn secondary" aria-expanded={panel === 'wire'} onClick={() => toggle('wire')}>Pay by wire</button>}
+            {inv.wire && <button className={'iv-btn' + (online && inv.allow_ach ? ' secondary' : '')} aria-expanded={panel === 'wire'} onClick={() => toggle('wire')}>Pay by wire</button>}
+            {inv.zelle && <button className={'iv-btn' + ((online && inv.allow_ach) || inv.wire ? ' secondary' : '')} aria-expanded={panel === 'zelle'} onClick={() => toggle('zelle')}>Pay with Zelle</button>}
             {online && inv.allow_card && <button className={'iv-btn' + (inv.allow_ach || inv.wire || inv.zelle ? ' secondary' : '')} onClick={() => pay('card')} disabled={!!paying}>{paying === 'card' ? 'Opening…' : 'Pay by card'}</button>}
           </div>
-          {panel === 'zelle' && inv.zelle && <Zelle z={inv.zelle} number={inv.number} amount={balance} />}
           {panel === 'wire' && inv.wire && <Wire w={inv.wire} number={inv.number} amount={balance} />}
+          {panel === 'zelle' && inv.zelle && <Zelle z={inv.zelle} number={inv.number} amount={balance} />}
           <p className="iv-muted iv-small">
             {online && inv.allow_ach && <>Bank (ACH){inv.pass_ach_fee ? ` adds a ${money(achFee(balance))} processing fee` : ' has no added fee'}. </>}
-            {inv.zelle && <>Zelle has no fee. </>}
+            {inv.wire && <>Wire has no fee from us. </>}{inv.zelle && <>Zelle has no fee. </>}
             {online && inv.allow_card && <>{inv.pass_card_fee ? `Credit cards add a ${money(cardFee(balance))} surcharge (${(cardFee(balance) / (balance || 1) * 100).toFixed(2)}%, no more than our cost of acceptance); debit and prepaid cards are not surcharged, and the fee is refunded if you pay with one` : 'Card has no added fee'}. </>}
             {online && inv.card_limited && <>Card payment isn’t available for an invoice of this size. </>}
             {online && <>Bank and card payments are processed securely by Stripe. </>}You can also pay by check payable to <strong>Abaya Design Studio, LLC</strong>.
