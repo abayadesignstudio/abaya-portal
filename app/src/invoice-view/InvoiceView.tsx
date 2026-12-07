@@ -119,7 +119,7 @@ export default function InvoiceView() {
             {inv.wire && <>Wire has no fee from us. </>}{inv.zelle && <>Zelle has no fee. </>}
             {online && inv.allow_card && <>{inv.pass_card_fee ? `Credit cards add a ${money(cardFee(balance))} surcharge (${(cardFee(balance) / (balance || 1) * 100).toFixed(2)}%, no more than our cost of acceptance); debit and prepaid cards are not surcharged, and the fee is refunded if you pay with one` : 'Card has no added fee'}. </>}
             {online && inv.card_limited && <>Card payment isn’t available for an invoice of this size. </>}
-            {online && <>{inv.allow_card ? 'Bank and card payments are' : 'Bank (ACH) payments are'} processed securely by Stripe. </>}You can also pay by check payable to <strong>Abaya Design &amp; Studio, LLC</strong>.
+            {online && <>{inv.allow_card ? 'Bank and card payments are' : 'Bank (ACH) payments are'} processed securely by Stripe.</>}
           </p>
           {payErr && <p className="iv-late" role="alert">{payErr}</p>}
         </> : <>
@@ -127,6 +127,7 @@ export default function InvoiceView() {
           <p id="pay-soon" className="iv-muted iv-small">Online payment{ways ? ` by ${ways}` : ''} is coming soon. For now, please pay by check payable to <strong>Abaya Design &amp; Studio, LLC</strong>, or reply to the invoice email for bank-transfer details.</p>
         </>)}
       </section>
+      {!paid && !returned && <p className="iv-check iv-small">Prefer to pay by check? Make it payable to <strong>Abaya Design &amp; Studio, LLC</strong>, write <strong>{inv.number}</strong> in the memo, and mail it to 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019.</p>}
 
       <article className="iv-card iv-doc" aria-label={`Invoice ${inv.number}`}>
         <div className="iv-head">

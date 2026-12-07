@@ -11,6 +11,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Arial,Helveti
 .iv-small{font-size:13px}
 .iv-late{color:var(--red);font-weight:700;margin:0}
 .iv-pay{text-align:center}
+.iv-check{text-align:center;color:var(--muted,#5f6368);margin:-4px 16px 0;line-height:1.5}
 .iv-amt{font-size:40px;font-weight:700;margin:4px 0 2px;font-variant-numeric:tabular-nums}
 .iv-btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;margin:14px 0 8px;border-radius:8px;border:1px solid var(--navy);background:var(--navy);color:#fff;font:700 16px Arial,sans-serif;cursor:pointer;text-decoration:none}
 .iv-btn:disabled{opacity:.55;cursor:not-allowed}
@@ -43,7 +44,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Arial,Helveti
   .iv-facts{grid-template-columns:1fr 1fr}
   .iv-card{padding:18px}
 }
-@media print{.iv-top,.iv-pay,.iv-actions,.iv-foot{display:none}body{background:#fff}.iv-card{border:0;padding:0}}
+@media print{.iv-top,.iv-pay,.iv-check,.iv-actions,.iv-foot{display:none}body{background:#fff}.iv-card{border:0;padding:0}}
 .iv-paybtns{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:14px 0 8px}
 .iv-paybtns .iv-btn{margin:0;min-width:200px}
 .iv-thanks{margin:12px 0 4px;padding:10px 12px;border-radius:8px;background:#ecfdf3;border:1px solid #abefc6;color:#05603a;font-weight:700}
