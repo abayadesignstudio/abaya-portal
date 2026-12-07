@@ -58,7 +58,7 @@ export function SiteFooter() {
           <a href="https://www.instagram.com/abayadesignstudio/" onClick={stop}>Instagram</a>
           <a href={`${base}portal/`} onClick={stop}>Client Portal</a>
         </nav>
-        <p className="sr-copy">Abaya Design Studio, LLC © {new Date().getFullYear()}. All rights reserved.</p>
+        <p className="sr-copy">Abaya Design &amp; Studio, LLC © {new Date().getFullYear()}. All rights reserved.</p>
       </div>
     </footer>
   )

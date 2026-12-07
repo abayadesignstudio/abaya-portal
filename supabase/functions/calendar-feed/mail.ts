@@ -65,7 +65,7 @@ export function central(now = new Date()) {
 }
 
 export const FIRM = {
-  name: 'Abaya Design Studio, LLC',
+  name: 'Abaya Design & Studio, LLC',
   address: '215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019',
   site: 'abayadesignstudio.com',
 }

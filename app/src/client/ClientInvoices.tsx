@@ -24,7 +24,7 @@ export default function ClientInvoices() {
       {error && <p className="err">{error}</p>}
       <section className="card pad row between">
         <div><div className="muted">Balance due</div><div className="num" style={{ fontSize: 28, fontWeight: 700, color: owed ? 'var(--red)' : 'var(--text)' }}>{money(owed)}</div></div>
-        <p className="muted" style={{ margin: 0, maxWidth: 420, fontSize: 14 }}><strong>Pay online — coming soon.</strong> Card and bank transfer (ACH) payments open here this month. Until then, use the payment link in your invoice email or pay by check to Abaya Design Studio, LLC.</p>
+        <p className="muted" style={{ margin: 0, maxWidth: 420, fontSize: 14 }}><strong>Pay online — coming soon.</strong> Card and bank transfer (ACH) payments open here this month. Until then, use the payment link in your invoice email or pay by check to Abaya Design &amp; Studio, LLC.</p>
       </section>
       <div className="card" style={{ overflowX: 'auto' }}>
         <table className="table" style={{ minWidth: 760 }}>

@@ -119,19 +119,19 @@ export default function InvoiceView() {
             {inv.wire && <>Wire has no fee from us. </>}{inv.zelle && <>Zelle has no fee. </>}
             {online && inv.allow_card && <>{inv.pass_card_fee ? `Credit cards add a ${money(cardFee(balance))} surcharge (${(cardFee(balance) / (balance || 1) * 100).toFixed(2)}%, no more than our cost of acceptance); debit and prepaid cards are not surcharged, and the fee is refunded if you pay with one` : 'Card has no added fee'}. </>}
             {online && inv.card_limited && <>Card payment isn’t available for an invoice of this size. </>}
-            {online && <>Bank and card payments are processed securely by Stripe. </>}You can also pay by check payable to <strong>Abaya Design Studio, LLC</strong>.
+            {online && <>{inv.allow_card ? 'Bank and card payments are' : 'Bank (ACH) payments are'} processed securely by Stripe. </>}You can also pay by check payable to <strong>Abaya Design &amp; Studio, LLC</strong>.
           </p>
           {payErr && <p className="iv-late" role="alert">{payErr}</p>}
         </> : <>
           <button className="iv-btn" disabled aria-describedby="pay-soon">Pay online</button>
-          <p id="pay-soon" className="iv-muted iv-small">Online payment{ways ? ` by ${ways}` : ''} is coming soon. For now, please pay by check payable to <strong>Abaya Design Studio, LLC</strong>, or reply to the invoice email for bank-transfer details.</p>
+          <p id="pay-soon" className="iv-muted iv-small">Online payment{ways ? ` by ${ways}` : ''} is coming soon. For now, please pay by check payable to <strong>Abaya Design &amp; Studio, LLC</strong>, or reply to the invoice email for bank-transfer details.</p>
         </>)}
       </section>
 
       <article className="iv-card iv-doc" aria-label={`Invoice ${inv.number}`}>
         <div className="iv-head">
           <img className="iv-mark" src={logoSquare} alt="Abaya Design Studio" />
-          <div><p className="iv-muted iv-lab">Bill from</p><p><strong>Abaya Design Studio, LLC</strong><br />215 S Denton Tap Rd, Suite 215<br />Coppell, Texas 75019<br />billing@abayadesignstudio.com</p></div>
+          <div><p className="iv-muted iv-lab">Bill from</p><p><strong>Abaya Design &amp; Studio, LLC</strong><br />215 S Denton Tap Rd, Suite 215<br />Coppell, Texas 75019<br />billing@abayadesignstudio.com</p></div>
           <div><p className="iv-muted iv-lab">Bill to</p><p><strong>{inv.client ?? '—'}</strong></p></div>
         </div>
         {tpl.title && <p className="iv-title">{tpl.title}</p>}
@@ -172,7 +172,7 @@ export default function InvoiceView() {
       </article>
       <div className="iv-actions"><button className="iv-btn secondary" onClick={() => window.print()}>Print or save as PDF</button>{inv.has_portal !== false && <a className="iv-btn secondary" href="../portal/">Client portal</a>}</div>
     </main>
-    <footer className="iv-foot">Abaya Design Studio, LLC · 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019 · abayadesignstudio.com</footer>
+    <footer className="iv-foot">Abaya Design &amp; Studio, LLC · 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019 · abayadesignstudio.com</footer>
   </>
 }
 
@@ -196,6 +196,7 @@ function Zelle({ z, number, amount }: { z: Z; number: string; amount: number }) 
   </div>
 }
 
+const fmtPhone = (p: string) => { const d = p.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : p }
 // Wire instructions with copy buttons. Shown only on this page; the reference ties the wire to the invoice.
 type W = NonNullable<PublicInvoice['wire']>
 function Wire({ w, number, amount }: { w: W; number: string; amount: number }) {
@@ -208,7 +209,7 @@ function Wire({ w, number, amount }: { w: W; number: string; amount: number }) {
     <dl>{rows.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd><span className="num">{v}</span>
       {k !== 'Bank address' && <button type="button" className="iv-copy" onClick={() => copy(k, k === 'Amount' ? amount.toFixed(2) : v!)} aria-label={`Copy ${k}`}>{copied === k ? 'Copied' : 'Copy'}</button>}</dd></div>)}</dl>
     {w.notes && <p className="iv-small">{w.notes}</p>}
-    <p className="iv-wire-warn"><strong>Protect yourself from wire fraud.</strong> Our wire instructions never change by email. If you receive different instructions, don’t send money — {w.phone ? <>call us at <a href={`tel:${w.phone.replace(/[^\d+]/g, '')}`}>{w.phone}</a></> : 'call our office'} to confirm before wiring.</p>
+    <p className="iv-wire-warn"><strong>Protect yourself from wire fraud.</strong> Our wire instructions never change by email. If you receive different instructions, don’t send money — {w.phone ? <>call us at <a href={`tel:${w.phone.replace(/[^\d+]/g, '')}`}>{fmtPhone(w.phone)}</a></> : 'call our office'} to confirm before wiring.</p>
     <p className="iv-muted iv-small">Wires usually arrive the same business day. We’ll mark the invoice paid once it reaches our account.</p>
   </div>
 }

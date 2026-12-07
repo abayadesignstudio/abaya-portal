@@ -511,7 +511,7 @@ export default function InvoiceBuilder() {
             <article aria-label="Invoice preview" className="ib-doc">
               <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr 1fr', gap: 24 }}>
                 <img src={logoSquare} alt="Abaya Design Studio" width={120} height={120} style={{ display: 'block' }} />
-                <div><p className="muted" style={{ margin: '0 0 6px' }}>Bill from</p><p style={{ margin: 0, lineHeight: 1.45 }}><strong>Abaya Design Studio, LLC</strong><br />215 S Denton Tap Rd, Suite 215<br />Coppell, Texas 75019<br />billing@abayadesignstudio.com</p></div>
+                <div><p className="muted" style={{ margin: '0 0 6px' }}>Bill from</p><p style={{ margin: 0, lineHeight: 1.45 }}><strong>Abaya Design &amp; Studio, LLC</strong><br />215 S Denton Tap Rd, Suite 215<br />Coppell, Texas 75019<br />billing@abayadesignstudio.com</p></div>
                 <div><p className="muted" style={{ margin: '0 0 6px' }}>Bill to</p><p style={{ margin: 0, lineHeight: 1.45, whiteSpace: 'pre-line' }}><strong>{c.p.clients?.name ?? '—'}</strong>{c.p.clients?.address ? '\n' + c.p.clients.address : ''}</p></div>
               </div>
               {tpl.title && <p style={{ margin: '18px 0 0', fontSize: 22, fontWeight: 700, letterSpacing: '.01em' }}>{tpl.title}</p>}
@@ -552,7 +552,7 @@ export default function InvoiceBuilder() {
                   <div className="row between" style={{ paddingTop: 6, borderTop: '2px solid #111', fontSize: 16 }}><strong>Total now due</strong><strong className="num">{money(total + prior)}</strong></div></>}
               </div>
               <div className="row between" style={{ marginTop: 22, padding: '14px 16px', borderRadius: 8, background: '#f4f6f8' }}>
-                <p style={{ margin: 0, fontSize: 13 }}>Pay online by {payWays}. Checks payable to <strong>Abaya Design Studio, LLC</strong>.</p><span className="btn" style={{ minHeight: 38 }}>Pay invoice</span></div>
+                <p style={{ margin: 0, fontSize: 13 }}>Pay online by {payWays}. Checks payable to <strong>Abaya Design &amp; Studio, LLC</strong>.</p><span className="btn" style={{ minHeight: 38 }}>Pay invoice</span></div>
               {advance && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>This is a down payment billed before the work is done. It is applied to the phases above, and later invoices bill only the remaining fee for each phase.</p>}
               {sched && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>{schedNote(basis)}</p>}
               {opts.hold_drawings && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>Drawings for this billing period are released in your portal once payment clears (Agreement §6.3).</p>}
@@ -578,7 +578,7 @@ export default function InvoiceBuilder() {
                       <p className="muted" style={{ margin: 0 }}>Due {fmtDate(dueDate)}</p>
                       <span className="btn" style={{ marginTop: 14 }}>View &amp; pay invoice</span>
                     </div>
-                    <p className="muted" style={{ margin: 0, fontSize: 12 }}>Abaya Design Studio, LLC · 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019 · abayadesignstudio.com</p>
+                    <p className="muted" style={{ margin: 0, fontSize: 12 }}>Abaya Design &amp; Studio, LLC · 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019 · abayadesignstudio.com</p>
                   </div>
                 </div>
               </div>
