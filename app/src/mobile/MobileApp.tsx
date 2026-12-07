@@ -1,3 +1,4 @@
+import { AskChat, AskIcon } from '../staff/Ask'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { supabase, money, phaseLabel } from '../lib/supabase'
@@ -20,7 +21,7 @@ import './mobile.css'
 import './navy.css'
 
 type Tab = 'calendar' | 'time' | 'expenses' | 'invoices'
-type Sheet = null | 'add' | 'timeMenu' | 'timer' | 'manual' | 'expense' | 'note' | 'me' | 'pop' | 'trip' | 'record' | 'voice' | 'voiceGo' | { edit: Card } | { expense: Exp }
+type Sheet = null | 'ask' | 'add' | 'timeMenu' | 'timer' | 'manual' | 'expense' | 'note' | 'me' | 'pop' | 'trip' | 'record' | 'voice' | 'voiceGo' | { edit: Card } | { expense: Exp }
 const keep = (k: string, v: string) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 const remember = (k: string, d: string) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
 const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`
@@ -98,7 +99,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
   useEffect(() => { if (!sheet) return; const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [sheet])
   const title = detail ? '' : tab === 'calendar' ? 'Calendar' : tab === 'time' ? 'Time' : tab === 'expenses' ? 'Expenses' : 'Invoices and fees'
   const ini = profile?.initials || (profile?.full_name || profile?.email || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
-  const full = sheet === 'timer' || sheet === 'manual' || sheet === 'expense' || sheet === 'note' || sheet === 'trip' || sheet === 'record' || sheet === 'voice' || sheet === 'voiceGo' || (typeof sheet === 'object' && sheet !== null)
+  const full = sheet === 'ask' || sheet === 'timer' || sheet === 'manual' || sheet === 'expense' || sheet === 'note' || sheet === 'trip' || sheet === 'record' || sheet === 'voice' || sheet === 'voiceGo' || (typeof sheet === 'object' && sheet !== null)
 
   return (
     <div className={'mapp' + (api.running || field.rec.on || field.gps.on ? ' has-timer' : '')}>
@@ -106,6 +107,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
         {detail ? <button type="button" className="mapp-back" onClick={() => (window.history.length > 1 ? nav(-1) : nav('/'))}>‹ Back</button>
           : <img className="mapp-logo" src={logo} alt="Abaya Design & Studio" />}
         <h1 className="sr">{title}</h1>
+        <button type="button" className="mapp-ask" onClick={() => setSheet('ask')} aria-label="Ask Claude"><AskIcon size={26} /></button>
         <button type="button" className="mapp-me" onClick={() => setSheet('me')} aria-label="Account"><Avatar url={profile?.avatar_url} initials={ini} size={36} /></button>
       </header>
       <main className="mapp-main">
@@ -157,7 +159,6 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
         <div className="mapp-who"><strong>{profile?.full_name}</strong><span>{profile?.email}</span></div>
         <PushToggle compact />
         <label className="mapp-theme"><span>Navy theme</span><input type="checkbox" checked={navyTheme} onChange={(e) => { setNavyTheme(e.target.checked); keep('abaya.m.theme', e.target.checked ? 'navy' : 'light') }} /></label>
-        <button role="menuitem" onClick={() => { setSheet(null); nav('/ask') }}>Ask Claude</button>
         <button role="menuitem" onClick={() => { setSheet(null); nav('/time/totals') }}>Time totals</button>
         <button role="menuitem" onClick={() => { setSheet(null); nav('/settings') }}>Settings</button>
         <button role="menuitem" onClick={() => { setSheet(null); onFullSite() }}>Full portal</button>
@@ -166,8 +167,9 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       </div>}
 
       {full && <div className="mapp-sheet" role="dialog" aria-modal="true">
-        <div className="mapp-sheet-head"><button type="button" className="mapp-back" onClick={() => setSheet(sheet === 'timer' || sheet === 'manual' ? 'timeMenu' : null)}>‹ {sheet === 'timer' || sheet === 'manual' ? 'Time' : 'Close'}</button></div>
-        <div className="mapp-sheet-body">
+        <div className="mapp-sheet-head"><button type="button" className="mapp-back" onClick={() => setSheet(sheet === 'timer' || sheet === 'manual' ? 'timeMenu' : null)}>‹ {sheet === 'timer' || sheet === 'manual' ? 'Time' : 'Close'}</button>{sheet === 'ask' && <strong style={{ marginLeft: 12, fontSize: 17 }}>Ask Claude</strong>}</div>
+        <div className={'mapp-sheet-body' + (sheet === 'ask' ? ' ask-body' : '')}>
+          {sheet === 'ask' && <AskChat onNav={() => setSheet(null)} />}
           {sheet === 'timer' && <TimerPanel api={api} idPrefix="mt-" onDone={() => { setSheet(null); setTab('time'); if (wantTrip && !field.gps.on) field.startTrip(); setWantTrip(false) }} onCancel={() => setSheet(null)}
             extra={api.running ? (field.gps.on
                 ? <button type="button" className="btn secondary" onClick={() => field.stopTrip()}>● Trip {field.gps.miles.toFixed(1)} mi · End trip</button>

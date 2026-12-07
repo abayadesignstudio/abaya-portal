@@ -3,6 +3,7 @@ import Avatar from '../components/Avatar'
 import GearIcon from '../components/GearIcon'
 import { useEffect, useState } from 'react'
 import MobileApp from '../mobile/MobileApp'
+import { AskLauncher } from './Ask'
 import { useAuth } from '../lib/auth'
 import SidebarTimer from '../components/Timer'
 import MobileTimer from '../components/MobileTimer'
@@ -13,7 +14,7 @@ import './admin.css'
 
 // Time stays last, right above the timer
 const LINKS: [string, string][] = [['/', 'Home'], ['/projects', 'Projects'], ['/employees', 'Employees'], ['/proposals', 'Proposals/Agreements'], ['/invoices', 'Invoices'],
-  ['/bills', 'Bills'], ['/expenses', 'Expenses'], ['/clients', 'Clients/Contacts'], ['/notifications', 'Notifications'], ['/site', 'Website'], ['/client-portal', 'Client portal'], ['/time', 'Time'], ['/ask', 'Ask Claude']]
+  ['/bills', 'Bills'], ['/expenses', 'Expenses'], ['/clients', 'Clients/Contacts'], ['/notifications', 'Notifications'], ['/site', 'Website'], ['/client-portal', 'Client portal'], ['/time', 'Time']]
 
 /** Icons for the collapsed sidebar (stroke, 22 px) */
 const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -98,6 +99,7 @@ export default function StaffLayout() {
       </aside>
       <main className="main"><Outlet /></main>
       <MobileTimer me={profile!.id} />
+      <AskLauncher />
     </div>
   )
 }
