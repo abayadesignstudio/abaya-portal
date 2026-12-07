@@ -147,6 +147,8 @@ body.phone.navy .fc-avgtick{background:#ede6d6}
 body.phone.navy .fc-track{background:rgba(255,255,255,.2)}
 body.phone.navy .loc-map{background:rgba(255,255,255,.1);color:#ede6d6}
 body.phone.navy .loc-list li.on,body.phone.navy .loc-list li:hover{background:rgba(255,255,255,.08)}
-body.phone.navy img{color-scheme:light}''')
+body.phone.navy img{color-scheme:light}
+body.phone.navy .qp-title{background:transparent !important;color:#f2eee6 !important}
+body.phone.navy .qp-tab:not(.on){background:transparent !important}''')
 (ROOT / 'mobile' / 'navy.css').write_text('\n'.join(parts) + '\n')
 print('rules:', sum(1 for x in parts if '{' in x))

@@ -300,10 +300,10 @@ body.phone .btn:disabled{opacity:.4}
 /* calendar quick-add: a soft card that rises in */
 body.phone .qp{border:0;border-radius:18px;box-shadow:0 18px 50px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.08);padding:18px 16px 16px;animation:ios-pop .28s cubic-bezier(.2,.9,.3,1.15)}
 body.phone .qp-form{gap:12px}
-body.phone .qp-title{border:0;border-bottom:0;font-size:24px;font-weight:600;padding:2px 0;margin-right:36px;letter-spacing:-.01em}
+body.phone .qp-title{border:0;border-bottom:0;background:transparent;font-size:17px;font-weight:700;padding:8px 0;margin-right:36px;letter-spacing:0;color:inherit;-webkit-appearance:none;appearance:none}
 body.phone .qp-x{top:12px;right:12px;width:30px;height:30px;padding:0;border-radius:50%;background:rgba(118,118,128,.14);color:rgba(60,60,67,.7);font-size:18px;display:flex;align-items:center;justify-content:center}
 /* type picker as a segmented control */
-body.phone .qp-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:0;padding:2px;border-radius:9px;background:rgba(118,118,128,.12)}
+body.phone .qp-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px;padding:4px;border-radius:11px;background:rgba(118,118,128,.12)}
 body.phone .qp-tab{background:transparent;border-radius:7px;padding:7px 4px;font-size:13px;font-weight:500;color:#000;transition:background .2s,box-shadow .2s}
 body.phone .qp-tab.on{background:#fff;color:#000;font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 1px 1px rgba(0,0,0,.04)}
 /* invite chips: whole chip toggles, checkmark only when on */
