@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { usePreviewNav } from './preview'
 import { supabase } from '../lib/supabase'
+import { SignedCopyLink } from '../components/SignedCopy'
 import { useAuth } from '../lib/auth'
 import { type DocState } from '../lib/agreementTemplate'
 import { Document, build, type SignView } from '../staff/AgreementEditor'
@@ -13,7 +14,7 @@ import '@fontsource/dancing-script/600.css'
 import '@fontsource/homemade-apple/400.css'
 import '../staff/agreement.css'
 
-type Row = { id: string; title: string; status: string; doc: DocState; doc_hash: string | null; published_logo: string | null; initial_sections: number[]; sent_at: string | null; project_id: string | null }
+type Row = { id: string; title: string; status: string; doc: DocState; doc_hash: string | null; published_logo: string | null; initial_sections: number[]; sent_at: string | null; project_id: string | null; signed_at?: string | null; signed_copy?: string | null; paper_signer?: string | null }
 type Sig = { signer_name: string; signer_title: string | null; signer_email: string; signature: string; initials_img: string; initials: Record<string, string>; signed_at: string; ip: string | null; user_agent: string | null; doc_hash: string; method: string }
 export type Adopted = { name: string; title: string; method: 'style' | 'draw' | 'upload'; sig: string; init: string }
 
@@ -54,7 +55,7 @@ export default function ClientAgreement({ previewId }: { previewId?: string } = 
   const [busy, setBusy] = useState(false)
 
   const load = async () => {
-    const { data, error } = await supabase.from('agreements').select('id, title, status, doc, doc_hash, published_logo, initial_sections, sent_at, project_id').eq('id', id!).maybeSingle()
+    const { data, error } = await supabase.from('agreements').select('id, title, status, doc, doc_hash, published_logo, initial_sections, sent_at, project_id, signed_at, signed_copy, paper_signer').eq('id', id!).maybeSingle()
     if (error || !data) return setErr(error?.message ?? 'This agreement isn’t available.')
     setRow(data as Row)
     if (data.status === 'signed') { const { data: s } = await supabase.from('agreement_signatures').select('*').eq('agreement_id', id!).maybeSingle(); setSig(s as Sig | null) }
@@ -100,7 +101,9 @@ export default function ClientAgreement({ previewId }: { previewId?: string } = 
   }
 
   const signed = row.status === 'signed' && sig
-  const view: SignView = signed
+  const paper = row.status === 'signed' && !sig && !!row.signed_copy
+  const view: SignView = paper ? { initials: {}, initImg: null, sigImg: null, name: row.paper_signer ?? '', date: null }
+    : signed
     ? { initials: sig.initials, initImg: sig.initials_img, sigImg: sig.signature, name: sig.signer_name, title: sig.signer_title, date: sig.signed_at,
         cert: { email: sig.signer_email, signedAt: sig.signed_at, ip: sig.ip, ua: sig.user_agent, hash: sig.doc_hash, method: sig.method, publishedAt: row.sent_at } }
     : { initials, initImg: adopted?.init ?? null, sigImg: signedHere ? adopted?.sig ?? null : null, name: adopted?.name ?? '', title: adopted?.title, date: signedHere ? new Date().toISOString() : null,
@@ -115,7 +118,11 @@ export default function ClientAgreement({ previewId }: { previewId?: string } = 
         {previewId && <p className="card pad" style={{ margin: '8px 0 0', borderLeft: '4px solid var(--amber)', fontSize: 14 }}><strong>Preview.</strong> This is what the client sees{row.status === 'draft' ? ' once you publish it — this draft isn’t in their portal yet' : ''}. You can try initialing and signing; nothing is saved.</p>}
         <h1 style={{ marginTop: 6 }}>{row.title}</h1>
       </div>
-      {signed
+      {paper
+        ? <div className="card pad row between no-print" style={{ borderLeft: '6px solid var(--green)', flexWrap: 'wrap', gap: 10 }}>
+            <span><strong>Signed</strong> by {row.paper_signer}{row.signed_at ? ` on ${new Date(row.signed_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}. Thank you.</span>
+            <SignedCopyLink path={row.signed_copy!} /></div>
+        : signed
         ? <div className="card pad row between no-print" style={{ borderLeft: '6px solid var(--green)' }}>
             <span><strong>Signed</strong> by {sig.signer_name} on {new Date(sig.signed_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}. Thank you.</span>
             <button type="button" className="btn secondary" onClick={() => window.print()}>Download PDF</button></div>

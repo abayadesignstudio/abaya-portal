@@ -20,6 +20,7 @@ import '@fontsource/lato/700-italic.css'
 import './agreement.css'
 import RowMenu from '../components/RowMenu'
 import AgreementNotes from './AgreementNotes'
+import { SignedCopyLink } from '../components/SignedCopy'
 
 // ---------- helpers
 const W = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
@@ -112,7 +113,7 @@ export default function AgreementEditor() {
   const { profile, session } = useAuth()
   const autoTitle = useRef(true)
   const [held, setHeld] = useState<{ codes: string[]; titles: string[] }>({ codes: [], titles: [] })
-  const [row, setRow] = useState<{ id: string; title: string; status: string; project_id: string | null; client_id: string | null; doc_hash?: string | null; sent_at?: string | null } | null>(null)
+  const [row, setRow] = useState<{ id: string; title: string; status: string; project_id: string | null; client_id: string | null; doc_hash?: string | null; sent_at?: string | null; signed_at?: string | null; signed_copy?: string | null; paper_signer?: string | null } | null>(null)
   useEffect(() => {
     const pid = row?.project_id, me = row?.id
     if (!pid) { setHeld({ codes: [], titles: [] }); return }
@@ -141,7 +142,7 @@ export default function AgreementEditor() {
         if (error) return setErr(error.message)
         nav('/proposals/' + (data as { id: string }).id, { replace: true }); return
       }
-      const { data, error } = await supabase.from('agreements').select('id, title, status, project_id, client_id, doc, doc_hash, sent_at').eq('id', id!).single()
+      const { data, error } = await supabase.from('agreements').select('id, title, status, project_id, client_id, doc, doc_hash, sent_at, signed_at, signed_copy, paper_signer').eq('id', id!).single()
       if (!live) return
       if (error) return setErr(error.message)
       const r = data as { id: string; title: string; status: string; project_id: string | null; client_id: string | null; doc: DocState }
@@ -364,6 +365,11 @@ export default function AgreementEditor() {
               <p className="muted" style={{ margin: 0, fontSize: 12 }}>The client initials each section and signs in their portal. Your signature should already be on the Architect line.</p></>}
             {row.status === 'sent' && <><p style={{ margin: 0, fontSize: 13 }}><strong>Waiting for the client’s signature.</strong> Published {row.sent_at ? new Date(row.sent_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}; the text is locked.</p>
               <button type="button" className="btn small secondary" onClick={unpublish}>Unpublish to edit</button></>}
+            {(row.status === 'draft' || row.status === 'sent') && profile?.role === 'admin' && row.project_id &&
+              <PaperSignature agreementId={row.id} onDone={(r) => setRow((x) => (x ? { ...x, ...r, status: 'signed' } : x))} />}
+            {row.status === 'signed' && !sig && row.signed_copy && <>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--green)' }}><strong>Signed on paper by {row.paper_signer}</strong>{row.signed_at ? ` on ${new Date(row.signed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}` : ''}. Fees and payment schedule are locked to the project; the client sees the signed copy in their portal.</p>
+              <SignedCopyLink path={row.signed_copy} className="btn small secondary" /></>}
             {row.status === 'signed' && sig && <p style={{ margin: 0, fontSize: 13, color: 'var(--green)' }}><strong>Signed by {sig.signer_name}</strong> on {new Date(sig.signed_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}. Download PDF includes the signing certificate.</p>}
           </div>
           {err && <p className="err" role="alert" style={{ margin: 0, fontSize: 13 }}>{err}</p>}
@@ -947,4 +953,49 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
         </section>)}
     </article>
   )
+}
+
+/** Admin: the client signed a printed copy. Upload the scan; the agreement becomes signed exactly as if signed in the portal. */
+function PaperSignature({ agreementId, onDone }: { agreementId: string; onDone: (r: { signed_at: string; signed_copy: string; paper_signer: string }) => void }) {
+  const today = new Date().toLocaleDateString('en-CA')
+  const [open, setOpen] = useState(false)
+  const [file, setFile] = useState<File | null>(null)
+  const [who, setWho] = useState('')
+  const [on, setOn] = useState(today)
+  const [same, setSame] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!open) return <button type="button" className="btn small secondary" onClick={() => setOpen(true)}>Signed on paper? Record signed copy…</button>
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('')
+    if (!file) return setErr('Choose the signed scan (PDF or photo).')
+    if (!who.trim()) return setErr('Enter who signed it.')
+    if (!same) return setErr('Confirm the signed copy matches this agreement.')
+    setBusy(true)
+    const ext = (file.name.split('.').pop() || 'pdf').toLowerCase().replace(/[^a-z0-9]/g, '') || 'pdf'
+    const path = `${agreementId}/signed-${Date.now()}.${ext}`
+    const up = await supabase.storage.from('agreements').upload(path, file, { contentType: file.type || 'application/pdf', upsert: false })
+    if (up.error) { setBusy(false); return setErr(up.error.message) }
+    const { data, error } = await supabase.rpc('record_paper_signature', { p_id: agreementId, p_path: path, p_signer: who.trim(), p_signed_on: on })
+    setBusy(false)
+    if (error) { await supabase.storage.from('agreements').remove([path]); return setErr(error.message) }
+    onDone({ signed_at: String(data), signed_copy: path, paper_signer: who.trim() })
+  }
+  return (
+    <form onSubmit={save} className="stack" style={{ gap: 8, fontSize: 13 }} aria-label="Record signed copy">
+      <strong>Record a signed copy</strong>
+      <span className="muted">For an agreement the client signed in person. It counts as signed: this agreement’s phase fees and payment schedule lock to the project, and the client sees the scan in their portal.</span>
+      <label className="stack" style={{ gap: 4 }}><span className="l">Signed scan (PDF or photo)</span>
+        <input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+      <label className="stack" style={{ gap: 4 }}><span className="l">Signed by</span>
+        <input className="input" value={who} onChange={(e) => setWho(e.target.value)} placeholder="Client’s full name" /></label>
+      <label className="stack" style={{ gap: 4 }}><span className="l">Date signed</span>
+        <input className="input" type="date" value={on} max={today} onChange={(e) => setOn(e.target.value)} /></label>
+      <label className="row" style={{ gap: 8, alignItems: 'flex-start' }}><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} />
+        <span>The signed copy is this agreement, unchanged: no handwritten edits to fees, phases or terms.</span></label>
+      {err && <p className="err" role="alert" style={{ margin: 0 }}>{err}</p>}
+      <div className="row" style={{ gap: 8 }}>
+        <button type="submit" className="btn small" disabled={busy}>{busy ? 'Recording…' : 'Record as signed'}</button>
+        <button type="button" className="linkbtn" onClick={() => setOpen(false)}>Cancel</button></div>
+    </form>)
 }
