@@ -13,7 +13,7 @@ type PublicInvoice = {
   sample?: boolean; period_start: string | null; period_end: string | null; total: number; amount_paid: number; note: string | null
   allow_card: boolean; allow_ach: boolean; pass_card_fee?: boolean; pass_ach_fee?: boolean; pay_online?: boolean; advance?: boolean; sched?: { label: string; due: string; pct?: number } | null; card_limited?: boolean;
   wire?: { bank_name: string | null; bank_address: string | null; account_name: string | null; routing: string; account: string; swift: string | null; notes: string | null; phone: string | null } | null; zelle?: { name: string | null; email: string | null; phone: string | null; qr: string | null } | null
-  project: { number: string; name: string; sector: string | null; address?: string | null }; client: string | null; lines: Line[]; template?: unknown; late_rate?: number
+  project: { number: string; name: string; sector: string | null; address?: string | null }; client: string | null; lines: Line[]; template?: unknown; late_rate?: number; has_portal?: boolean
 }
 
 const SECTOR_COLOR: Record<string, string> = { commercial: '#2b5c8a', residential: '#a32d2d', medical: '#2e7d4f', consultation: '#6b7280', civic: '#5b4b8a', internal: '#02253d' }
@@ -168,9 +168,9 @@ export default function InvoiceView() {
         {inv.advance && <p className="iv-muted iv-small">This is a down payment billed before the work is done. It is applied to the phases above, and later invoices bill only the remaining fee for each phase.</p>}
         {inv.sched && <p className="iv-muted iv-small">{schedNote({ kind: 'schedule', ...inv.sched })}</p>}
         {tpl.footLate && <p className="iv-muted iv-small">Balances unpaid after the due date accrue a late charge of {inv.late_rate ?? 1.5}% per month (Agreement §6.5).</p>}
-        {tpl.footAgreement && <p className="iv-muted iv-small">Your signed agreement and drawings are in your client portal.</p>}
+        {tpl.footAgreement && inv.has_portal !== false && <p className="iv-muted iv-small">Your signed agreement and drawings are in your client portal.</p>}
       </article>
-      <div className="iv-actions"><button className="iv-btn secondary" onClick={() => window.print()}>Print or save as PDF</button><a className="iv-btn secondary" href="../portal/">Client portal</a></div>
+      <div className="iv-actions"><button className="iv-btn secondary" onClick={() => window.print()}>Print or save as PDF</button>{inv.has_portal !== false && <a className="iv-btn secondary" href="../portal/">Client portal</a>}</div>
     </main>
     <footer className="iv-foot">Abaya Design Studio, LLC · 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019 · abayadesignstudio.com</footer>
   </>

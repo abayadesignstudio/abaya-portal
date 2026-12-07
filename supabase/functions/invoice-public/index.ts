@@ -16,7 +16,7 @@ Deno.serve(async (req) => {
   if (!/^[0-9a-f-]{36}$/i.test(token)) return json({ error: 'Not found' }, 404)
   const db = admin()
   const { data: inv } = await db.from('invoices')
-    .select('id, number, status, issue_date, due_date, terms_days, period_start, period_end, total, amount_paid, note, allow_card, allow_ach, pass_card_fee, pass_ach_fee, billing_basis, allow_wire, allow_zelle, template_opts, projects(number, name, sector, address), clients(name)')
+    .select('id, number, status, issue_date, due_date, terms_days, period_start, period_end, total, amount_paid, note, allow_card, allow_ach, pass_card_fee, pass_ach_fee, billing_basis, allow_wire, allow_zelle, template_opts, client_id, projects(number, name, sector, address), clients(name)')
     .eq('view_token', token).maybeSingle()
   if (!inv || inv.status === 'draft' || inv.status === 'void') return json({ error: 'Not found' }, 404)
   const { data: lines } = await db.from('invoice_lines').select('kind, phase_id, description, pct_to_date, amount, sort').eq('invoice_id', inv.id).order('sort')
@@ -31,6 +31,8 @@ Deno.serve(async (req) => {
     for (const l of (older ?? []) as any[]) if (['open', 'paid'].includes(l.invoices?.status) && (!inv.issue_date || (l.invoices?.issue_date ?? '') <= inv.issue_date)) prev[l.phase_id] = (prev[l.phase_id] ?? 0) + Number(l.amount)
   }
   const { data: lr } = await db.from('firm_settings').select('late_rate_monthly').eq('id', 1).maybeSingle()
+  // does this client have anyone with a portal login? If not, the page leaves out the portal button and line.
+  const { count: portalUsers } = inv.client_id ? await db.from('profiles').select('id', { count: 'exact', head: true }).eq('client_id', inv.client_id).eq('role', 'client') : { count: 0 }
 
   let recipient: string | null = null
   if (/^[0-9a-f-]{36}$/i.test(r)) {
@@ -66,7 +68,7 @@ Deno.serve(async (req) => {
     period_start: inv.period_start, period_end: inv.period_end, total: Number(inv.total), amount_paid: Number(inv.amount_paid), note: inv.note,
     allow_card: inv.allow_card && !cardTooBig, card_limited: inv.allow_card && cardTooBig, allow_ach: inv.allow_ach, pass_card_fee: inv.pass_card_fee, pass_ach_fee: inv.pass_ach_fee,
     pay_online: !!Deno.env.get('STRIPE_SECRET_KEY'), advance: inv.billing_basis === 'advance', sched: schedOf(inv.billing_basis), wire, zelle,
-    template: inv.template_opts ?? null, late_rate: Number(lr?.late_rate_monthly ?? 1.5),
+    template: inv.template_opts ?? null, has_portal: (portalUsers ?? 0) > 0, late_rate: Number(lr?.late_rate_monthly ?? 1.5),
     project: { number: p?.number ?? '', name: p?.name ?? '', sector: p?.sector ?? null, address: p?.address ?? null }, client: c?.name ?? null,
     lines: (lines ?? []).map((l) => ({ kind: l.kind, description: l.description, pct_to_date: l.pct_to_date === null ? null : Number(l.pct_to_date), amount: Number(l.amount),
       ...(l.kind === 'phase' && l.phase_id ? { fee: fees[l.phase_id] ?? null, prev: Math.round((prev[l.phase_id] ?? 0) * 100) / 100 } : {}) })),
