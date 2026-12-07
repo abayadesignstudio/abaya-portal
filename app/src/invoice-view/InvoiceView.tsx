@@ -56,7 +56,10 @@ export default function InvoiceView() {
     const t = q.get('t') ?? '', r = q.get('r') ?? ''
     if (!t) { setErr('This invoice link is incomplete. Please use the link in your email.'); return }
     const url = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/invoice-public?token=${encodeURIComponent(t)}${r ? `&r=${encodeURIComponent(r)}` : ''}`
-    fetch(url, { headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string } })
+    // Signed in to the staff app in this browser? Send the session so the view isn't counted as the client's.
+    let session = ''
+    try { session = JSON.parse(localStorage.getItem(`sb-${new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split('.')[0]}-auth-token`) ?? 'null')?.access_token ?? '' } catch { /* none */ }
+    fetch(url, { headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string, ...(session ? { Authorization: `Bearer ${session}` } : {}) } })
       .then(async (res) => {
         if (res.status === 404) throw new Error('We couldn’t find this invoice. It may have been withdrawn — please contact us.')
         if (!res.ok) throw new Error('The invoice couldn’t be loaded right now. Please try again in a moment.')

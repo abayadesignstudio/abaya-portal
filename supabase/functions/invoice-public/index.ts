@@ -1,6 +1,9 @@
 // Public invoice data for the no-login invoice page. Only the invoice whose
 // unguessable view_token is given; records a "viewed" event.
-import { admin, json, CORS } from './mail.ts'
+import { admin, json, CORS, staffCaller } from './mail.ts'
+
+// The firm's own addresses (and anyone signed in as staff) never count as the client opening or viewing.
+const isFirm = (email: string | null) => !!email && /@abayadesignstudio\.com$/i.test(email.trim())
 
 // billing_basis 'schedule:{"label","due","pct"}' = a payment from the agreement's payment schedule (see app/src/lib/billingBasis.ts)
 function schedOf(b: string | null) {
@@ -43,7 +46,7 @@ Deno.serve(async (req) => {
   let dup = db.from('invoice_events').select('id', { count: 'exact', head: true }).eq('invoice_id', inv.id).eq('kind', 'viewed').gte('at', since)
   dup = recipient ? dup.eq('recipient', recipient) : dup.is('recipient', null)
   const { count } = await dup
-  if (!count) await db.from('invoice_events').insert({ invoice_id: inv.id, kind: 'viewed', recipient })
+  if (!count && !isFirm(recipient) && !(await staffCaller(req))) await db.from('invoice_events').insert({ invoice_id: inv.id, kind: 'viewed', recipient })
 
   // wire instructions: only on this page (never emailed), only when the invoice allows wire and Settings has them
   let wire = null

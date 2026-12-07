@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
-import { type InvoiceRow, type InvEvent, displayStatus, activityOf, fmtDate, todayIso, daysBetween, eventLabel, EVENT_STYLE, num, emailInvoice } from '../lib/invoices'
+import { type InvoiceRow, type InvEvent, displayStatus, activityOf, fmtDate, todayIso, daysBetween, eventLabel, EVENT_STYLE, num, emailInvoice, isFirmEmail } from '../lib/invoices'
 import { useRemembered } from '../lib/useRemembered'
 import './invoices.css'
 
@@ -139,6 +139,7 @@ function Panel({ inv, events, recipients, me, onClose, onOpen, onChanged }: { in
     if (r.ok) { setMsg(r.message); onChanged() } else setErr(r.message)
   }
   const byRecipient = (email: string) => {
+    if (isFirmEmail(email)) return ['Your copy (not tracked)', '#5f6368', '#f1efeb']
     const evs = events.filter((e) => e.recipient === email)
     if (evs.some((e) => e.kind === 'viewed')) return ['Viewed invoice', '#067647', '#e7f6ec']
     if (evs.some((e) => e.kind === 'opened')) return ['Opened, not viewed', '#b54708', '#fdf1dc']

@@ -37,8 +37,10 @@ export const daysBetween = (a: string, b: string) => {
 
 const KIND_LABEL: Record<string, string> = {
   created: 'Created', sent: 'Sent', delivered: 'Delivered', bounced: 'Bounced', opened: 'Opened the email', viewed: 'Viewed the invoice',
-  reminder: 'Reminder sent', payment_started: 'Payment started', paid: 'Paid', payment_failed: 'Payment failed', voided: 'Voided', note: 'Note',
+  reminder: 'Reminder sent', payment_started: 'Payment processing', paid: 'Paid', payment_failed: 'Payment failed', voided: 'Voided', note: 'Note',
 }
+/** The firm's own addresses: their opens and views aren't the client's. */
+export const isFirmEmail = (email: string | null | undefined) => !!email && /@abayadesignstudio\.com$/i.test(email.trim())
 export const eventLabel = (e: InvEvent) => (e.kind === 'note' ? (e.detail ?? 'Note') : KIND_LABEL[e.kind] ?? e.kind)
 export const EVENT_STYLE: Record<string, [string, string]> = {
   sent: ['#02253d', '↗'], reminder: ['#02253d', '↗'], delivered: ['#98a2b3', '•'], opened: ['#b54708', '✉'], viewed: ['#067647', '◉'],
@@ -49,8 +51,8 @@ export const EVENT_STYLE: Record<string, [string, string]> = {
 /** "Client activity" for the list: best tracked event, else what Monograph last reported */
 export function activityOf(i: InvoiceRow, events: InvEvent[]): { label: string; color: string } {
   if (i.status === 'paid') return { label: 'Paid', color: '#067647' }
-  const kinds = new Set(events.map((e) => e.kind))
-  if (kinds.has('payment_started')) return { label: 'Payment started', color: '#067647' }
+  const kinds = new Set(events.filter((e) => !isFirmEmail(e.recipient)).map((e) => e.kind))
+  if (kinds.has('payment_started') && !kinds.has('payment_failed')) return { label: 'Payment processing', color: '#067647' }
   if (kinds.has('viewed')) return { label: 'Viewed invoice', color: '#067647' }
   if (kinds.has('opened')) return { label: 'Opened email · not viewed', color: '#b54708' }
   const imported = events.find((e) => e.kind === 'note' && e.detail?.startsWith('Imported from Monograph'))

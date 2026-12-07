@@ -11,7 +11,7 @@ Deno.serve(async (req) => {
   try {
     const db = admin()
     const { data: r } = await db.from('invoice_recipients').select('invoice_id, email').eq('track_token', t).maybeSingle()
-    if (r) {
+    if (r && !/@abayadesignstudio\.com$/i.test(r.email.trim())) { // the firm's own copies don't count as the client opening
       const since = new Date(Date.now() - 10 * 60000).toISOString()
       const { count } = await db.from('invoice_events').select('id', { count: 'exact', head: true })
         .eq('invoice_id', r.invoice_id).eq('kind', 'opened').eq('recipient', r.email).gte('at', since)
