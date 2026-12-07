@@ -6,7 +6,7 @@ import { syncPctPhases, agreementCodes } from '../lib/fees'
 const HeldCtx = createContext<{ codes: string[]; titles: string[] }>({ codes: [], titles: [] })
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { STANDARD, PHN, OPEN_CLAUSES, newDoc, type DocState, type Clause } from '../lib/agreementTemplate'
+import { STANDARD, PHN, OPEN_CLAUSES, newDoc, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
 import LogoField, { loadFirmLogo } from './LogoField'
 import FillablePanel from './FillablePanel'
 import SignatureField from './SignatureField'
@@ -150,6 +150,7 @@ export default function AgreementEditor() {
       // The name follows the project name only while nobody has set it by hand (Rename, Duplicate).
       autoTitle.current = r.title === autoName(d) || r.title === 'Untitled proposal'
       if (r.status === 'signed') { const { data: sg } = await supabase.from('agreement_signatures').select('*').eq('agreement_id', r.id).maybeSingle(); if (live) setSig(sg as SigRow | null) }
+      if (r.status === 'draft' && !d.v.firmName) d.v.firmName = FIRM_LEGAL_NAME // drafts take the current legal name; sent and signed keep theirs
       if (r.status === 'draft' && !d.v.cMult) { // consultants' additional services: start from the firm's default multiplier
         const { data: fs } = await supabase.from('firm_settings').select('consultant_multiplier').eq('id', 1).maybeSingle()
         d.v.cMult = String(Number((fs as { consultant_multiplier?: number } | null)?.consultant_multiplier) || 1.15)
@@ -851,7 +852,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
           ? <div style={{ height: 74, flex: 'none', display: 'flex', alignItems: 'center' }}><img src={logo} alt="Abaya Design Studio" style={{ display: 'block', height: 'auto', width: 'auto', maxWidth: 260, maxHeight: 74 }} /></div>
           : <div style={{ width: 170, height: 74, flex: 'none', background: '#02253d', color: '#ede6d6', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', fontFamily: "'EB Garamond', Georgia, serif" }}>
               <span style={{ fontSize: 26, letterSpacing: '.18em' }}>ABAYA</span><span style={{ fontSize: 9, letterSpacing: '.32em' }}>DESIGN STUDIO</span></div>}
-        <div style={{ fontSize: 12, lineHeight: 1.35 }}><strong className="ag-hd">Abaya Design Studio, LLC.</strong><br />215 S Denton Tap Road, Suite 215<br />Coppell, Texas 75019<br />info@abayadesignstudio.com<br />Abayadesignstudio.com</div>
+        <div style={{ fontSize: 12, lineHeight: 1.35 }}><strong className="ag-hd">{v.firmName || FIRM_NAME_BEFORE_2026_12}</strong><br />215 S Denton Tap Road, Suite 215<br />Coppell, Texas 75019<br />info@abayadesignstudio.com<br />Abayadesignstudio.com</div>
       </header>
       {changesIn !== 'none' && <div style={{ margin: '14px 0 0', padding: '8px 10px', border: '1px solid #000', fontSize: 11, lineHeight: 1.35 }}><strong>MODIFICATIONS:</strong> {notice}</div>}
       <h1 style={{ margin: '18px 0 0', fontSize: 19 }}>Standard Agreement between Owner and Architect</h1>
@@ -865,7 +866,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
             <tr><td className="k">Email</td><td>{lines(v.ownerEmail).map((t, i) => <div key={i}>{t}</div>)}</td></tr>
           </tbody></table></div>
         <div><p className="ag-hd" style={{ margin: '0 0 4px', fontWeight: 700 }}>Architect:</p>
-          <p style={{ margin: 0 }}><u>Name:</u> Abaya Design Studio, LLC.<br /><u>Business Address:</u> 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019</p>
+          <p style={{ margin: 0 }}><u>Name:</u> {v.firmName || FIRM_NAME_BEFORE_2026_12}<br /><u>Business Address:</u> 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019</p>
           {lines(v.archContacts).map((t, i) => <div key={i}>{t}</div>)}</div>
       </div>
       <p className="ag-hd" style={{ margin: '16px 0 6px', fontStyle: 'italic', fontWeight: 700 }}>For the Project…</p>

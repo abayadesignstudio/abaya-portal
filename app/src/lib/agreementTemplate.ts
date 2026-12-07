@@ -9,6 +9,10 @@ export type PhaseDoc = { on: boolean; meet: number | string; rev: number | strin
 /** phases: the phase codes this payment covers (grouping only; the phase fees come from DocState.split) */
 export type Payment = { label: string; due: string; phase: string; pct: string; phases?: string[] }
 export type Custom = { sec: string; secTitle?: string; title: string; body: string }
+/** The Architect's legal name. Stored in each agreement's doc, so signed agreements keep the name they were signed under. */
+export const FIRM_LEGAL_NAME = 'Abaya Design & Studio, LLC'
+export const FIRM_NAME_BEFORE_2026_12 = 'Abaya Design Studio, LLC.'
+
 export type DocState = {
   v: Record<string, string>
   ph: Record<string, PhaseDoc>
@@ -166,7 +170,7 @@ export function newDoc(prefill: Partial<Record<string, string>> = {}, phaseFees:
   const fee = Object.values(phaseFees).reduce((a, b) => a + b, 0)
   const today = new Date()
   const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  const v: Record<string, string> = { ...BLANK_FIELDS, date: iso, ...Object.fromEntries(Object.entries(prefill).filter(([, x]) => x != null)) as Record<string, string> }
+  const v: Record<string, string> = { ...BLANK_FIELDS, date: iso, firmName: FIRM_LEGAL_NAME, ...Object.fromEntries(Object.entries(prefill).filter(([, x]) => x != null)) as Record<string, string> }
   if (fee) v.fee = String(fee)
   return {
     v, ph,
