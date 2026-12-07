@@ -142,6 +142,14 @@ export default function InvoiceBuilder() {
   const advance = basis.kind === 'advance' // down payment: phases billed ahead of the work, not for work done
   const sched = basis.kind === 'schedule' // a payment from the agreement's payment schedule, in the agreement's words
   const c = ctx.data
+  // A new invoice gets its number when first saved; until then show the number it will get.
+  const [nextNum, setNextNum] = useState('')
+  useEffect(() => {
+    if (id || !c) return
+    let live = true
+    nextInvoiceNumber(c.p.id, c.p.number).then((n) => { if (live) setNextNum(n) }).catch(() => {})
+    return () => { live = false }
+  }, [id, c])
 
   // ---- math
   const shown = useMemo(() => (c?.phases ?? []).filter((ph) => !hidden.includes(ph.id)), [c, hidden])
@@ -313,7 +321,7 @@ export default function InvoiceBuilder() {
   if (!c || (id && !existing.data)) return <p>Loading…</p>
 
   const inv = existing.data?.inv
-  const number = inv?.number ?? `${c.p.number}-###`
+  const number = inv?.number ?? (nextNum || `${c.p.number}-###`)
   const st = inv ? displayStatus({ status: inv.status as never, due_date: inv.due_date, total: inv.total, amount_paid: inv.amount_paid }) : { label: 'Draft', color: '#5f6368' }
   const sec = { padding: '18px 20px' }
   const tog = (k: keyof typeof opts, label: string, hint?: string) => <label className="tog"><input type="checkbox" disabled={locked} checked={opts[k] as boolean} onChange={(e) => setOpts({ ...opts, [k]: e.target.checked })} /><span>{label}{hint && <small>{hint}</small>}</span></label>
