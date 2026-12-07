@@ -19,6 +19,7 @@ import BudgetTab, { TeamTable, ProjectConsultants, ProjectExpenses, type Person 
 import './budget.css'
 import { linkedAgreements, contractFee, syncPctPhases, round2, perPhaseSchedule, hasFeeSplit, agreementCodes as codesOf } from '../lib/fees'
 import FeeChanges from './FeeChanges'
+import { ProjectSignedAgreements } from '../components/SignedCopy'
 import { projectEstimates, estimateAvg } from '../lib/feeSeed'
 import { sortPhases, fmtDate, signedPhotoUrls, uid, extOf,
   type Update, type Drawing, type ContractItem, type Meeting, type ServiceRequest } from '../lib/projectContent'
@@ -467,6 +468,7 @@ export function ContractTab({ projectId, phases: allPhases, onSaved }: { project
   const addMeeting = async () => { await supabase.from('meetings').insert({ project_id: projectId, phase_id: nm.phase_id || null, title: nm.title.trim() || 'Meeting', held_on: nm.held_on }); setNm({ ...nm, title: '' }); d.reload() }
   return (
     <div className="stack">
+      <ProjectSignedAgreements projectId={projectId} onChanged={onSaved} />
       <section className="card pad stack">
         <h2>Meetings per phase</h2>
         <table className="table"><thead><tr><th>Phase</th><th className="r">Included in contract</th><th className="r">Held</th><th>Status</th></tr></thead><tbody>
