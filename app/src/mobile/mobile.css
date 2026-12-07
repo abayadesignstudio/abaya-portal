@@ -322,3 +322,135 @@ body.phone .mapp-menu{animation:ios-pop .22s cubic-bezier(.2,.9,.3,1.15);transfo
 @keyframes ios-pop{from{transform:scale(.92);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){body.phone .mapp-sheet,body.phone .fc-sheet,body.phone .qp,body.phone .mapp-menu{animation:none}body.phone input[type=checkbox]::after{transition:none}}
 .mapp-theme{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;font-size:16px;cursor:pointer}
+
+/* ================= Apple HIG pass (body.phone) =================
+   One type scale, an 8-pt spacing grid, 16-pt side margins, 44-pt touch targets, and concentric corners:
+   wherever a rounded box sits inside another, inner radius = outer radius − padding (never below 4).
+   Radii: page cards 14 · fields/buttons 10–12 · floating surfaces (quick-add, menus, sheets) 24 · pills 999. */
+body.phone{
+  --ios-label:#000;--ios-2:rgba(60,60,67,.6);--ios-3:rgba(60,60,67,.3);--ios-sep:rgba(60,60,67,.29);--ios-fill:rgba(118,118,128,.12);
+  --m:16px;font-size:17px;line-height:1.3;letter-spacing:-.41px;font-feature-settings:"kern"}
+/* type scale */
+body.phone h1{font-size:34px;line-height:41px;font-weight:700;letter-spacing:.37px}
+body.phone h2,body.phone .m-h2{font-size:22px;line-height:28px;font-weight:700;letter-spacing:.35px}
+body.phone h3{font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.41px}
+body.phone .muted{color:var(--ios-2)}
+body.phone small,body.phone .small{font-size:13px;line-height:18px;letter-spacing:-.08px}
+body.phone .mapp-head h1{font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.41px}
+
+/* page rhythm: 16-pt margins, 12-pt gaps between cards, 8-pt inside rows */
+body.phone .mapp-detail{padding:var(--m)}
+body.phone .m-list{padding:0 var(--m);gap:12px}
+body.phone .m-chips{padding:12px var(--m) 4px;gap:8px}
+body.phone .m-pages{padding:12px var(--m) 0}
+body.phone .fc{padding:4px var(--m) 0}
+body.phone .m-total{margin:16px var(--m) 8px;font-size:15px;color:var(--ios-2)}
+body.phone .mapp .card{border:0;border-radius:14px;box-shadow:none;padding:16px}
+body.phone .mapp-detail .card+.card{margin-top:12px}
+
+/* section headers, iOS grouped style: 13-pt uppercase secondary, 16 in from the card edge */
+body.phone .m-date,body.phone .fc-h,body.phone .cvp-sh h3{margin:24px 0 8px 16px;font-size:13px;line-height:18px;font-weight:400;letter-spacing:-.08px;text-transform:uppercase;color:var(--ios-2)}
+body.phone .cvp-sh{margin:24px 0 8px}
+body.phone .cvp-sh h3{margin:0 0 0 16px}
+
+/* cards: 14 radius, 16 padding, no hairline border */
+body.phone .m-card{border:0;border-radius:14px;padding:14px 16px;gap:6px}
+body.phone .m-card.run{box-shadow:0 0 0 2px #34c759}
+body.phone .m-card.tinted.run{box-shadow:0 0 0 3px #34c759}
+body.phone .m-name{font-size:17px;line-height:22px;font-weight:600}
+body.phone .m-sub{font-size:15px;line-height:20px;font-weight:400;color:var(--ios-2)}
+body.phone .m-card.tinted .m-sub{color:rgba(255,255,255,.8)}
+body.phone .m-time,body.phone .m-amt{font-size:22px;line-height:28px;font-weight:600;font-variant-numeric:tabular-nums}
+body.phone .m-chip{font-size:12px;font-weight:700;padding:2px 7px;border-radius:5px}
+body.phone .m-play{width:36px;height:36px}
+body.phone .m-edit{width:44px;height:44px}
+body.phone .m-ico{width:44px;height:44px;border-radius:22px;font-size:22px}
+body.phone .m-empty{padding:40px var(--m);color:var(--ios-2);font-size:15px}
+
+/* filter chips: filled pills, not outlined */
+body.phone .m-chips button{border:0;background:#fff;color:#000;border-radius:999px;padding:0 14px;min-height:34px;font-size:15px;font-weight:500}
+body.phone .m-chips button.on{background:#02253d;color:#fff}
+
+/* week strip & day bar */
+body.phone .m-daybar{padding:4px 8px;font-size:17px;font-weight:600;min-height:44px;border-bottom:.5px solid var(--ios-sep)}
+body.phone .m-week{padding:8px var(--m) 12px;box-shadow:none;border-bottom:.5px solid var(--ios-sep)}
+body.phone .m-week button{border-radius:12px;padding:6px 0}
+body.phone .m-week button span{font-size:11px;font-weight:600;color:var(--ios-2);text-transform:uppercase}
+body.phone .m-week button b{font-size:20px;font-weight:600}
+body.phone .m-week button small{font-size:11px;color:var(--ios-2)}
+
+/* buttons: 50 tall primary, 12 radius; secondary filled gray; text buttons 17 regular */
+body.phone .btn{min-height:50px;border-radius:12px;padding:0 20px;font-size:17px;font-weight:600;letter-spacing:-.41px}
+body.phone .btn.small{min-height:34px;border-radius:999px;padding:0 14px;font-size:15px;font-weight:600}
+body.phone .linkbtn{font-size:17px;font-weight:400;min-height:44px;display:inline-flex;align-items:center}
+body.phone .m-primary,body.phone .fc-go .btn{min-height:50px;border-radius:12px;font-size:17px}
+body.phone .mapp-back{min-height:34px;padding:0 14px;font-size:17px;font-weight:400}
+
+/* fields: 44 tall, 10 radius, 17 pt */
+body.phone .input,body.phone select.input,body.phone textarea.input{min-height:44px;border-radius:10px;padding:11px 14px;font-size:17px;line-height:22px}
+body.phone .mapp-sheet-body .input,body.phone .fc-sb .input{min-height:44px;font-size:17px}
+body.phone textarea.input{min-height:88px}
+body.phone .l,body.phone .qp-lab{display:block;margin:0 0 6px 4px;font-size:13px;line-height:18px;font-weight:400;color:var(--ios-2)}
+
+/* floating card (quick-add): radius 24, padding 14 → fields at 10 sit concentric */
+body.phone .qp{border-radius:24px;padding:14px}
+body.phone .qp-form{gap:12px}
+body.phone .qp-title{padding:6px 2px;margin-right:40px;font-size:17px;line-height:22px;font-weight:600}
+body.phone .qp-x{top:10px;right:10px;width:32px;height:32px}
+/* segmented controls: tray 9 / pad 2 → segment 7 (Apple's own numbers) */
+body.phone .qp-tabs,body.phone .cvp-seg{gap:0;padding:2px;border-radius:9px;min-height:32px}
+body.phone .qp-tab,body.phone .cvp-seg button{border-radius:7px;padding:6px 2px;font-size:13px;line-height:18px;font-weight:500}
+body.phone .qp-tab.on,body.phone .cvp-seg button[aria-pressed="true"]{font-weight:600}
+body.phone .m-pages .cvp-seg{height:32px}
+body.phone .m-pages .cvp-seg button{font-size:13px}
+body.phone .qp-chip{min-height:34px;padding:0 14px;display:inline-flex;align-items:center;font-size:15px}
+body.phone .qp-check{min-height:44px;padding:0 2px}
+
+/* menus: radius 14 (iOS context menu), 44-pt rows, 17-pt labels, inset hairlines */
+body.phone .mapp-menu{border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.2),0 0 0 .5px rgba(0,0,0,.06)}
+body.phone .mapp-menu button{min-height:44px;padding:11px 16px;font-size:17px;line-height:22px;gap:12px;color:#000;position:relative}
+body.phone .mapp-menu button+button{border-top:0}
+body.phone .mapp-menu button+button::before{content:"";position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--ios-sep)}
+body.phone .mapp-menu .chev{font-size:20px;color:var(--ios-3)}
+body.phone .mapp-who{padding:12px 16px;font-size:15px;border-bottom:.5px solid var(--ios-sep)}
+body.phone .mapp-who span{color:var(--ios-2);font-size:13px}
+body.phone .mapp-theme{min-height:44px;padding:0 16px;font-size:17px}
+/* buttons inside a menu: menu 14 − pad 8 → 6; 8 reads better, close enough at this size */
+body.phone .mapp-add{padding:8px;gap:8px;border-bottom:.5px solid var(--ios-sep)}
+body.phone .mapp-add button{min-height:44px;border-radius:8px;border:0;background:var(--ios-fill);font-size:15px;font-weight:600}
+body.phone .mapp-menu .mapp-add button+button{border-top:0}
+body.phone .mapp-menu .mapp-add button+button::before{display:none}
+
+/* sheets: 10-pt grabber, title 17 semibold, 16 margins */
+body.phone .mapp-sheet-head{padding:calc(8px + env(safe-area-inset-top)) var(--m) 8px}
+body.phone .mapp-sheet-body{padding:var(--m) var(--m) calc(24px + env(safe-area-inset-bottom))}
+body.phone .mapp-sheet-head .m-h2{font-size:17px;line-height:22px;font-weight:600;letter-spacing:-.41px}
+body.phone .fc-sheet{border-radius:24px 24px 0 0}
+body.phone .fc-sh{padding:8px var(--m) 8px}
+body.phone .fc-sh h2{font-size:17px;line-height:22px;font-weight:600}
+body.phone .fc-done{font-size:17px;font-weight:600;min-height:44px}
+body.phone .fc-sb{padding:12px var(--m)}
+
+/* fee calculator */
+body.phone .fc-name{font-size:28px;line-height:34px;font-weight:700;letter-spacing:.36px}
+body.phone .fc-tbtn{width:36px;height:36px}
+body.phone .fc-proj{min-height:32px;border:0;background:#fff;font-size:15px;font-weight:500;padding:0 12px}
+body.phone .fc-hero{border-radius:14px;padding:16px}
+body.phone .fc-avg{font-size:34px;line-height:41px;letter-spacing:.37px}
+body.phone .fc-cap{font-size:13px;font-weight:400;letter-spacing:-.08px;color:var(--ios-2)}
+body.phone .fc-group,body.phone .fc-plist,body.phone .fc-slist,body.phone .fc-person{border-radius:12px}
+body.phone .fc-row{min-height:60px;padding:12px 16px}
+body.phone .fc-rt strong,body.phone .fc-ra b{font-size:17px;line-height:22px}
+body.phone .fc-rt small,body.phone .fc-ra small{font-size:15px;line-height:20px;color:var(--ios-2)}
+/* stepper: tray 9 / pad 2 → field 7 */
+body.phone .fc-step input{border-radius:7px}
+
+/* calendar large title already 34; keep its groups at 12 and its late bar matching */
+body.phone .cvp-group,body.phone .cvp-month{border-radius:12px}
+body.phone .cvp-lbar{min-height:44px;border-radius:12px;font-size:15px}
+body.phone .cvp-lbar[aria-expanded="true"]{border-radius:12px 12px 0 0}
+
+/* tab bar: pill 999, pad 6 → items pill (concentric) */
+body.phone .mapp-pill button{font-size:10px;font-weight:600;letter-spacing:.1px;min-height:50px}
+body.phone .mapp-tproj{font-size:15px}
+body.phone .mapp-tlbl b{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:0}

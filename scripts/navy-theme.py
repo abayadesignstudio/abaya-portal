@@ -149,6 +149,15 @@ body.phone.navy .loc-map{background:rgba(255,255,255,.1);color:#ede6d6}
 body.phone.navy .loc-list li.on,body.phone.navy .loc-list li:hover{background:rgba(255,255,255,.08)}
 body.phone.navy img{color-scheme:light}
 body.phone.navy .qp-title{background:transparent !important;color:#f2eee6 !important}
-body.phone.navy .qp-tab:not(.on){background:transparent !important}''')
+body.phone.navy .qp-tab:not(.on){background:transparent !important}
+body.phone.navy .m-card{border:0 !important}
+body.phone.navy .mapp-menu button+button{border-top:0 !important}
+body.phone.navy .mapp-menu button+button::before,body.phone.navy .fc-row+.fc-row::before{background:rgba(255,255,255,.14) !important}
+body.phone.navy .m-card.tinted{background:var(--pc) !important;color:#fff !important}
+body.phone.navy .m-card.tinted .m-chip{background:#fff !important;color:var(--pc) !important}
+body.phone.navy .m-card.tinted .m-sub{color:rgba(255,255,255,.8) !important}
+body.phone.navy .m-card.tinted .m-play{background:#fff !important;color:var(--pc) !important}
+body.phone.navy .m-card.tinted .m-play.stop{background:#34c759 !important;color:#fff !important}
+body.phone.navy .m-card.tinted .m-edit{color:#fff !important}''')
 (ROOT / 'mobile' / 'navy.css').write_text('\n'.join(parts) + '\n')
 print('rules:', sum(1 for x in parts if '{' in x))
