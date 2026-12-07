@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
+import AgreementGlance from './AgreementGlance'
+import { GLANCE_SELECT, phaseTerms, type Glance } from '../lib/agreementGlance'
 import { supabase } from '../lib/supabase'
 
 /** Link to an agreement's signed scan in the private 'agreements' bucket (a one-hour link). */
@@ -70,7 +72,13 @@ export function ProjectSignedAgreements({ projectId, onChanged }: { projectId: s
     const ags = must(await supabase.from('agreements').select('id, title, status, signed_at, signed_copy, paper_signer, total_fee').eq('project_id', projectId).neq('status', 'void').order('created_at')) as Ag[]
     const ids = ags.filter((a) => a.status === 'signed' && !a.signed_copy).map((a) => a.id)
     const sigs = ids.length ? must(await supabase.from('agreement_signatures').select('agreement_id, signer_name').in('agreement_id', ids)) as { agreement_id: string; signer_name: string }[] : []
-    return { ags, sigs: Object.fromEntries(sigs.map((x) => [x.agreement_id, x.signer_name])) }
+    const glance = must(await supabase.from('agreements').select(GLANCE_SELECT).eq('project_id', projectId).eq('status', 'signed').order('signed_at')) as unknown as Glance[]
+    // billed so far on each signed agreement's phases (open or paid invoices), to mark payments as billed
+    const phs = must(await supabase.from('phases').select('id, code').eq('project_id', projectId)) as { id: string; code: string }[]
+    const lines = phs.length ? must(await supabase.from('invoice_lines').select('phase_id, amount, invoices!inner(status)').in('kind', ['phase', 'hourly']).in('phase_id', phs.map((x) => x.id)).in('invoices.status', ['open', 'paid'])) as unknown as { phase_id: string; amount: number }[] : []
+    const billed = Object.fromEntries(glance.map((g) => { const codes = new Set(phaseTerms(g).map((x) => x.code)); const ids = new Set(phs.filter((x) => codes.has(x.code)).map((x) => x.id))
+      return [g.id, lines.filter((l) => ids.has(l.phase_id)).reduce((a, l) => a + Number(l.amount), 0)] }))
+    return { ags, sigs: Object.fromEntries(sigs.map((x) => [x.agreement_id, x.signer_name])), glance, billed }
   }, [projectId])
   const ags = d.data?.ags ?? []
   const open = ags.find((a) => a.status === 'draft' || a.status === 'sent')
@@ -90,6 +98,8 @@ export function ProjectSignedAgreements({ projectId, onChanged }: { projectId: s
           {a.signed_copy && <SignedCopyLink path={a.signed_copy} className="btn small secondary" />}
           <Link className="btn small secondary" to={`/proposals/${a.id}`}>Open agreement</Link></span>
       </div>)}
+      {(d.data?.glance ?? []).map((g) => <details key={g.id} open style={{ borderTop: '1px solid #efece6', paddingTop: 10 }}><summary style={{ cursor: 'pointer', fontWeight: 700 }}>Agreement terms at a glance <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>· the client sees the same on their project page</span></summary>
+        <div style={{ marginTop: 10, overflowX: 'auto' }}><AgreementGlance g={g} billed={d.data?.billed[g.id] ?? 0} /></div></details>)}
       {open && admin && <PaperSignature agreementId={open.id} onDone={() => { d.reload(); onChanged?.() }} />}
     </section>)
 }

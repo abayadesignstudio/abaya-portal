@@ -361,6 +361,8 @@ body.phone.navy .ib-basis button{background:#0d3553}
 body.phone.navy .ib-basis button+button{border-left:1px solid rgba(255,255,255,.14)}
 body.phone.navy .ib-basis button.on{background:#ede6d6;color:#02253d}
 body.phone.navy .ib-adv{background:#0d3553;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .ib-sched{background:#0d3553;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .ib-sched li+li{border-top:1px solid rgba(255,255,255,.14)}
 /* from staff/budget.css */
 body.phone.navy .pb-subnav button[aria-current="page"]{background:#164566}
 body.phone.navy .pb-stats>div{border-right:1px solid rgba(255,255,255,.14)}

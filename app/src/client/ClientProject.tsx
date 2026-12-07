@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { CLink as Link } from './preview'
 import { supabase, money, SECTOR_COLOR, CATEGORY_NAME, PHASE_NAME, phaseLabel } from '../lib/supabase'
+import AgreementGlance from '../components/AgreementGlance'
+import { GLANCE_SELECT, type Glance } from '../lib/agreementGlance'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import { sortPhases, fmtDate, signedPhotoUrls, drawingLink,
@@ -43,6 +45,7 @@ export function ClientProjectView({ projectId, preview: pv }: { projectId: strin
     requests: must(await supabase.from('service_requests').select('*').eq('project_id', id!).order('created_at', { ascending: false })) as ServiceRequest[],
     invoices: must(await supabase.from('invoices').select('id, number, status, issue_date, total, amount_paid, due_date').eq('project_id', id!).order('issue_date', { ascending: false })) as Inv[],
     feeChanges: must(await supabase.from('fee_changes').select('id, title, status, total_from, total_to, signed_at').eq('project_id', id!).in('status', ['sent', 'signed']).order('number', { ascending: false })) as { id: string; title: string; status: string; total_from: number; total_to: number; signed_at: string | null }[],
+    glance: must(await supabase.from('agreements').select(GLANCE_SELECT).eq('project_id', id!).eq('status', 'signed').order('signed_at')) as unknown as Glance[],
     agreements: must(await supabase.from('agreements').select('id, title, status, signed_at').eq('project_id', id!).in('status', pv ? ['draft', 'sent', 'signed'] : ['sent', 'signed']).order('created_at', { ascending: false })) as { id: string; title: string; status: string; signed_at: string | null }[],
     marks: [
       ...(must(await supabase.from('milestones').select('id, phase_id, title, date, done').eq('project_id', id!)) as { id: string; phase_id: string | null; title: string; date: string; done: boolean }[]).map((m) => ({ id: m.id, kind: 'milestone' as const, phase_id: m.phase_id, title: m.title, date: m.date, done: m.done })),
@@ -61,7 +64,7 @@ export function ClientProjectView({ projectId, preview: pv }: { projectId: strin
 
   if (d.error) return <p className="err">{d.error}</p>
   if (!d.data) return <p>Loading…</p>
-  const { p, phases, drawings, items, meetings, requests, invoices, models, team, agreements, marks, feeChanges } = d.data
+  const { p, phases, drawings, items, meetings, requests, invoices, models, team, agreements, marks, feeChanges, glance } = d.data
   // staff can read hidden updates; the preview shows only what the client sees
   const updates = d.data.updates.filter((u) => u.visible_to_client)
   const invById = Object.fromEntries(invoices.map((i) => [i.id, i]))
@@ -117,7 +120,7 @@ export function ClientProjectView({ projectId, preview: pv }: { projectId: strin
         </div>
         <div className="stack">
           <Ed pv={pv} s="invoices"><InvoicesMini invoices={invoices} /></Ed>
-          <Ed pv={pv} s="contract"><ContractPanel phases={phases} items={items} meetings={meetings} /></Ed>
+          <Ed pv={pv} s="contract"><ContractPanel phases={phases} items={items} meetings={meetings} glance={glance} /></Ed>
           {team.length > 0 && <TeamPanel team={team} />}
           <Ed pv={pv} s="requests"><RequestPanel projectId={p.id} me={profile!.id} requests={requests} onSent={d.reload} preview={!!pv} /></Ed>
         </div>
@@ -198,12 +201,13 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
   )
 }
 
-function ContractPanel({ phases, items, meetings }: { phases: PhaseRow[]; items: ContractItem[]; meetings: Meeting[] }) {
+function ContractPanel({ phases, items, meetings, glance }: { phases: PhaseRow[]; items: ContractItem[]; meetings: Meeting[]; glance: Glance[] }) {
   const withMeetings = phases.filter((p) => p.meetings_included != null || meetings.some((m) => m.phase_id === p.id))
   const ST: Record<string, [string, string]> = { complete: ['Complete', 'var(--green)'], in_progress: ['In progress', 'var(--amber)'], not_started: ['Not started', 'var(--muted)'] }
   return (
     <section className="card pad stack" aria-labelledby="ct-h">
       <h2 id="ct-h">Your contract</h2>
+      {glance.map((g) => <details key={g.id} className="glance-d" open={glance.length === 1}><summary style={{ cursor: 'pointer', fontWeight: 700 }}>Agreement terms at a glance</summary><div style={{ marginTop: 8, overflowX: 'auto' }}><AgreementGlance g={g} /></div></details>)}
       <div>
         <h3 style={{ margin: '0 0 6px', fontSize: 15 }}>Meetings</h3>
         {withMeetings.length === 0 && <p className="muted" style={{ margin: 0 }}><em>Not set yet.</em></p>}

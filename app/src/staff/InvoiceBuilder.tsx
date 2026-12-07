@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
+import { GLANCE_SELECT, ORDER, payments, phaseTerms, type Glance } from '../lib/agreementGlance'
 import { sortPhases } from '../lib/projectContent'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
@@ -60,7 +61,8 @@ export default function InvoiceBuilder() {
     const pastDue = p.client_id ? (must(await supabase.from('invoices').select('id, number, total, amount_paid, due_date').eq('client_id', p.client_id).eq('status', 'open').lt('due_date', todayIso()).lte('issue_date', addDays(todayIso(), -15))) as { id: string; number: string; total: number; amount_paid: number; due_date: string }[]).filter((x) => x.id !== id) : []
     const settings = must(await supabase.from('firm_settings').select('late_rate_monthly, wire_routing, wire_account, zelle_email, zelle_phone').maybeSingle()) as { late_rate_monthly: number; wire_routing: string | null; wire_account: string | null; zelle_email: string | null; zelle_phone: string | null } | null
     const agreements = must(await supabase.from('agreements').select('id, title, status').eq('project_id', projectId).in('status', ['sent', 'signed'])) as { id: string; title: string; status: string }[]
-    return { p, phases, billedBefore, hours, memberRates, expenses: expenses.filter((e) => !e.invoice_id || e.invoice_id === id), contacts, pastDue, lateRate: Number(settings?.late_rate_monthly ?? 1.5), wireReady: !!(settings?.wire_routing && settings?.wire_account), zelleReady: !!(settings?.zelle_email || settings?.zelle_phone), agreements }
+    const glance = must(await supabase.from('agreements').select(GLANCE_SELECT).eq('project_id', projectId).eq('status', 'signed').order('signed_at')) as unknown as Glance[]
+    return { p, phases, billedBefore, hours, memberRates, expenses: expenses.filter((e) => !e.invoice_id || e.invoice_id === id), contacts, pastDue, lateRate: Number(settings?.late_rate_monthly ?? 1.5), wireReady: !!(settings?.wire_routing && settings?.wire_account), zelleReady: !!(settings?.zelle_email || settings?.zelle_phone), agreements, glance }
   }, [projectId, id])
 
   // ---- editable state
@@ -150,6 +152,27 @@ export default function InvoiceBuilder() {
     if (error) return setErr(`Couldn’t change the fee type: ${error.message}`)
     ctx.setData((d) => d ? { ...d, phases: d.phases.map((x) => (x.id === ph.id ? { ...x, billing } : x)) } : d)
     if (billing === 'hourly') { const d = { ...due }; delete d[ph.id]; setDue(d); setHrOpen(ph.id) }
+  }
+  // Signed agreement's payment schedule: fill the phase lines a payment covers, in phase order, up to each phase's remaining fee.
+  const [payMsg, setPayMsg] = useState('')
+  const sched = (c?.glance ?? []).map((g) => {
+    const codes = new Set(phaseTerms(g).map((x) => x.code))
+    const phs = (c?.phases ?? []).filter((ph) => codes.has(ph.code) && ph.billing !== 'hourly')
+    const billed = phs.reduce((a, ph) => a + (c!.billedBefore[ph.id] ?? 0), 0)
+    return { g, phs, billed, pays: payments(g).map((p) => ({ ...p, left: Math.max(0, round2(Math.min(p.amount, p.through - billed))) })) }
+  })
+  const billPayment = (s: (typeof sched)[number], p: (typeof sched)[number]['pays'][number]) => {
+    const pool = (p.codes.length ? s.phs.filter((ph) => p.codes.includes(ph.code)) : s.phs).sort((a, b) => ORDER.indexOf(a.code) - ORDER.indexOf(b.code))
+    let left = p.left; const next = { ...due }
+    for (const ph of pool) {
+      if (left <= 0.004) break
+      const room = round2(Number(ph.fee) - (c!.billedBefore[ph.id] ?? 0) - num(next[ph.id]))
+      const add = round2(Math.min(room, left)); if (add <= 0) continue
+      next[ph.id] = String(round2(num(next[ph.id]) + add)); left = round2(left - add)
+    }
+    setDue(next)
+    if (/sign|prior|before|advance|retainer|down/i.test(p.due + ' ' + p.label)) setOpts((o) => ({ ...o, billing_basis: 'advance' }))
+    setPayMsg(left > 0.004 ? `${p.label}: ${money(p.left - left)} filled; ${money(left)} didn’t fit in the remaining fees of ${pool.map((x) => x.code).join(', ') || 'its phases'}. Check the phase fees.` : `${p.label} (${money(p.left)}) filled into ${pool.filter((ph) => num(next[ph.id]) !== num(due[ph.id])).map((x) => x.code).join(', ')}. Adjust the lines below if needed.`)
   }
   const setPct = (ph: Phase, prev: number, v: string) => { const p = num(v); setDue({ ...due, [ph.id]: String(round2(p / 100 * Number(ph.fee) - prev)) }) }
   const addItem = (kind: string) => {
@@ -286,6 +309,16 @@ export default function InvoiceBuilder() {
               <div><label className="l" htmlFor="ib-to">through</label><input id="ib-to" type="date" className="input" disabled={locked} value={to} onChange={(e) => setTo(e.target.value)} /></div>
             </div>
           </div>
+          {!locked && sched.filter((x) => x.pays.length).map((x) => <div key={x.g.id} className="ib-sched">
+            <strong>Payment schedule — {x.g.title}</strong>
+            <span className="muted" style={{ fontSize: 13 }}>From the signed agreement. Billed so far on its phases: {money(x.billed)} of {money(Number(x.g.total_fee) || 0)}.</span>
+            <ul>{x.pays.map((p) => <li key={p.i}>
+              <span><strong>{p.label}</strong> · {money(p.amount)} <span className="muted">({p.pct}%)</span>{p.due && <><br /><span className="muted" style={{ fontSize: 13 }}>{p.due}{p.phaseText ? ` · ${p.phaseText}` : ''}</span></>}</span>
+              {p.left <= 0.5 ? <span style={{ color: 'var(--green)', fontWeight: 700, fontSize: 13 }}>Billed</span>
+                : <button type="button" className="btn small" onClick={() => billPayment(x, p)}>{p.left < p.amount - 0.5 ? `Bill the rest (${money(p.left)})` : 'Bill this payment'}</button>}
+            </li>)}</ul>
+            {payMsg && <p role="status" style={{ margin: 0, fontSize: 13 }}>{payMsg}</p>}
+          </div>)}
           {(c.phases.length === 0) ? <p className="muted" style={{ margin: 0 }}>This project has no phases yet. <Link to={`/projects/${c.p.id}`}>Add phases and fees on the project page</Link>, or bill with Other items below.</p> : (
             <div style={{ overflowX: 'auto' }}><div style={{ minWidth: 1000 }}>
               <div className="ib-cols" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)', fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--muted)' }}>
