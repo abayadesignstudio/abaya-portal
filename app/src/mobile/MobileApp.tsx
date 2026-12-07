@@ -79,6 +79,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
     return onNative((m) => {
       if (m.type === 'caps' && m.nativeTime) setNativeTime(true)
       else if (m.type === 'editCard' && m.card) setSheet({ edit: m.card as Card })
+      else if (m.type === 'openSheet' && m.sheet === 'totals') nav('/time/totals')
       else if (m.type === 'openSheet' && (m.sheet === 'manual' || m.sheet === 'timer' || m.sheet === 'expense' || m.sheet === 'note')) setSheet(m.sheet)
     })
   }, [])
@@ -156,6 +157,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
         <div className="mapp-who"><strong>{profile?.full_name}</strong><span>{profile?.email}</span></div>
         <PushToggle compact />
         <label className="mapp-theme"><span>Navy theme</span><input type="checkbox" checked={navyTheme} onChange={(e) => { setNavyTheme(e.target.checked); keep('abaya.m.theme', e.target.checked ? 'navy' : 'light') }} /></label>
+        <button role="menuitem" onClick={() => { setSheet(null); nav('/time/totals') }}>Time totals</button>
         <button role="menuitem" onClick={() => { setSheet(null); nav('/settings') }}>Settings</button>
         <button role="menuitem" onClick={() => { setSheet(null); onFullSite() }}>Full portal</button>
         <button role="menuitem" onClick={signOut}>Sign out</button>

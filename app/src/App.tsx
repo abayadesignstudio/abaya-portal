@@ -9,6 +9,7 @@ import StaffHome from './staff/Home'
 import Projects from './staff/Projects'
 import ProjectDetail from './staff/ProjectDetail'
 import Time from './staff/Time'
+import TimeTotals from './staff/TimeTotals'
 import Employees from './staff/Employees'
 import Invoices from './staff/Invoices'
 import InvoiceBuilder from './staff/InvoiceBuilder'
@@ -60,6 +61,7 @@ function Gate() {
         <Route path="projects" element={<Projects />} />
         <Route path="projects/:id" element={<ProjectDetail />} />
         <Route path="time" element={<Time />} />
+        <Route path="time/totals" element={<TimeTotals />} />
         <Route path="employees" element={<Employees />} />
         <Route path="invoices" element={<Invoices />} />
         <Route path="invoices/new" element={<InvoiceBuilder />} />

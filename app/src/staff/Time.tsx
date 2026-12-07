@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Link } from 'react-router-dom'
 import { supabase, PHASES, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
 import './time-mobile.css'
 import { useAuth } from '../lib/auth'
@@ -177,6 +178,7 @@ export default function Time() {
       <div className="row between">
         <div className="row" style={{ gap: 14 }}>
           <h1>Timesheet</h1>
+          <Link to="/time/totals" className="btn small secondary">Totals by project</Link>
           {admin && (people.data ?? []).length > 1 && <div className="row" style={{ gap: 6 }}>
             <label htmlFor="ts-who" className="muted" style={{ fontSize: 14 }}>Hours for</label>
             <select id="ts-who" className="input" style={{ width: 'auto', minHeight: 38, fontWeight: 700 }} value={me} onChange={(e) => setMe(e.target.value)}>

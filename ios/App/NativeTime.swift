@@ -317,8 +317,13 @@ struct TimeScreen: View {
                     ForEach(m.cards) { c in cardView(c) }
                     if m.loaded && m.cards.isEmpty { Text("No time on this day.").foregroundStyle(.secondary).padding(.top, 30) }
                 }.padding(.horizontal, 14).padding(.top, 4)
-                Button { PortalController.current?.openWebSheet("manual") } label: {
-                    Label("Manual entry", systemImage: "square.and.pencil").font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                HStack(spacing: 28) {
+                    Button { PortalController.current?.openWebSheet("manual") } label: {
+                        Label("Manual entry", systemImage: "square.and.pencil").font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                    }
+                    Button { PortalController.current?.openWebSheet("totals") } label: {
+                        Label("Totals", systemImage: "chart.bar.xaxis").font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                    }
                 }.padding(.top, 18).padding(.bottom, 28)
             }
         }
