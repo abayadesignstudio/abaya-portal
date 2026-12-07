@@ -2,6 +2,12 @@
 // unguessable view_token is given; records a "viewed" event.
 import { admin, json, CORS } from './mail.ts'
 
+// billing_basis 'schedule:{"label","due","pct"}' = a payment from the agreement's payment schedule (see app/src/lib/billingBasis.ts)
+function schedOf(b: string | null) {
+  if (!b?.startsWith('schedule:')) return null
+  try { const j = JSON.parse(b.slice(9)); return { label: String(j.label ?? 'Payment'), due: String(j.due ?? ''), pct: Number(j.pct) || undefined } } catch { return { label: 'Payment', due: '' } }
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   const q = new URL(req.url).searchParams
@@ -48,7 +54,7 @@ Deno.serve(async (req) => {
     number: inv.number, status: inv.status, issue_date: inv.issue_date, due_date: inv.due_date, terms_days: inv.terms_days,
     period_start: inv.period_start, period_end: inv.period_end, total: Number(inv.total), amount_paid: Number(inv.amount_paid), note: inv.note,
     allow_card: inv.allow_card && !cardTooBig, card_limited: inv.allow_card && cardTooBig, allow_ach: inv.allow_ach, pass_card_fee: inv.pass_card_fee, pass_ach_fee: inv.pass_ach_fee,
-    pay_online: !!Deno.env.get('STRIPE_SECRET_KEY'), advance: inv.billing_basis === 'advance', wire, zelle,
+    pay_online: !!Deno.env.get('STRIPE_SECRET_KEY'), advance: inv.billing_basis === 'advance', sched: schedOf(inv.billing_basis), wire, zelle,
     project: { number: p?.number ?? '', name: p?.name ?? '', sector: p?.sector ?? null }, client: c?.name ?? null,
     lines: (lines ?? []).map((l) => ({ kind: l.kind, description: l.description, pct_to_date: l.pct_to_date === null ? null : Number(l.pct_to_date), amount: Number(l.amount) })),
   })

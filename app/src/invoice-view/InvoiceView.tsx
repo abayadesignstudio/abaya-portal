@@ -2,6 +2,7 @@
 // Data comes from the invoice-public function, which only returns the invoice for that token and logs the view.
 import { useEffect, useState } from 'react'
 import QrCode from '../components/QrCode'
+import { schedNote } from '../lib/billingBasis'
 import logoLight from '../assets/abaya-logo-light.png'
 import logoSquare from '../assets/abaya-logo-square.png'
 
@@ -9,7 +10,7 @@ type Line = { kind: string; description: string; pct_to_date: number | null; amo
 type PublicInvoice = {
   number: string; status: string; issue_date: string | null; due_date: string | null; terms_days: number
   sample?: boolean; period_start: string | null; period_end: string | null; total: number; amount_paid: number; note: string | null
-  allow_card: boolean; allow_ach: boolean; pass_card_fee?: boolean; pass_ach_fee?: boolean; pay_online?: boolean; advance?: boolean; card_limited?: boolean;
+  allow_card: boolean; allow_ach: boolean; pass_card_fee?: boolean; pass_ach_fee?: boolean; pay_online?: boolean; advance?: boolean; sched?: { label: string; due: string; pct?: number } | null; card_limited?: boolean;
   wire?: { bank_name: string | null; bank_address: string | null; account_name: string | null; routing: string; account: string; swift: string | null; notes: string | null; phone: string | null } | null; zelle?: { name: string | null; email: string | null; phone: string | null; qr: string | null } | null
   project: { number: string; name: string; sector: string | null }; client: string | null; lines: Line[]
 }
@@ -18,7 +19,7 @@ const SECTOR_COLOR: Record<string, string> = { commercial: '#2b5c8a', residentia
 const KIND_HEAD: Record<string, string> = { phase: 'Architecture Services', hourly: 'Hourly Services', expense: 'Reimbursable Expenses', markup: 'Reimbursable Expenses' }
 const round2 = (n: number) => Math.round(n * 100) / 100
 // same estimates as the portal's invoice builder and the payment function
-const cardFee = (t: number) => round2(t * 0.029 + 0.3)
+const cardFee = (t: number) => round2(Math.min(t * 0.029 + 0.3, t * 0.03)) // surcharge: Stripe's fee, capped at 3%
 const achFee = (t: number) => round2(Math.min(t * 0.008, 5))
 const money = (n: number) => (Number(n) || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const fmt = (iso: string | null) => {
@@ -108,7 +109,7 @@ export default function InvoiceView() {
           <p className="iv-muted iv-small">
             {online && inv.allow_ach && <>Bank (ACH){inv.pass_ach_fee ? ` adds a ${money(achFee(balance))} processing fee` : ' has no added fee'}. </>}
             {inv.zelle && <>Zelle has no fee. </>}
-            {online && inv.allow_card && <>Card{inv.pass_card_fee ? ` adds a ${money(cardFee(balance))} processing fee` : ' has no added fee'}. </>}
+            {online && inv.allow_card && <>{inv.pass_card_fee ? `Credit cards add a ${money(cardFee(balance))} surcharge (${(cardFee(balance) / (balance || 1) * 100).toFixed(2)}%, no more than our cost of acceptance); debit and prepaid cards are not surcharged, and the fee is refunded if you pay with one` : 'Card has no added fee'}. </>}
             {online && inv.card_limited && <>Card payment isn’t available for an invoice of this size. </>}
             {online && <>Bank and card payments are processed securely by Stripe. </>}You can also pay by check payable to <strong>Abaya Design Studio, LLC</strong>.
           </p>
@@ -127,7 +128,7 @@ export default function InvoiceView() {
         </div>
         <div className="iv-two">
           <div><p className="iv-muted iv-lab">Project</p><p className="iv-proj"><span className="iv-tag" style={{ background: SECTOR_COLOR[inv.project.sector ?? ''] ?? '#6b7280' }}>{inv.project.number}</span><strong>{inv.project.name}</strong></p></div>
-          <div><p className="iv-muted iv-lab">{inv.advance ? 'Down payment' : 'Services through'}</p><p><strong>{inv.advance ? `Billed in advance of work${inv.period_start ? ` starting ${fmt(inv.period_start)}` : ''}` : <>{inv.period_start ? `${fmt(inv.period_start)} – ` : ''}{fmt(inv.period_end)}</>}</strong></p></div>
+          <div><p className="iv-muted iv-lab">{inv.sched ? inv.sched.label : inv.advance ? 'Down payment' : 'Services through'}</p><p><strong>{inv.sched ? `${inv.sched.due || 'Per the Owner–Architect Agreement'}${inv.sched.pct ? ` · ${inv.sched.pct}% of the fee` : ''}` : inv.advance ? `Billed in advance of work${inv.period_start ? ` starting ${fmt(inv.period_start)}` : ''}` : <>{inv.period_start ? `${fmt(inv.period_start)} – ` : ''}{fmt(inv.period_end)}</>}</strong></p></div>
         </div>
         {inv.note && <p>{inv.note}</p>}
         <dl className="iv-facts">
@@ -138,9 +139,9 @@ export default function InvoiceView() {
           <div><dt>This invoice</dt><dd><strong>{money(inv.total)}</strong></dd></div>
         </dl>
         {groups.map(([h, ls]) => <section key={h}>
-          <h2>{h}{inv.advance && h === 'Architecture Services' ? ' — Down Payment' : ''}</h2>
+          <h2>{h}{h === 'Architecture Services' ? (inv.sched ? ` — ${inv.sched.label}` : inv.advance ? ' — Down Payment' : '') : ''}</h2>
           <table className="iv-lines">
-            <thead><tr><th scope="col">Description</th>{(h === 'Architecture Services' || h === 'Additional Services') && <th scope="col" className="r">{inv.advance ? 'Billed in advance' : 'Complete'}</th>}<th scope="col" className="r">Amount</th></tr></thead>
+            <thead><tr><th scope="col">Description</th>{(h === 'Architecture Services' || h === 'Additional Services') && <th scope="col" className="r">{inv.advance ? 'Billed in advance' : inv.sched ? 'Billed to date' : 'Complete'}</th>}<th scope="col" className="r">Amount</th></tr></thead>
             <tbody>{ls.map((l, i) => <tr key={i}><td>{l.description}</td>{(h === 'Architecture Services' || h === 'Additional Services') && <td className="r">{l.pct_to_date === null ? '' : `${Math.round(l.pct_to_date)}%`}</td>}<td className="r">{money(l.amount)}</td></tr>)}</tbody>
           </table>
         </section>)}
@@ -150,6 +151,7 @@ export default function InvoiceView() {
           <div className="iv-due"><strong>Balance due</strong><strong>{money(balance)}</strong></div>
         </div>
         {inv.advance && <p className="iv-muted iv-small">This is a down payment billed before the work is done. It is applied to the phases above, and later invoices bill only the remaining fee for each phase.</p>}
+        {inv.sched && <p className="iv-muted iv-small">{schedNote({ kind: 'schedule', ...inv.sched })}</p>}
         <p className="iv-muted iv-small">Your signed agreement and drawings are in your client portal.</p>
       </article>
       <div className="iv-actions"><button className="iv-btn secondary" onClick={() => window.print()}>Print or save as PDF</button><a className="iv-btn secondary" href="../portal/">Client portal</a></div>

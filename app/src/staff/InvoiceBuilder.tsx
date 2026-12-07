@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
+import { parseBasis, scheduleBasis, schedNote } from '../lib/billingBasis'
 import { GLANCE_SELECT, ORDER, payments, phaseTerms, type Glance } from '../lib/agreementGlance'
 import { sortPhases } from '../lib/projectContent'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
-import { todayIso, addDays, fmtDate, num, round2, cardFee, achFee, CARD_FEE_MAX, nextInvoiceNumber, displayStatus, emailInvoice } from '../lib/invoices'
+import { todayIso, addDays, fmtDate, num, round2, cardFee, cardSurcharge, achFee, CARD_FEE_MAX, nextInvoiceNumber, displayStatus, emailInvoice } from '../lib/invoices'
 import './invoices.css'
 import RowMenu from '../components/RowMenu'
 import logoSquare from '../assets/abaya-logo-square.png'
@@ -61,7 +62,8 @@ export default function InvoiceBuilder() {
     const pastDue = p.client_id ? (must(await supabase.from('invoices').select('id, number, total, amount_paid, due_date').eq('client_id', p.client_id).eq('status', 'open').lt('due_date', todayIso()).lte('issue_date', addDays(todayIso(), -15))) as { id: string; number: string; total: number; amount_paid: number; due_date: string }[]).filter((x) => x.id !== id) : []
     const settings = must(await supabase.from('firm_settings').select('late_rate_monthly, wire_routing, wire_account, zelle_email, zelle_phone').maybeSingle()) as { late_rate_monthly: number; wire_routing: string | null; wire_account: string | null; zelle_email: string | null; zelle_phone: string | null } | null
     const agreements = must(await supabase.from('agreements').select('id, title, status').eq('project_id', projectId).in('status', ['sent', 'signed'])) as { id: string; title: string; status: string }[]
-    const glance = must(await supabase.from('agreements').select(GLANCE_SELECT).eq('project_id', projectId).eq('status', 'signed').order('signed_at')) as unknown as Glance[]
+    const allAg = must(await supabase.from('agreements').select(GLANCE_SELECT + ', status, created_at').eq('project_id', projectId).neq('status', 'void').order('created_at')) as unknown as (Glance & { status: string })[]
+    const glance = allAg.some((a) => a.status === 'signed') ? allAg.filter((a) => a.status === 'signed') : allAg.slice(-1)
     return { p, phases, billedBefore, hours, memberRates, expenses: expenses.filter((e) => !e.invoice_id || e.invoice_id === id), contacts, pastDue, lateRate: Number(settings?.late_rate_monthly ?? 1.5), wireReady: !!(settings?.wire_routing && settings?.wire_account), zelleReady: !!(settings?.zelle_email || settings?.zelle_phone), agreements, glance }
   }, [projectId, id])
 
@@ -92,7 +94,7 @@ export default function InvoiceBuilder() {
       const i = e.inv
       setFrom(i.period_start ?? ''); setTo(i.period_end ?? todayIso()); setIssue(i.issue_date ?? todayIso()); setTerms(i.terms_days ?? 0); setNote(i.note ?? '')
       setSubject(i.email_subject ?? `Invoice ${i.number} — ${c.p.name}`); setMessage(i.email_message ?? defaultMessage(c.p, profile?.full_name))
-      setOpts({ allow_card: i.allow_card, allow_ach: i.allow_ach, allow_wire: i.allow_wire ?? true, allow_zelle: i.allow_zelle ?? true, pass_card_fee: false, pass_ach_fee: i.pass_ach_fee, reminders: i.reminders, hold_drawings: i.hold_drawings, show_prior_balance: i.show_prior_balance, agreement_mode: i.agreement_mode, billing_basis: i.billing_basis ?? 'progress' })
+      setOpts({ allow_card: i.allow_card, allow_ach: i.allow_ach, allow_wire: i.allow_wire ?? true, allow_zelle: i.allow_zelle ?? true, pass_card_fee: i.pass_card_fee, pass_ach_fee: i.pass_ach_fee, reminders: i.reminders, hold_drawings: i.hold_drawings, show_prior_balance: i.show_prior_balance, agreement_mode: i.agreement_mode, billing_basis: i.billing_basis ?? 'progress' })
       const d: Record<string, string> = {}; e.lines.filter((l) => l.kind === 'phase' && l.phase_id).forEach((l) => { d[l.phase_id!] = String(l.amount) }); setDue(d)
       setItems(e.lines.filter((l) => !['phase', 'hourly', 'expense', 'markup'].includes(l.kind)).map((l) => ({ kind: l.kind, description: l.description, amount: String(l.amount) })))
       setMarkup(e.lines.some((l) => l.kind === 'markup') || !e.lines.some((l) => l.kind === 'expense'))
@@ -112,7 +114,9 @@ export default function InvoiceBuilder() {
   }, [ctx.data, existing.data, id, hydrated, profile])
 
   const locked = !!existing.data && existing.data.inv.status !== 'draft'
-  const advance = opts.billing_basis === 'advance' // down payment: phases billed ahead of the work, not for work done
+  const basis = parseBasis(opts.billing_basis)
+  const advance = basis.kind === 'advance' // down payment: phases billed ahead of the work, not for work done
+  const sched = basis.kind === 'schedule' // a payment from the agreement's payment schedule, in the agreement's words
   const c = ctx.data
 
   // ---- math
@@ -155,13 +159,13 @@ export default function InvoiceBuilder() {
   }
   // Signed agreement's payment schedule: fill the phase lines a payment covers, in phase order, up to each phase's remaining fee.
   const [payMsg, setPayMsg] = useState('')
-  const sched = (c?.glance ?? []).map((g) => {
+  const schedRows = (c?.glance ?? []).map((g) => {
     const codes = new Set(phaseTerms(g).map((x) => x.code))
     const phs = (c?.phases ?? []).filter((ph) => codes.has(ph.code) && ph.billing !== 'hourly')
     const billed = phs.reduce((a, ph) => a + (c!.billedBefore[ph.id] ?? 0), 0)
     return { g, phs, billed, pays: payments(g).map((p) => ({ ...p, left: Math.max(0, round2(Math.min(p.amount, p.through - billed))) })) }
   })
-  const billPayment = (s: (typeof sched)[number], p: (typeof sched)[number]['pays'][number]) => {
+  const billPayment = (s: (typeof schedRows)[number], p: (typeof schedRows)[number]['pays'][number]) => {
     const pool = (p.codes.length ? s.phs.filter((ph) => p.codes.includes(ph.code)) : s.phs).sort((a, b) => ORDER.indexOf(a.code) - ORDER.indexOf(b.code))
     let left = p.left; const next = { ...due }
     for (const ph of pool) {
@@ -171,7 +175,7 @@ export default function InvoiceBuilder() {
       next[ph.id] = String(round2(num(next[ph.id]) + add)); left = round2(left - add)
     }
     setDue(next)
-    if (/sign|prior|before|advance|retainer|down/i.test(p.due + ' ' + p.label)) setOpts((o) => ({ ...o, billing_basis: 'advance' }))
+    setOpts((o) => ({ ...o, billing_basis: scheduleBasis(p.label, p.due, p.pct) }))
     setPayMsg(left > 0.004 ? `${p.label}: ${money(p.left - left)} filled; ${money(left)} didn’t fit in the remaining fees of ${pool.map((x) => x.code).join(', ') || 'its phases'}. Check the phase fees.` : `${p.label} (${money(p.left)}) filled into ${pool.filter((ph) => num(next[ph.id]) !== num(due[ph.id])).map((x) => x.code).join(', ')}. Adjust the lines below if needed.`)
   }
   const setPct = (ph: Phase, prev: number, v: string) => { const p = num(v); setDue({ ...due, [ph.id]: String(round2(p / 100 * Number(ph.fee) - prev)) }) }
@@ -183,7 +187,7 @@ export default function InvoiceBuilder() {
 
   // ---- persistence
   const buildLines = (): Omit<Line, 'sort'>[] => [
-    ...phaseRows.filter((r) => r.d !== 0).map((r) => ({ kind: 'phase', phase_id: r.ph.id, description: `${r.ph.code} · ${phaseLabel(r.ph)}${advance ? ' — billed in advance' : ''}`, pct_to_date: round2(r.pct), amount: round2(r.d) })),
+    ...phaseRows.filter((r) => r.d !== 0).map((r) => ({ kind: 'phase', phase_id: r.ph.id, description: `${r.ph.code} · ${phaseLabel(r.ph)}${advance ? ' — billed in advance' : sched ? ` — ${basis.label}` : ''}`, pct_to_date: round2(r.pct), amount: round2(r.d) })),
     ...hourlyRows.filter((r) => r.amt).map((r) => ({ kind: 'hourly', phase_id: r.ph.id, pct_to_date: null, amount: r.amt,
       description: `${r.ph.code === 'CU' ? '' : r.ph.code + ' · '}${phaseLabel(r.ph)} — ${r.hrs.toFixed(2).replace(/\.?0+$/, '')} h (${r.groups.map((g) => `${g.who} ${g.hrs.toFixed(2).replace(/\.?0+$/, '')} h × ${money(g.rate)}`).join('; ')})` })),
     ...exSel.map((x) => ({ kind: 'expense', phase_id: null, description: x.description, pct_to_date: null, amount: Number(x.amount) })),
@@ -300,8 +304,9 @@ export default function InvoiceBuilder() {
             <div className="stack" style={{ gap: 8 }}>
               <h2>Architecture services</h2>
               <div className="ib-basis" role="radiogroup" aria-label="What this invoice bills for">
-                {([['progress', 'Work done'], ['advance', 'Down payment (in advance)']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={opts.billing_basis === k} disabled={locked}
-                  className={opts.billing_basis === k ? 'on' : ''} onClick={() => setOpts({ ...opts, billing_basis: k })}>{l}</button>)}
+                {([['progress', 'Work done'], ['advance', 'Down payment (in advance)']] as const).map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={basis.kind === k} disabled={locked}
+                  className={basis.kind === k ? 'on' : ''} onClick={() => setOpts({ ...opts, billing_basis: k })}>{l}</button>)}
+                {sched && <button type="button" role="radio" aria-checked className="on" disabled={locked}>Agreement: {basis.label}</button>}
               </div>
             </div>
             <div className="row" style={{ alignItems: 'flex-end' }}>
@@ -309,8 +314,8 @@ export default function InvoiceBuilder() {
               <div><label className="l" htmlFor="ib-to">through</label><input id="ib-to" type="date" className="input" disabled={locked} value={to} onChange={(e) => setTo(e.target.value)} /></div>
             </div>
           </div>
-          {!locked && sched.filter((x) => x.pays.length).map((x) => <div key={x.g.id} className="ib-sched">
-            <strong>Payment schedule — {x.g.title}</strong>
+          {!locked && schedRows.filter((x) => x.pays.length).map((x) => <div key={x.g.id} className="ib-sched">
+            <strong>Payment schedule — {x.g.title}</strong>{(x.g as Glance & { status?: string }).status !== 'signed' && <span style={{ fontSize: 13, color: '#b54708' }}>This agreement isn’t recorded as signed yet. Record the signed copy on the project’s Contract tab to lock its fees.</span>}
             <span className="muted" style={{ fontSize: 13 }}>From the signed agreement. Billed so far on its phases: {money(x.billed)} of {money(Number(x.g.total_fee) || 0)}.</span>
             <ul>{x.pays.map((p) => <li key={p.i}>
               <span><strong>{p.label}</strong> · {money(p.amount)} <span className="muted">({p.pct}%)</span>{p.due && <><br /><span className="muted" style={{ fontSize: 13 }}>{p.due}{p.phaseText ? ` · ${p.phaseText}` : ''}</span></>}</span>
@@ -420,7 +425,10 @@ export default function InvoiceBuilder() {
           <section className="card stack" style={sec}>
             <h2>Payment</h2>
             {cardTooBig ? <p style={{ margin: 0, fontSize: 13.5 }}><strong>Card: not offered.</strong> <span className="muted">The card fee on this invoice would be ≈ {money(cardFee(total))}, over your {money(CARD_FEE_MAX)} limit (invoices over about $17,231).</span></p> : <>
-            {tog('allow_card', 'Card (credit or debit)', `Off unless you turn it on. Stripe fee ≈ ${money(cardFee(total))} on this invoice, paid by you.`)}</>}
+            {tog('allow_card', 'Card (credit or debit)', `Off unless you turn it on. Stripe fee ≈ ${money(cardFee(total))} on this invoice${opts.pass_card_fee ? '' : ', paid by you'}.`)}
+            {cardOn && <div style={{ marginLeft: 28 }}>{tog('pass_card_fee', 'Pass the credit card fee to the client', opts.pass_card_fee
+              ? `Adds a ${money(cardSurcharge(total))} surcharge (${(cardSurcharge(total) / (total || 1) * 100).toFixed(2)}%, capped at 3%) when they pay by credit card. Debit and prepaid cards are never surcharged: the fee is refunded to them automatically.`
+              : 'Credit cards only, capped at 3%. Debit and prepaid cards are refunded the fee automatically, as card rules and Texas law require.')}</div>}</>}
             {tog('allow_ach', 'Bank (ACH)', 'Clears in about 4 business days; drawings release when it clears.')}
             {opts.allow_ach && <div style={{ marginLeft: 28 }}>{tog('pass_ach_fee', 'Pass the ACH fee to the client', `Stripe fee on this invoice ≈ ${money(achFee(total))}${opts.pass_ach_fee ? ' — added to the client’s total' : ' — absorbed by you'}`)}</div>}
             {tog('allow_wire', 'Wire transfer', c.wireReady ? 'Shows your bank’s wire instructions on the invoice page (not in the email). No Stripe fee.' : 'Add your wire instructions in Settings → Firm to offer this.')}
@@ -461,7 +469,7 @@ export default function InvoiceBuilder() {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24, marginTop: 20 }}>
                 <div><p className="muted" style={{ margin: '0 0 4px' }}>Project</p><p className="row" style={{ margin: 0, gap: 8 }}><span className="tag" style={{ background: SECTOR_COLOR[c.p.sector ?? ''] ?? '#6b7280' }}>{c.p.number}</span><strong>{c.p.name}</strong></p></div>
-                <div><p className="muted" style={{ margin: '0 0 4px' }}>{advance ? 'Down payment' : 'Services through'}</p><p style={{ margin: 0 }}><strong>{advance ? `Billed in advance of work${from ? ` starting ${fmtDate(from)}` : ''}` : <>{from ? `${fmtDate(from)} – ` : ''}{fmtDate(to)}</>}</strong></p></div>
+                <div><p className="muted" style={{ margin: '0 0 4px' }}>{sched ? basis.label : advance ? 'Down payment' : 'Services through'}</p><p style={{ margin: 0 }}><strong>{sched ? `${basis.due || 'Per the Owner–Architect Agreement'}${basis.pct ? ` · ${basis.pct}% of the fee` : ''}` : advance ? `Billed in advance of work${from ? ` starting ${fmtDate(from)}` : ''}` : <>{from ? `${fmtDate(from)} – ` : ''}{fmtDate(to)}</>}</strong></p></div>
               </div>
               {note && <p style={{ margin: '16px 0 0' }}>{note}</p>}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', marginTop: 20, border: '1px solid #d0d5dd', textAlign: 'center' }}>
@@ -469,15 +477,15 @@ export default function InvoiceBuilder() {
                 <div style={{ padding: 8, fontWeight: 700 }}>{number}</div><div style={{ padding: 8 }}>{terms ? `Net ${terms}` : 'Due on receipt'}</div><div style={{ padding: 8 }}>{fmtDate(issue)}</div><div style={{ padding: 8 }}>{fmtDate(dueDate)}</div><div className="num" style={{ padding: 8, fontWeight: 700 }}>{money(total)}</div>
               </div>
               {phaseRows.length > 0 && <>
-                <h2 style={{ margin: '24px 0 6px', fontSize: 16 }}>Architecture Services{advance ? ' — Down Payment' : ''}</h2>
+                <h2 style={{ margin: '24px 0 6px', fontSize: 16 }}>Architecture Services{advance ? ' — Down Payment' : sched ? ` — ${basis.label}` : ''}</h2>
                 <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,2fr) repeat(4, minmax(0,1fr))' }}>
-                  {['Phase', 'Fee', 'Billed before', advance ? 'Billed in advance' : 'Complete', 'This invoice'].map((h, i) => <div key={h} className="ib-th" style={{ textAlign: i ? 'right' : 'left' }}>{h}</div>)}
+                  {['Phase', 'Fee', 'Billed before', advance ? 'Billed in advance' : sched ? 'Billed to date' : 'Complete', 'This invoice'].map((h, i) => <div key={h} className="ib-th" style={{ textAlign: i ? 'right' : 'left' }}>{h}</div>)}
                   {phaseRows.map((r) => [<div key={r.ph.id + 'a'} style={{ padding: r.ph.code === 'AS' ? '8px 10px 8px 26px' : '8px 10px', borderBottom: '1px solid #efefef' }}>{r.ph.code === 'AS' ? <>↳ {phaseLabel(r.ph)} <span className="muted" style={{ fontSize: 12 }}>· Additional service</span></> : phaseLabel(r.ph)}</div>,
                     <div key={r.ph.id + 'b'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right' }}>{money(r.fee)}</div>,
                     <div key={r.ph.id + 'c'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right' }}>{money(r.prev)}</div>,
                     <div key={r.ph.id + 'd'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right' }}>{Math.round(r.pct)}%</div>,
                     <div key={r.ph.id + 'e'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right', fontWeight: 700 }}>{money(r.d)}</div>])}
-                  <div style={{ padding: '8px 10px', gridColumn: '1 / 5', textAlign: 'right', fontWeight: 700 }}>{advance ? 'Down payment' : 'Architecture services'}</div><div className="num" style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700 }}>{money(fixed)}</div>
+                  <div style={{ padding: '8px 10px', gridColumn: '1 / 5', textAlign: 'right', fontWeight: 700 }}>{advance ? 'Down payment' : sched ? basis.label : 'Architecture services'}</div><div className="num" style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700 }}>{money(fixed)}</div>
                 </div></>}
               {hourlyRows.some((r) => r.amt) && <><h2 style={{ margin: '18px 0 6px', fontSize: 16 }}>Hourly Services</h2>
                 {hourlyRows.filter((r) => r.amt).map((r) => <div key={r.ph.id} style={{ padding: r.ph.code === 'AS' ? '6px 10px 6px 26px' : '6px 10px', borderBottom: '1px solid #efefef' }}>
@@ -497,6 +505,7 @@ export default function InvoiceBuilder() {
               <div className="row between" style={{ marginTop: 22, padding: '14px 16px', borderRadius: 8, background: '#f4f6f8' }}>
                 <p style={{ margin: 0, fontSize: 13 }}>Pay online by {payWays}. Checks payable to <strong>Abaya Design Studio, LLC</strong>.</p><span className="btn" style={{ minHeight: 38 }}>Pay invoice</span></div>
               {advance && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>This is a down payment billed before the work is done. It is applied to the phases above, and later invoices bill only the remaining fee for each phase.</p>}
+              {sched && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>{schedNote(basis)}</p>}
               {opts.hold_drawings && <p className="muted" style={{ margin: '12px 0 0', fontSize: 12 }}>Drawings for this billing period are released in your portal once payment clears (Agreement §6.3).</p>}
               {opts.agreement_mode === 'link' && <p className="muted" style={{ margin: '6px 0 0', fontSize: 12 }}>Your signed Owner–Architect Agreement is available in your client portal.</p>}
             </article>

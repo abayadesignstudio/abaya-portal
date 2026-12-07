@@ -3,7 +3,7 @@
 //  (plus the processing fee when the invoice passes it to the client). verify_jwt is off: the invoice's unguessable
 //  view token is the key, the same as the invoice page itself. GET → { configured, mode } for the Settings page.
 import { admin, json, CORS } from './mail.ts'
-import { stripeConfigured, stripeMode, stripe, cardFee, achFee, cardAllowed } from './stripe.ts'
+import { stripeConfigured, stripeMode, stripe, cardSurcharge, achFee, cardAllowed } from './stripe.ts'
 
 const UUID = /^[0-9a-f-]{36}$/i
 
@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
   if (balance < 0.5 || inv.status === 'paid') return json({ error: 'This invoice is already paid.' }, 409)
   if ((method === 'card' && !inv.allow_card) || (method === 'ach' && !inv.allow_ach)) return json({ error: 'That payment method isn’t offered on this invoice.' }, 400)
   if (method === 'card' && !cardAllowed(balance)) return json({ error: 'Card payment isn’t available for an invoice of this size. Please pay by bank (ACH), wire or check.' }, 400)
-  const fee = method === 'card' ? (inv.pass_card_fee ? cardFee(balance) : 0) : (inv.pass_ach_fee ? achFee(balance) : 0)
+  const fee = method === 'card' ? (inv.pass_card_fee ? cardSurcharge(balance) : 0) : (inv.pass_ach_fee ? achFee(balance) : 0)
 
   let email: string | null = null
   if (UUID.test(b.r ?? '')) { const { data } = await db.from('invoice_recipients').select('email').eq('invoice_id', inv.id).eq('track_token', b.r!).maybeSingle(); email = data?.email ?? null }
@@ -33,11 +33,11 @@ Deno.serve(async (req) => {
   const page = `${(fs?.public_base_url ?? '').replace(/\/$/, '')}/invoice/?t=${inv.view_token}${b.r && UUID.test(b.r) ? `&r=${b.r}` : ''}`
   // deno-lint-ignore no-explicit-any
   const p = inv.projects as any
-  const meta = { invoice_id: inv.id, invoice_number: inv.number, applied: balance.toFixed(2), method }
+  const meta = { invoice_id: inv.id, invoice_number: inv.number, applied: balance.toFixed(2), method, ...(method === 'card' && fee > 0 ? { surcharge: fee.toFixed(2) } : {}) }
   const lines: Record<string, unknown> = {
     0: { quantity: 1, price_data: { currency: 'usd', unit_amount: Math.round(balance * 100), product_data: { name: `Invoice ${inv.number}`, description: `${p?.number ?? ''} ${p?.name ?? ''}`.trim() || undefined } } },
   }
-  if (fee > 0) lines[1] = { quantity: 1, price_data: { currency: 'usd', unit_amount: Math.round(fee * 100), product_data: { name: method === 'card' ? 'Card processing fee' : 'Bank transfer processing fee' } } }
+  if (fee > 0) lines[1] = { quantity: 1, price_data: { currency: 'usd', unit_amount: Math.round(fee * 100), product_data: { name: method === 'card' ? 'Credit card surcharge' : 'Bank transfer processing fee', ...(method === 'card' ? { description: 'Not charged on debit or prepaid cards: refunded automatically if you pay with one.' } : {}) } } }
   try {
     const s = await stripe('POST', '/checkout/sessions', {
       mode: 'payment', line_items: lines, success_url: `${page}&paid=${method}`, cancel_url: page,

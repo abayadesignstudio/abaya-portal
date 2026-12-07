@@ -9,6 +9,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100
 // same estimates the invoice builder shows (cards 2.9% + 30¢; ACH 0.8%, $5 cap)
 export const cardFee = (t: number) => round2(t * 0.029 + 0.3)
 export const achFee = (t: number) => round2(Math.min(t * 0.008, 5))
+/** Credit card surcharge when the fee is passed on: Stripe's fee, capped at 3% (Visa's cap). Never kept on debit/prepaid (see stripe-webhook). */
+export const cardSurcharge = (t: number) => round2(Math.min(cardFee(t), t * 0.03))
 /** Card payment is only offered while the card fee would stay at or under this (invoices up to about $17,231). */
 export const CARD_FEE_MAX = 500
 export const cardAllowed = (t: number) => cardFee(t) <= CARD_FEE_MAX

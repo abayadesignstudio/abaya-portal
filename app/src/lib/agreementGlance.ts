@@ -1,5 +1,5 @@
 /** What a signed agreement says, as data: payment schedule, per-phase meetings/revisions/deliverables, exclusions. */
-export type PayRow = { label?: string; due?: string; pct?: string | number; phase?: string }
+export type PayRow = { label?: string; due?: string; pct?: string | number; phase?: string; phases?: string[] }
 export type PhDoc = { on?: boolean; meet?: string | number; rev?: string | number; deliv?: string; scope?: string }
 export type Glance = { id: string; title: string; total_fee: number | null; signed_at: string | null; pay: PayRow[] | null; ph: Record<string, PhDoc> | null; ex: { t: string; on: boolean }[] | null }
 export const GLANCE_SELECT = 'id, title, total_fee, signed_at, pay:doc->pay, ph:doc->ph, ex:doc->ex'
@@ -25,7 +25,7 @@ export function payments(g: Glance) {
   return (Array.isArray(g.pay) ? g.pay : []).map((p, i) => {
     const pct = num(p.pct), amount = Math.round(fee * pct) / 100
     cum += amount
-    return { i, label: p.label?.trim() || `Payment ${i + 1}`, due: p.due?.trim() ?? '', phaseText: p.phase?.trim() ?? '', codes: payCodes(p.phase), pct, amount, through: Math.round(cum * 100) / 100 }
+    return { i, label: p.label?.trim() || `Payment ${i + 1}`, due: p.due?.trim() ?? '', phaseText: p.phase?.trim() ?? '', codes: Array.isArray(p.phases) && p.phases.length ? p.phases.filter((c) => ORDER.includes(c)) : payCodes(p.phase), pct, amount, through: Math.round(cum * 100) / 100 }
   })
 }
 export function phaseTerms(g: Glance) {
