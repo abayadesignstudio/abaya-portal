@@ -17,9 +17,16 @@ struct DMember: Identifiable { let id: String, name: String, avatar: URL?, role:
 
 extension WebModel {
     /// Go to a web page from anywhere: any native screen slid over the app closes first, so the page isn't hidden behind it.
+    /// Opens a page on top of everything, first putting away whatever sheet is up. A sheet that is already on its way
+    /// down (the menu that asked for this page closes itself too) never calls back, so the page also opens after a
+    /// moment regardless: before, Edit and the other menu rows could do nothing at all.
     func goTop(_ route: String) {
         let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
-        if let root, root.presentedViewController != nil { root.dismiss(animated: true) { self.go(route) } } else { go(route) }
+        guard let root, root.presentedViewController != nil else { go(route); return }
+        var done = false
+        let open = { if !done { done = true; self.go(route) } }
+        root.dismiss(animated: true) { open() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { open() }
     }
 }
 

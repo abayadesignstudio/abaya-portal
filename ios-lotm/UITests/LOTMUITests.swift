@@ -1,79 +1,170 @@
 import XCTest
 
-/// Drives the app in the simulator and photographs each step, so a build can be looked at before it reaches a phone.
-/// Signs in with the test member (LOTM_EMAIL / LOTM_PASSWORD, given to the runner as secrets); without them it
-/// photographs the opening screen and stops.
+/// The app's own checks, run in the simulator before a build may go to TestFlight (and by hand: Actions ›
+/// "Life of the Mind iOS walk-through"). Each test photographs its steps, so a failure can be seen, not just read.
+///
+/// The signed-in tests use the club's test member (LOTM_EMAIL / LOTM_PASSWORD, from the repository secrets
+/// LOTM_TEST_EMAIL / LOTM_TEST_PASSWORD). That account is hidden from members: nothing it posts is seen by anyone else.
+/// Without those secrets the signed-in tests are skipped, not passed.
 final class LOTMUITests: XCTestCase {
     let app = XCUIApplication()
     var n = 0
 
     override func setUp() {
-        continueAfterFailure = true
+        continueAfterFailure = false
         app.launch()
     }
+
+    // MARK: helpers
 
     func shot(_ name: String) {
         n += 1
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        a.name = String(format: "%02d-%@", n, name); a.lifetime = .keepAlways
+        let test = self.name.components(separatedBy: " ").last?.trimmingCharacters(in: CharacterSet(charactersIn: "]")) ?? "test"
+        a.name = String(format: "%@-%02d-%@", test, n, name); a.lifetime = .keepAlways
         add(a)
     }
     func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+    var dock: XCUIElement { app.buttons["Write a post"] }
 
-    /// Signs in through the web form the app opens with. Returns false when there is no test member to sign in as.
-    func signIn() -> Bool {
+    /// Signs in through the web form the app opens with, or skips the test when no test member is configured.
+    func signedIn() throws {
+        if dock.waitForExistence(timeout: 20) { return }
         let env = ProcessInfo.processInfo.environment
-        let dock = app.buttons["Write a post"]
-        if dock.waitForExistence(timeout: 20) { return true }          // already signed in
-        shot("opening")
-        guard let email = env["LOTM_EMAIL"], let pw = env["LOTM_PASSWORD"], !email.isEmpty, !pw.isEmpty else { return false }
+        guard let email = env["LOTM_EMAIL"], let pw = env["LOTM_PASSWORD"], !email.isEmpty, !pw.isEmpty else {
+            throw XCTSkip("No test member is set up (repository secrets LOTM_TEST_EMAIL and LOTM_TEST_PASSWORD)")
+        }
         let web = app.webViews.firstMatch
         let mail = web.textFields.firstMatch
-        guard mail.waitForExistence(timeout: 30) else { shot("no-sign-in-form"); return false }
+        XCTAssert(mail.waitForExistence(timeout: 30), "The sign-in form never appeared"); shot("sign-in")
         mail.tap(); mail.typeText(email)
         let pass = web.secureTextFields.firstMatch
-        guard pass.waitForExistence(timeout: 5) else { shot("no-password-field"); return false }
+        XCTAssert(pass.waitForExistence(timeout: 5), "The sign-in form has no password box")
         pass.tap(); pass.typeText(pw)
-        let go = web.buttons["Sign in"]
-        if go.exists { go.tap() } else { app.typeText("\n") }
-        let ok = dock.waitForExistence(timeout: 40)
-        shot(ok ? "signed-in" : "sign-in-failed")
-        return ok
+        if web.buttons["Sign in"].exists { web.buttons["Sign in"].tap() } else { app.typeText("\n") }
+        XCTAssert(dock.waitForExistence(timeout: 45), "Signing in never reached the feed"); shot("signed-in")
     }
 
-    func testWalk() {
-        guard signIn() else { return }
-        pause(3); shot("feed")
+    /// The feed card holding the given words.
+    func card(_ words: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "post-card")
+            .containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+    }
+    func refreshFeed() {
+        let top = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
+        if top.exists { top.swipeDown(velocity: .slow) } else { app.swipeDown() }
+        pause(3)
+    }
+    func scrollTo(_ el: XCUIElement, tries: Int = 8) {
+        var i = 0
+        while !(el.exists && el.isHittable) && i < tries { app.swipeUp(velocity: .slow); i += 1 }
+    }
+    /// Writes and sends a post (or, `note`, a notebook entry) from the dock's pen.
+    func write(_ text: String, note: Bool = false) {
+        dock.tap()
+        let field = app.textViews.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 10), "The writer didn't open")
+        if note { app.buttons["compose-kind-note"].tap(); pause(0.5) }
+        field.tap(); field.typeText(text); shot(note ? "note-written" : "post-written")
+        let send = app.buttons["compose-send"]
+        XCTAssert(send.isEnabled, "Post/Save stayed greyed out with words in the box")
+        send.tap()
+        XCTAssert(field.waitForNonExistence(timeout: 30), "The writer didn't close after sending: " + (app.staticTexts.allElementsBoundByIndex.map(\.label).filter { $0.count > 12 }.prefix(3).joined(separator: " / ")))
+    }
+    func mark(_ what: String) -> String { "LOTM test \(what) \(Int(Date().timeIntervalSince1970) % 1_000_000)" }
 
-        // Library: the three panes, and the keyboard put away on leaving the notebook's search
+    // MARK: tests
+
+    /// Opens at all, and a signed-out visitor sees the sign-in form (never a blank or broken screen).
+    func testOpens() {
+        let reached = dock.waitForExistence(timeout: 25) || app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 20)
+        shot("opening")
+        XCTAssert(reached, "The app opened on neither the feed nor the sign-in form")
+    }
+
+    /// The feed loads, scrolls and opens a post.
+    func testFeed() throws {
+        try signedIn()
+        let first = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
+        XCTAssert(first.waitForExistence(timeout: 25), "The feed showed no posts"); shot("feed")
+        app.swipeUp(velocity: .slow); pause(1); shot("feed-scrolled"); app.swipeDown(velocity: .fast)
+        first.tap(); pause(3); shot("post-opened")
+    }
+
+    /// The whole life of a post: it appears, a like survives a refresh, Edit opens the editor, Delete asks about the
+    /// right post and removes it.
+    func testPostLifecycle() throws {
+        try signedIn()
+        let words = mark("post")
+        write(words)
+        let c = card(words)
+        XCTAssert(c.waitForExistence(timeout: 30), "The new post never appeared in the feed"); shot("posted")
+
+        c.buttons["Like"].tap()
+        XCTAssert(c.buttons["Liked"].waitForExistence(timeout: 5), "Tapping the heart didn't mark it liked")
+        refreshFeed()
+        XCTAssert(card(words).buttons["Liked"].waitForExistence(timeout: 25), "The like was gone after a refresh"); shot("like-kept")
+
+        card(words).buttons["More for this post"].tap()
+        let edit = app.buttons["Edit"]
+        XCTAssert(edit.waitForExistence(timeout: 5), "A new post's menu has no Edit"); shot("menu")
+        edit.tap()
+        let editing = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", words, words)).firstMatch
+        XCTAssert(editing.waitForExistence(timeout: 20), "Edit didn't open the post in the editor"); shot("editor")
+        for b in ["Cancel", "Close", "Back"] where app.buttons[b].exists && app.buttons[b].isHittable { app.buttons[b].tap(); break }
+        pause(1.5)
+        if !dock.isHittable { app.swipeDown(velocity: .fast); pause(1) }
+        XCTAssert(dock.waitForExistence(timeout: 10), "Couldn't get back to the feed from the editor")
+
+        card(words).buttons["More for this post"].tap()
+        let del = app.buttons["Delete"]
+        XCTAssert(del.waitForExistence(timeout: 5), "No Delete in my own post's menu")
+        del.tap(); pause(0.8); shot("delete-asks")
+        let sure = app.sheets.buttons["Delete"].exists ? app.sheets.buttons["Delete"] : app.buttons.matching(identifier: "Delete").element(boundBy: max(0, app.buttons.matching(identifier: "Delete").count - 1))
+        sure.tap()
+        XCTAssert(card(words).waitForNonExistence(timeout: 15), "The post was still in the feed after Delete")
+        refreshFeed()
+        XCTAssertFalse(card(words).exists, "The deleted post came back after a refresh"); shot("deleted")
+    }
+
+    /// A note saves to the notebook, opens, and can be deleted.
+    func testNote() throws {
+        try signedIn()
+        let words = mark("note")
+        write(words, note: true)
+        app.buttons["Library"].tap(); pause(1.5)
+        let notes = app.buttons["Notes"].firstMatch
+        if notes.exists { notes.tap(); pause(2) }
+        let entry = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssert(entry.waitForExistence(timeout: 20), "The note wasn't in the notebook"); shot("note-listed")
+        entry.tap(); pause(1.5); shot("note-open")
+        let delete = app.buttons["Delete note"]
+        scrollTo(delete)
+        XCTAssert(delete.exists, "An opened note has no Delete")
+        delete.tap(); app.sheets.buttons["Delete"].firstMatch.tap()
+        XCTAssert(entry.waitForNonExistence(timeout: 15), "The deleted note stayed in the notebook"); shot("note-deleted")
+    }
+
+    /// The Drafting Board opens and draws.
+    func testBoard() throws {
+        try signedIn()
+        app.buttons["Library"].tap(); pause(1.5)
+        if app.buttons["Notes"].firstMatch.exists { app.buttons["Notes"].firstMatch.tap(); pause(1.5) }
+        let board = app.buttons["Board"].firstMatch
+        XCTAssert(board.waitForExistence(timeout: 10), "No way to the Drafting Board from the notebook")
+        board.tap(); pause(6); shot("board")
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'error' OR label CONTAINS[c] 'couldn'")).firstMatch.exists, "The board showed an error")
+    }
+
+    /// Library, chat, directory and settings all open without getting stuck.
+    func testScreensOpen() throws {
+        try signedIn()
         app.buttons["Library"].tap(); pause(2); shot("library")
-        app.buttons["Notes"].firstMatch.tap(); pause(1.5); shot("notes")
-        let search = app.textFields.firstMatch
-        if search.waitForExistence(timeout: 5) {
-            search.tap(); search.typeText("grace"); pause(0.8); shot("notes-search-keyboard-up")
-            app.buttons["My Library"].firstMatch.tap(); pause(1.2); shot("my-library-after-search")
-            XCTAssertFalse(app.keyboards.firstMatch.exists, "The keyboard stayed up after leaving the Notes pane")
-        }
-        app.buttons["LOTM"].firstMatch.tap(); pause(1.5); shot("lotm")
-        app.swipeUp(); pause(1); shot("lotm-lower")
-
-        // The writer: a long post, to see the typed line stay above the pinned bars. Nothing is posted.
-        app.buttons["Write a post"].tap(); pause(1.5); shot("writer")
-        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
-        if field.waitForExistence(timeout: 5) {
-            field.tap()
-            for i in 1...14 { app.typeText("Line \(i) of a long post, typed to see where the cursor sits.\n") }
-            pause(0.8); shot("writer-long-post")
-            app.typeText("1. first\n"); pause(0.5); app.typeText("second\n"); pause(0.5); shot("writer-numbered-list")
-        }
-
-        // Chat list and the directory (no message is sent)
-        for b in app.buttons.matching(NSPredicate(format: "label IN {'Close','Cancel','Discard'}")).allElementsBoundByIndex where b.isHittable { b.tap(); break }
-        pause(1); shot("after-writer")
-        let discard = app.buttons["Discard"]; if discard.exists { discard.tap(); pause(1) }
+        for tab in ["My Library", "LOTM", "Notes"] where app.buttons[tab].firstMatch.exists { app.buttons[tab].firstMatch.tap(); pause(1.5); shot(tab) }
         let chat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chat'")).firstMatch
-        if chat.exists && chat.isHittable { chat.tap(); pause(2.5); shot("chat") }
-        let dir = app.buttons["Directory"]
-        if dir.exists && dir.isHittable { dir.tap(); pause(2.5); shot("directory") }
+        if chat.exists && chat.isHittable { chat.tap(); pause(3); shot("chat") }
+        let settings = app.buttons["Settings"].firstMatch
+        if settings.waitForExistence(timeout: 5) && settings.isHittable { settings.tap(); pause(2); shot("settings") }
+        XCTAssertFalse(app.alerts.firstMatch.exists, "An error alert was showing: \(app.alerts.firstMatch.label)")
     }
 }

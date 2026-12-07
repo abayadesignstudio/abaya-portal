@@ -721,7 +721,7 @@ struct PostCard: View {
                     Text(kindLine).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: more) { Text("···").font(.sans(15, .bold)).tracking(1).foregroundStyle(T.muted).frame(width: 32, height: 28) }.buttonStyle(.plain)
+                Button(action: more) { Text("···").font(.sans(15, .bold)).tracking(1).foregroundStyle(T.muted).frame(width: 32, height: 28) }.buttonStyle(.plain).accessibilityLabel("More for this post")
             }
             .padding(.bottom, 12)
             T.rule.frame(height: 1).padding(.horizontal, -16)
@@ -739,6 +739,7 @@ struct PostCard: View {
         .shadow(color: Color(rgb: 0x0c0e08, 0.14), radius: 5, y: 2)
         .padding(.horizontal, 10).padding(.bottom, 10)
         .contentShape(Rectangle())
+        .accessibilityElement(children: .contain).accessibilityIdentifier("post-card")
         // tapping a note opens it with its replies; an article opens on its own page
         .onTapGesture { if p.article { web.goTop("/post/\(p.id)?web=1") } else { m.open(p.id, false) } }
     }
@@ -787,13 +788,13 @@ struct PostCard: View {
     private var actions: some View {
         HStack(spacing: 6) {
             Button { m.open(p.id, true) } label: { HStack(spacing: 5) { GlyphView(n: "reply", s: 20); if p.replies > 0 { Text("\(p.replies)") } } }
-                .buttonStyle(PillStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45)
+                .buttonStyle(PillStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
             Button { Task { await m.like(p) } } label: {
                 HStack(spacing: 5) { GlyphView(n: "heart", s: 20, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
-            .buttonStyle(PillStyle(liked: p.liked))
-            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 20, fill: p.saved).symbolPop(p.saved) }.buttonStyle(PillStyle())
-            Button(action: more) { GlyphView(n: "share", s: 20) }.buttonStyle(PillStyle())
+            .buttonStyle(PillStyle(liked: p.liked)).accessibilityLabel(p.liked ? "Liked" : "Like")
+            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 20, fill: p.saved).symbolPop(p.saved) }.buttonStyle(PillStyle()).accessibilityLabel(p.saved ? "Saved" : "Save")
+            Button(action: more) { GlyphView(n: "share", s: 20) }.buttonStyle(PillStyle()).accessibilityLabel("Share")
         }
     }
 }

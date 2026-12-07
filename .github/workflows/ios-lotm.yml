@@ -12,7 +12,44 @@ on:
 permissions: { contents: read }
 concurrency: { group: ios-signing, cancel-in-progress: false }
 jobs:
+  # The app's own checks in the simulator (ios-lotm/UITests). A failure here stops the build: nothing reaches TestFlight.
+  test:
+    runs-on: macos-15
+    timeout-minutes: 50
+    defaults: { run: { working-directory: ios-lotm } }
+    env: { LOTM_TEAM_ID: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Pick a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"; xcrun simctl boot "$UDID" || true
+      - name: Run the app's checks
+        env:
+          TEST_RUNNER_LOTM_EMAIL: ${{ secrets.LOTM_TEST_EMAIL }}
+          TEST_RUNNER_LOTM_PASSWORD: ${{ secrets.LOTM_TEST_PASSWORD }}
+        run: |
+          set -o pipefail
+          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMWalk -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/checks.xcresult" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|\*\* TEST|XCTAssert|skipped|failed" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+      - name: Collect the pictures
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/checks.xcresult" --output-path "$RUNNER_TEMP/shots" || true
+          grep -E "Test Case|error:|XCTAssert|skipped" test.log > "$RUNNER_TEMP/shots/results.txt" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: lotm-checks, path: "${{ runner.temp }}/shots", retention-days: 14 }
+
   build:
+    needs: test
     runs-on: macos-15
     defaults: { run: { working-directory: ios-lotm } }
     env:

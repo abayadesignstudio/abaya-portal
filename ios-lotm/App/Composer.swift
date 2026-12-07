@@ -151,7 +151,7 @@ struct ComposeView: View {
                         Button { UISelectionFeedbackGenerator().selectionChanged(); withAnimation(.snappy(duration: 0.22)) { m.toNotes = notes } } label: {
                             Text(notes ? "Note" : "Post").font(.sans(14, on ? .bold : .regular)).foregroundStyle(C.ink).frame(width: 62, height: 30)
                                 .background(Capsule().fill(on ? Color(hex: 0x50533a) : .clear)).contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.plain).accessibilityIdentifier(notes ? "compose-kind-note" : "compose-kind-post")
                     }
                 }
                 .padding(2).background(Capsule().fill(Color(hex: 0x0c0e08).opacity(0.18)))
@@ -251,7 +251,7 @@ struct ComposeView: View {
                         .background(Capsule().fill(m.canPost ? C.ink : .clear))
                         .overlay(Capsule().stroke(m.canPost ? .clear : Color(hex: 0x50533a), lineWidth: 1))
                 }
-                .disabled(!m.canPost)
+                .disabled(!m.canPost).accessibilityIdentifier("compose-send")
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
             .background(C.card)
