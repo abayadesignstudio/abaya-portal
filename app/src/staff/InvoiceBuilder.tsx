@@ -259,6 +259,24 @@ export default function InvoiceBuilder() {
     if (r.ok) setOk(r.message); else setErr(r.message)
     if (!id) nav(`/invoices/${invId}`, { replace: true }); else existing.reload()
   }
+  // Issue without email: the invoice goes live (open) and you get its link to send yourself, e.g. from Gmail.
+  const [issuedLink, setIssuedLink] = useState('')
+  const issueNow = async () => {
+    if (total <= 0) return setErr('The invoice total is $0.')
+    if (!window.confirm('Issue this invoice without emailing it? It becomes open (no longer a draft) and you get its link to send yourself.')) return
+    const invId = await save(); if (!invId) return
+    setBusy(true); setErr(''); setOk('')
+    const { error } = await supabase.from('invoices').update({ status: 'open', sent_at: new Date().toISOString() }).eq('id', invId).eq('status', 'draft')
+    const { data: iv } = await supabase.from('invoices').select('view_token').eq('id', invId).single()
+    const { data: fs } = await supabase.from('firm_settings').select('public_base_url').eq('id', 1).maybeSingle()
+    setBusy(false)
+    if (error || !iv) return setErr(error?.message ?? 'Couldn’t issue the invoice.')
+    const link = `${String((fs as { public_base_url?: string } | null)?.public_base_url ?? location.origin + location.pathname).replace(/\/$/, '')}/invoice/?t=${(iv as { view_token: string }).view_token}`
+    await supabase.from('invoice_events').insert({ invoice_id: invId, kind: 'sent', actor: profile!.id, detail: 'Issued without email; link copied to send by hand' })
+    setIssuedLink(link)
+    try { await navigator.clipboard.writeText(link); setOk('Invoice issued. Its link is copied: paste it into your email to the client.') } catch { setOk('Invoice issued. Copy its link below and paste it into your email to the client.') }
+    if (!id) nav(`/invoices/${invId}`, { replace: true }); else existing.reload()
+  }
   const remind = async () => {
     if (!id) return
     setBusy(true); setErr(''); setOk('')
@@ -462,7 +480,7 @@ export default function InvoiceBuilder() {
             {tog('allow_wire', 'Wire transfer', c.wireReady ? 'Shows your bank’s wire instructions on the invoice page (not in the email). No Stripe fee.' : 'Add your wire instructions in Settings → Firm to offer this.')}
             {tog('allow_zelle', 'Zelle', c.zelleReady ? 'Shows your Zelle email, phone and QR on the invoice page. No fee; mark it paid when it arrives.' : 'Add your Zelle details in Settings → Firm to offer this.')}
             {!cardOn && !opts.allow_ach && !wireOn && !zelleOn && <p style={{ margin: 0, fontSize: 13, color: '#b54708' }}>No online payment — the client can only pay by check.</p>}
-            <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>Estimates use Stripe’s standard US rates (cards 2.9% + 30¢; ACH 0.8%, $5 cap). Check your account’s current rates. Online payment is connected on day 3.</em></p>
+            <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>Estimates use Stripe’s standard US rates (cards 2.9% + 30¢; ACH 0.8%, $5 cap). Check your account’s current rates.</em></p>
           </section>
           <section className="card stack" style={sec}>
             <h2>Delivery</h2>
@@ -483,11 +501,12 @@ export default function InvoiceBuilder() {
             <div className="row">
               <button className="btn secondary" onClick={() => setTab('build')}>‹ Back</button>
               <button className="btn secondary" onClick={() => window.print()}>Print / PDF</button>
-              {!locked && <><button className="btn secondary" disabled={busy} onClick={saveDraft}>Save draft</button><button className="btn" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send invoice'}</button></>}
+              {!locked && <><button className="btn secondary" disabled={busy} onClick={saveDraft}>Save draft</button><button className="btn secondary" disabled={busy} onClick={issueNow} title="Make the invoice live and copy its link to send yourself">Issue &amp; copy link</button><button className="btn" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send invoice'}</button></>}
               {locked && inv?.status === 'open' && <button className="btn" disabled={busy} onClick={remind}>{busy ? 'Sending…' : 'Send reminder'}</button>}
             </div>
           </div>
-          {!locked && <p className="muted" style={{ margin: 0, fontSize: 13 }}>“Send invoice” emails each recipient their own link, so you can see who opened and viewed it. Online payment is coming soon; the invoice page says so.</p>}
+          {issuedLink && <p className="ib-adv" role="status" style={{ margin: 0 }}><strong>Invoice link:</strong> <a href={issuedLink} target="_blank" rel="noreferrer" style={{ wordBreak: 'break-all' }}>{issuedLink}</a></p>}
+          {!locked && <p className="muted" style={{ margin: 0, fontSize: 13 }}>“Send invoice” emails each recipient their own link, so you can see who opened and viewed it. “Issue & copy link” makes it live without email, for you to send yourself. The client pays from that page by the methods you allow below.</p>}
           {view === 'invoice' ? (
             <article aria-label="Invoice preview" className="ib-doc">
               <div style={{ display: 'grid', gridTemplateColumns: '150px 1fr 1fr', gap: 24 }}>
