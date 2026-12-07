@@ -31,7 +31,7 @@ jobs:
           set -o pipefail
           xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMWalk -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/walk.xcresult" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|\*\* TEST|XCTAssert|failed" || true
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|\*\* TEST|XCTAssert|failed|TREE" || true
           grep -qE "TEST (SUCCEEDED|FAILED)|Executed [0-9]+ test" test.log
       - name: Collect the pictures
         if: always()

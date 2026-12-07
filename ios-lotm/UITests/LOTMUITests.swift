@@ -25,11 +25,21 @@ final class LOTMUITests: XCTestCase {
         add(a)
     }
     func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+    /// What is on screen, in words, written to the build log (the pictures are kept with the run).
+    func tree(_ why: String) {
+        let lines = app.debugDescription.components(separatedBy: "\n").filter { $0.contains("label:") || $0.contains("identifier:") || $0.contains("value:") }
+        print("TREE[\(why)] " + lines.prefix(70).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\nTREE  "))
+    }
+    override func record(_ issue: XCTIssue) { tree("failure: \(issue.compactDescription.prefix(80))"); super.record(issue) }
     var dock: XCUIElement { app.buttons["Write a post"] }
 
     /// Signs in through the web form the app opens with, or skips the test when no test member is configured.
     func signedIn() throws {
-        if dock.waitForExistence(timeout: 20) { return }
+        let form = app.webViews.firstMatch.secureTextFields.firstMatch
+        let feed = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
+        for _ in 0..<20 { if form.exists || feed.exists { break }; pause(1) }
+        tree("start")
+        if feed.exists && !form.exists { return }
         let env = ProcessInfo.processInfo.environment
         guard let email = env["LOTM_EMAIL"], let pw = env["LOTM_PASSWORD"], !email.isEmpty, !pw.isEmpty else {
             throw XCTSkip("No test member is set up (repository secrets LOTM_TEST_EMAIL and LOTM_TEST_PASSWORD)")
@@ -78,7 +88,7 @@ final class LOTMUITests: XCTestCase {
     /// Opens at all, and a signed-out visitor sees the sign-in form (never a blank or broken screen).
     func testOpens() {
         let reached = dock.waitForExistence(timeout: 25) || app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 20)
-        shot("opening")
+        shot("opening"); tree("opening")
         XCTAssert(reached, "The app opened on neither the feed nor the sign-in form")
     }
 
