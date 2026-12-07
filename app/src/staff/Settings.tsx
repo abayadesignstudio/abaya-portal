@@ -8,6 +8,7 @@ import { useRates, type Rate } from './budget/BudgetTab'
 import './admin.css'
 import RowMenu from '../components/RowMenu'
 import QrCode from '../components/QrCode'
+import InvoiceTemplates from './InvoiceTemplates'
 
 type FS = { consultant_multiplier: number; digest_time: string; digest_enabled: boolean; reminder_days: number[]; late_rate_monthly: number; firm_name: string | null; address: string | null; phone: string | null; billing_email: string | null; check_payee: string | null
   wire_bank_name: string | null; wire_bank_address: string | null; wire_account_name: string | null; wire_routing: string | null; wire_account: string | null; wire_swift: string | null; wire_notes: string | null
@@ -31,6 +32,7 @@ export default function Settings() {
           {admin ? <>
             <FirmSettings admin />
             <OnlinePayments />
+            <InvoiceTemplates />
             <BillableRates />
             <People me={profile!.id} />
           </> : <p className="card pad muted" style={{ margin: 0 }}>The firm details, online payments, billable rates and people are set by an admin.</p>}

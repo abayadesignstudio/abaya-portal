@@ -422,6 +422,8 @@ body.phone.navy .rnd-grid img,body.phone.navy .rnd-ph{background:#0d3553}
 body.phone.navy .side-collapse:hover{background:#0d3553}
 body.phone.navy .side-collapse:focus-visible{outline:3px solid rgba(255,255,255,.14)}
 @media (min-width:901px){body.phone.navy .shell.collapsed .rail-timer{border:1px solid rgba(255,255,255,.14)}}
+body.phone.navy .tpl-seg{background:rgba(255,255,255,0.128)}
+body.phone.navy .tpl-seg button[aria-checked="true"]{background:#0d3553}
 /* from staff/gantt.css */
 body.phone.navy .gt-headrow{background:#0d3553}
 body.phone.navy .gt-corner{background:#0d3553}

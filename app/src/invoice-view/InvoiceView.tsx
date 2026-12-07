@@ -3,16 +3,17 @@
 import { useEffect, useState } from 'react'
 import QrCode from '../components/QrCode'
 import { schedNote } from '../lib/billingBasis'
+import { tplOf, hoursSummary } from '../lib/invoiceTemplate'
 import logoLight from '../assets/abaya-logo-light.png'
 import logoSquare from '../assets/abaya-logo-square.png'
 
-type Line = { kind: string; description: string; pct_to_date: number | null; amount: number }
+type Line = { kind: string; description: string; pct_to_date: number | null; amount: number; fee?: number | null; prev?: number }
 type PublicInvoice = {
   number: string; status: string; issue_date: string | null; due_date: string | null; terms_days: number
   sample?: boolean; period_start: string | null; period_end: string | null; total: number; amount_paid: number; note: string | null
   allow_card: boolean; allow_ach: boolean; pass_card_fee?: boolean; pass_ach_fee?: boolean; pay_online?: boolean; advance?: boolean; sched?: { label: string; due: string; pct?: number } | null; card_limited?: boolean;
   wire?: { bank_name: string | null; bank_address: string | null; account_name: string | null; routing: string; account: string; swift: string | null; notes: string | null; phone: string | null } | null; zelle?: { name: string | null; email: string | null; phone: string | null; qr: string | null } | null
-  project: { number: string; name: string; sector: string | null }; client: string | null; lines: Line[]
+  project: { number: string; name: string; sector: string | null; address?: string | null }; client: string | null; lines: Line[]; template?: unknown; late_rate?: number
 }
 
 const SECTOR_COLOR: Record<string, string> = { commercial: '#2b5c8a', residential: '#a32d2d', medical: '#2e7d4f', consultation: '#6b7280', civic: '#5b4b8a', internal: '#02253d' }
@@ -77,8 +78,15 @@ export default function InvoiceView() {
   const paid = inv.status === 'paid' || balance < 0.005
   const today = new Date(); const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
   const late = !paid && inv.due_date && inv.due_date < todayIso
+  // invoices made before templates keep the page they were sent with: no title, only the % column
+  const tpl = tplOf(inv.template ?? { title: '', cols: { fee: false, prev: false, pct: true } })
+  const expLines = inv.lines.filter((l) => l.kind === 'expense')
+  const shown: Line[] = tpl.expenses === 'total' && expLines.length > 1
+    ? [...inv.lines.filter((l) => l.kind !== 'expense' && l.kind !== 'markup'), { kind: 'expense', description: `Reimbursable expenses (${expLines.length})`, pct_to_date: null, amount: Math.round(expLines.reduce((a, l) => a + l.amount, 0) * 100) / 100 }, ...inv.lines.filter((l) => l.kind === 'markup')]
+    : inv.lines
   const groups: [string, Line[]][] = []
-  for (const l of inv.lines) {
+  for (const l0 of shown) {
+    const l = l0.kind === 'hourly' && tpl.hours === 'summary' ? { ...l0, description: hoursSummary(l0.description) } : l0
     const h = (l.kind === 'phase' || l.kind === 'hourly') && /^AS · /.test(l.description) ? 'Additional Services' : KIND_HEAD[l.kind] ?? 'Other Items'
     const g = groups.find(([k]) => k === h)
     if (g) g[1].push(l); else groups.push([h, [l]])
@@ -126,9 +134,10 @@ export default function InvoiceView() {
           <div><p className="iv-muted iv-lab">Bill from</p><p><strong>Abaya Design Studio, LLC</strong><br />215 S Denton Tap Rd, Suite 215<br />Coppell, Texas 75019<br />billing@abayadesignstudio.com</p></div>
           <div><p className="iv-muted iv-lab">Bill to</p><p><strong>{inv.client ?? '—'}</strong></p></div>
         </div>
+        {tpl.title && <p className="iv-title">{tpl.title}</p>}
         <div className="iv-two">
-          <div><p className="iv-muted iv-lab">Project</p><p className="iv-proj"><span className="iv-tag" style={{ background: SECTOR_COLOR[inv.project.sector ?? ''] ?? '#6b7280' }}>{inv.project.number}</span><strong>{inv.project.name}</strong></p></div>
-          <div><p className="iv-muted iv-lab">{inv.sched ? inv.sched.label : inv.advance ? 'Down payment' : 'Services through'}</p><p><strong>{inv.sched ? `${inv.sched.due || 'Per the Owner–Architect Agreement'}${inv.sched.pct ? ` · ${inv.sched.pct}% of the fee` : ''}` : inv.advance ? `Billed in advance of work${inv.period_start ? ` starting ${fmt(inv.period_start)}` : ''}` : <>{inv.period_start ? `${fmt(inv.period_start)} – ` : ''}{fmt(inv.period_end)}</>}</strong></p></div>
+          <div><p className="iv-muted iv-lab">Project</p><p className="iv-proj"><span className="iv-tag" style={{ background: SECTOR_COLOR[inv.project.sector ?? ''] ?? '#6b7280' }}>{inv.project.number}</span><strong>{inv.project.name}</strong></p>{tpl.address && inv.project.address && <p className="iv-muted iv-small" style={{ margin: '4px 0 0' }}>{inv.project.address}</p>}</div>
+          {tpl.period && <div><p className="iv-muted iv-lab">{inv.sched ? inv.sched.label : inv.advance ? 'Down payment' : 'Services through'}</p><p><strong>{inv.sched ? `${inv.sched.due || 'Per the Owner–Architect Agreement'}${inv.sched.pct ? ` · ${inv.sched.pct}% of the fee` : ''}` : inv.advance ? `Billed in advance of work${inv.period_start ? ` starting ${fmt(inv.period_start)}` : ''}` : <>{inv.period_start ? `${fmt(inv.period_start)} – ` : ''}{fmt(inv.period_end)}</>}</strong></p></div>}
         </div>
         {inv.note && <p>{inv.note}</p>}
         <dl className="iv-facts">
@@ -141,8 +150,14 @@ export default function InvoiceView() {
         {groups.map(([h, ls]) => <section key={h}>
           <h2>{h}{h === 'Architecture Services' ? (inv.sched ? ` — ${inv.sched.label}` : inv.advance ? ' — Down Payment' : '') : ''}</h2>
           <table className="iv-lines">
-            <thead><tr><th scope="col">Description</th>{(h === 'Architecture Services' || h === 'Additional Services') && <th scope="col" className="r">{inv.advance ? 'Billed in advance' : inv.sched ? 'Billed to date' : 'Complete'}</th>}<th scope="col" className="r">Amount</th></tr></thead>
-            <tbody>{ls.map((l, i) => <tr key={i}><td>{l.description}</td>{(h === 'Architecture Services' || h === 'Additional Services') && <td className="r">{l.pct_to_date === null ? '' : `${Math.round(l.pct_to_date)}%`}</td>}<td className="r">{money(l.amount)}</td></tr>)}</tbody>
+            <thead><tr><th scope="col">Description</th>
+              {phaseSec(h) && tpl.cols.fee && <th scope="col" className="r">Fee</th>}
+              {phaseSec(h) && tpl.cols.prev && <th scope="col" className="r">Billed before</th>}
+              {phaseSec(h) && tpl.cols.pct && <th scope="col" className="r">{inv.advance ? 'Billed in advance' : inv.sched ? 'Billed to date' : 'Complete'}</th>}<th scope="col" className="r">Amount</th></tr></thead>
+            <tbody>{ls.map((l, i) => <tr key={i}><td>{l.description}</td>
+              {phaseSec(h) && tpl.cols.fee && <td className="r">{l.fee == null ? '' : money(l.fee)}</td>}
+              {phaseSec(h) && tpl.cols.prev && <td className="r">{l.prev == null ? '' : money(l.prev)}</td>}
+              {phaseSec(h) && tpl.cols.pct && <td className="r">{l.pct_to_date === null ? '' : `${Math.round(l.pct_to_date)}%`}</td>}<td className="r">{money(l.amount)}</td></tr>)}</tbody>
           </table>
         </section>)}
         <div className="iv-tot">
@@ -152,13 +167,16 @@ export default function InvoiceView() {
         </div>
         {inv.advance && <p className="iv-muted iv-small">This is a down payment billed before the work is done. It is applied to the phases above, and later invoices bill only the remaining fee for each phase.</p>}
         {inv.sched && <p className="iv-muted iv-small">{schedNote({ kind: 'schedule', ...inv.sched })}</p>}
-        <p className="iv-muted iv-small">Your signed agreement and drawings are in your client portal.</p>
+        {tpl.footLate && <p className="iv-muted iv-small">Balances unpaid after the due date accrue a late charge of {inv.late_rate ?? 1.5}% per month (Agreement §6.5).</p>}
+        {tpl.footAgreement && <p className="iv-muted iv-small">Your signed agreement and drawings are in your client portal.</p>}
       </article>
       <div className="iv-actions"><button className="iv-btn secondary" onClick={() => window.print()}>Print or save as PDF</button><a className="iv-btn secondary" href="../portal/">Client portal</a></div>
     </main>
     <footer className="iv-foot">Abaya Design Studio, LLC · 215 S Denton Tap Rd, Suite 215, Coppell, Texas 75019 · abayadesignstudio.com</footer>
   </>
 }
+
+const phaseSec = (h: string) => h === 'Architecture Services' || h === 'Additional Services'
 
 // Zelle: who to send to, with copy buttons, and the bank's QR (hidden on phones, where it can't be scanned).
 type Z = NonNullable<PublicInvoice['zelle']>

@@ -97,3 +97,6 @@
   .shell.collapsed .side .me>div{display:none}
 }
 @media (max-width:900px){.side-collapse{display:none}}
+.tpl-seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);padding:2px;border-radius:9px;background:rgba(118,118,128,.12);margin-top:4px}
+.tpl-seg button{border:0;border-radius:7px;background:none;font:inherit;font-size:14px;padding:6px 12px;cursor:pointer;color:inherit}
+.tpl-seg button[aria-checked="true"]{background:#fff;font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.12)}
