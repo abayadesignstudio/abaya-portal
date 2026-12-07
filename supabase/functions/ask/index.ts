@@ -7,7 +7,9 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { json, CORS, staffCaller } from './mail.ts'
 
-const KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
+// accept the usual names for the key; the first one set wins
+const KEY_NAMES = ['ANTHROPIC_API_KEY', 'CLAUDE_API_KEY', 'ANTHROPIC_KEY', 'CLAUDE_KEY']
+const KEY = KEY_NAMES.map((n) => Deno.env.get(n) ?? '').find(Boolean) ?? ''
 const MODEL = Deno.env.get('ANTHROPIC_MODEL') ?? 'claude-sonnet-5-5'
 const URL_ = Deno.env.get('SUPABASE_URL')!
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!
@@ -151,7 +153,11 @@ async function runTool(db: any, name: string, input: any): Promise<unknown> {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
-  if (req.method === 'GET') return json({ configured: !!KEY })
+  if (req.method === 'GET') { // names only, never values: which secret names look like a Claude key
+    let names: string[] = []
+    try { names = Object.keys(Deno.env.toObject()).filter((n) => /ANTHROP|CLAUDE/i.test(n)) } catch { /* env listing not allowed */ }
+    return json({ configured: !!KEY, keyNames: names })
+  }
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
   const me = await staffCaller(req)
   if (!me) return json({ error: 'Forbidden' }, 403)

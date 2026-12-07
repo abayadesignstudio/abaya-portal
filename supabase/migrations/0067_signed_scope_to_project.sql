@@ -6,7 +6,8 @@ language plpgsql security definer set search_path = '' as $$
 declare k text; v jsonb; ph uuid; line text; n int; m text;
 begin
   if new.status <> 'signed' or old.status = 'signed' or new.project_id is null then return new; end if;
-  for k, v in select key, value from jsonb_each(case when jsonb_typeof(new.doc->'ph') = 'object' then new.doc->'ph' else '{}'::jsonb end) loop
+  for k, v in select key, value from jsonb_each(case when jsonb_typeof(new.doc->'ph') = 'object' then new.doc->'ph' else '{}'::jsonb end)
+              order by coalesce(array_position(array['CE','SD','DD','CD','BN','PM','CA'], key), 99) loop
     continue when coalesce(v->>'on', 'false') <> 'true';
     select id into ph from public.phases where project_id = new.project_id and code::text = k order by sort nulls last limit 1;
     continue when ph is null;
