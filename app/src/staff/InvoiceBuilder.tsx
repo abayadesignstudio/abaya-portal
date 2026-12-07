@@ -83,6 +83,7 @@ export default function InvoiceBuilder() {
   const [view, setView] = useState<'invoice' | 'email'>('invoice')
   const [from, setFrom] = useState(''); const [to, setTo] = useState(todayIso())
   const [due, setDue] = useState<Record<string, string>>({})
+  const [hidden, setHidden] = useState<string[]>([]) // phases removed from this invoice (kept with the invoice)
   const [exOn, setExOn] = useState<Record<string, boolean>>({}); const [markup, setMarkup] = useState(true)
   const [hrOn, setHrOn] = useState<Record<string, boolean>>({})
   const [hrOpen, setHrOpen] = useState(''); const [typeBusy, setTypeBusy] = useState('')
@@ -113,6 +114,7 @@ export default function InvoiceBuilder() {
       const i = e.inv
       setFrom(i.period_start ?? ''); setTo(i.period_end ?? todayIso()); setIssue(i.issue_date ?? todayIso()); setTerms(i.terms_days ?? 0); setNote(i.note ?? '')
       setTplId(i.template_id ?? ''); setTpl(tplOf(i.template_opts ?? c.templates.find((t) => t.id === i.template_id)?.options))
+      setHidden(((i.template_opts as { hiddenPhases?: string[] } | null)?.hiddenPhases ?? []).filter((x) => typeof x === 'string'))
       setSubject(i.email_subject ?? `Invoice ${i.number} — ${c.p.name}`); setMessage(i.email_message ?? defaultMessage(c.p, profile?.full_name))
       setOpts({ allow_card: i.allow_card, allow_ach: i.allow_ach, allow_wire: i.allow_wire ?? true, allow_zelle: i.allow_zelle ?? true, pass_card_fee: i.pass_card_fee, pass_ach_fee: i.pass_ach_fee, reminders: i.reminders, hold_drawings: i.hold_drawings, show_prior_balance: i.show_prior_balance, agreement_mode: i.agreement_mode, billing_basis: i.billing_basis ?? 'progress' })
       const d: Record<string, string> = {}; e.lines.filter((l) => l.kind === 'phase' && l.phase_id).forEach((l) => { d[l.phase_id!] = String(l.amount) }); setDue(d)
@@ -142,15 +144,16 @@ export default function InvoiceBuilder() {
   const c = ctx.data
 
   // ---- math
-  const phaseRows = useMemo(() => (c?.phases ?? []).filter((ph) => ph.billing !== 'hourly').map((ph) => {
+  const shown = useMemo(() => (c?.phases ?? []).filter((ph) => !hidden.includes(ph.id)), [c, hidden])
+  const phaseRows = useMemo(() => shown.filter((ph) => ph.billing !== 'hourly').map((ph) => {
     const prev = c!.billedBefore[ph.id] ?? 0
     const d = num(due[ph.id]); const cum = prev + d; const fee = Number(ph.fee)
     return { ph, prev, d, cum, fee, pct: fee ? cum / fee * 100 : 0, over: cum > fee + 0.005, remain: fee - cum }
-  }), [c, due])
+  }), [c, due, shown])
   const fixed = round2(phaseRows.reduce((a, r) => a + r.d, 0))
   // hourly phases: chosen entries × rate (entry's own rate, else the person's rate on this project, else their standard rate)
   const rateOf = (t: HourEntry) => Number(t.bill_rate ?? c?.memberRates[t.profile_id] ?? t.profiles?.bill_rate ?? 0)
-  const hourlyRows = useMemo(() => (c?.phases ?? []).filter((ph) => ph.billing === 'hourly').map((ph) => {
+  const hourlyRows = useMemo(() => shown.filter((ph) => ph.billing === 'hourly').map((ph) => {
     const all = (c?.hours ?? []).filter((t) => t.phase_id === ph.id)
     const sel = all.filter((t) => hrOn[t.id])
     const groups = new Map<string, { who: string; rate: number; hrs: number }>()
@@ -158,7 +161,7 @@ export default function InvoiceBuilder() {
     const amt = round2([...groups.values()].reduce((a, g) => a + g.hrs * g.rate, 0))
     const hrs = sel.reduce((a, t) => a + t.minutes / 60, 0)
     return { ph, all, sel, groups: [...groups.values()], amt, hrs }
-  }), [c, hrOn]) // eslint-disable-line react-hooks/exhaustive-deps
+  }), [c, hrOn, shown]) // eslint-disable-line react-hooks/exhaustive-deps
   const hourly = round2(hourlyRows.reduce((a, r) => a + r.amt, 0))
   const exSel = (c?.expenses ?? []).filter((x) => exOn[x.id])
   const exBase = round2(exSel.reduce((a, x) => a + Number(x.amount), 0)); const exMark = markup ? round2(exBase * 0.1) : 0
@@ -207,6 +210,13 @@ export default function InvoiceBuilder() {
     setItems([...items, { kind, description, amount }])
   }
 
+  const hidePhase = (ph: Phase) => {
+    setHidden([...hidden, ph.id])
+    if (due[ph.id] !== undefined) { const d = { ...due }; delete d[ph.id]; setDue(d) }
+    const offs = (c?.hours ?? []).filter((t) => t.phase_id === ph.id && hrOn[t.id])
+    if (offs.length) { const h = { ...hrOn }; offs.forEach((t) => { h[t.id] = false }); setHrOn(h) }
+  }
+
   // ---- persistence
   const buildLines = (): Omit<Line, 'sort'>[] => [
     ...phaseRows.filter((r) => r.d !== 0).map((r) => ({ kind: 'phase', phase_id: r.ph.id, description: `${r.ph.code} · ${phaseLabel(r.ph)}${advance ? ' — billed in advance' : sched ? ` — ${basis.label}` : ''}`, pct_to_date: round2(r.pct), amount: round2(r.d) })),
@@ -223,7 +233,7 @@ export default function InvoiceBuilder() {
     try {
       const fields = {
         project_id: c.p.id, client_id: c.p.client_id, period_start: from || null, period_end: to || null, issue_date: issue || null, terms_days: terms, due_date: dueDate || null,
-        subtotal: total, total, note: note || null, email_subject: subject, email_message: message, ...opts, template_id: tplId || null, template_opts: tpl,
+        subtotal: total, total, note: note || null, email_subject: subject, email_message: message, ...opts, template_id: tplId || null, template_opts: { ...tpl, hiddenPhases: hidden },
       }
       let invId = id ?? null
       if (invId) must(await supabase.from('invoices').update(fields).eq('id', invId))
@@ -374,7 +384,9 @@ export default function InvoiceBuilder() {
             <div style={{ overflowX: 'auto' }}><div style={{ minWidth: 1000 }}>
               <div className="ib-cols" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)', fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: 'var(--muted)' }}>
                 <span>Phase</span><span>Fee type</span><span style={{ textAlign: 'right' }}>Fee</span><span style={{ textAlign: 'right' }}>Billed before</span><span>Status</span><span style={{ textAlign: 'right' }}>{advance ? '% billed / hours' : '% complete / hours'}</span><span style={{ textAlign: 'right' }}>This invoice ($)</span><span style={{ textAlign: 'right' }}>Remaining</span></div>
-              {c.phases.map((ph) => {
+              {shown.map((ph) => {
+                const nameCell = (ph: Phase) => <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {!locked && <button type="button" className="ib-rm" aria-label={`Remove ${ph.code} ${phaseLabel(ph)} from this invoice`} title="Remove from this invoice" onClick={() => hidePhase(ph)}>×</button>}<PhaseName ph={ph} /></span>
                 const s = STATUS_STYLE[ph.status] ?? STATUS_STYLE.not_started
                 const typeSel = <span><label className="sr" htmlFor={'ft' + ph.id}>{phaseLabel(ph)} fee type</label>
                   <select id={'ft' + ph.id} className="input" style={{ minHeight: 36, padding: '0 8px' }} disabled={locked || typeBusy === ph.id} value={ph.billing === 'hourly' ? 'hourly' : 'fixed'} onChange={(e) => setFeeType(ph, e.target.value as 'fixed' | 'hourly')}>
@@ -383,7 +395,7 @@ export default function InvoiceBuilder() {
                 const r = phaseRows.find((x) => x.ph.id === ph.id)
                 if (r) return (
                   <div key={ph.id} className="ib-cols" style={{ padding: '10px 0', borderBottom: '1px solid #efece6' }}>
-                    <PhaseName ph={ph} />{typeSel}
+                    {nameCell(ph)}{typeSel}
                     <span className="num" style={{ textAlign: 'right' }}>{money(r.fee)}</span>
                     <span className="num" style={{ textAlign: 'right' }}>{money(r.prev)} <span className="muted">({r.fee ? Math.round(r.prev / r.fee * 100) : 0}%)</span></span>
                     {status}
@@ -397,7 +409,7 @@ export default function InvoiceBuilder() {
                 const fee = Number(ph.fee), prev = c.billedBefore[ph.id] ?? 0, open = hrOpen === ph.id
                 return (<div key={ph.id} style={{ borderBottom: '1px solid #efece6' }}>
                   <div className="ib-cols" style={{ padding: '10px 0' }}>
-                    <PhaseName ph={ph} />{typeSel}
+                    {nameCell(ph)}{typeSel}
                     <span className="num" style={{ textAlign: 'right' }}>{fee ? <>{money(fee)}<span className="muted" style={{ display: 'block', fontSize: 11 }}>budget</span></> : <span className="muted">—</span>}</span>
                     <span className="num" style={{ textAlign: 'right' }}>{money(prev)}</span>
                     {status}
@@ -415,6 +427,7 @@ export default function InvoiceBuilder() {
                   </div>}
                 </div>)
               })}
+              {hidden.length > 0 && <p className="muted" style={{ margin: 0, padding: '8px 0', fontSize: 13, borderBottom: '1px solid #efece6' }}>Not on this invoice: {c.phases.filter((ph) => hidden.includes(ph.id)).map((ph, i) => <span key={ph.id}>{i ? ', ' : ''}{ph.code} {phaseLabel(ph)}{!locked && <> (<button type="button" className="linklike" onClick={() => setHidden(hidden.filter((x) => x !== ph.id))}>add back</button>)</>}</span>)}</p>}
               <div className="ib-cols" style={{ padding: '10px 0', fontWeight: 700 }}><span>Architecture services total</span><span /><span /><span /><span /><span /><span className="num" style={{ textAlign: 'right', paddingRight: 10 }}>{money(round2(fixed + hourly))}</span><span /></div>
             </div></div>)}
           {advance
