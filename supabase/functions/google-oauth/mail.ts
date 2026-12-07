@@ -18,12 +18,12 @@ export const admin = (): SupabaseClient => createClient(SUPABASE_URL, Deno.env.g
 export const mailConfigured = () => !!Deno.env.get('RESEND_API_KEY') && !!Deno.env.get('MAIL_FROM')
 export const NOT_CONFIGURED = { error: 'Email is not configured yet: add RESEND_API_KEY and MAIL_FROM to the Supabase function secrets.', code: 'email_not_configured' }
 
-export async function sendMail(m: { to: string; subject: string; html: string; text: string; replyTo?: string }) {
+export async function sendMail(m: { to: string; subject: string; html: string; text: string; replyTo?: string; attachments?: { filename: string; content: string }[] }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${Deno.env.get('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: Deno.env.get('MAIL_FROM'), to: [m.to], subject: m.subject, html: m.html, text: m.text,
-      reply_to: m.replyTo ?? Deno.env.get('MAIL_REPLY_TO') ?? undefined }),
+      reply_to: m.replyTo ?? Deno.env.get('MAIL_REPLY_TO') ?? undefined, attachments: m.attachments?.length ? m.attachments : undefined }),
   })
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(`Resend ${res.status}: ${body?.message ?? JSON.stringify(body)}`)

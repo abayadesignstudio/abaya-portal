@@ -1,6 +1,7 @@
 // Builds and sends invoice / reminder emails, one per recipient, and logs events.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { sendMail, frame, button, paras, esc, money, longDate, FUNCTIONS_URL } from './mail.ts'
+import { renderInvoicePdf, loadInvoicePdfData, fetchLogo, toBase64 } from './invoice-pdf.ts'
 
 export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, mode: 'invoice' | 'reminder', actor: string | null) {
   const { data: inv, error } = await db.from('invoices')
@@ -23,6 +24,7 @@ export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, m
     ? `<p style="margin:0 0 10px">This is a friendly reminder that invoice ${esc(inv.number)} for ${esc(project?.name ?? 'your project')} is still open.</p>`
     : paras(inv.email_message || `Please find our invoice ${inv.number} for ${project?.name ?? 'your project'} below.`)
 
+  const logo = await fetchLogo(base)
   const sent: string[] = []
   const failed: { email: string; error: string }[] = []
   for (const r of rcpts) {
@@ -33,10 +35,14 @@ export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, m
 <div style="font-size:30px;font-weight:700;margin:6px 0 2px">${money(due)}</div>
 <div style="color:#5f6368">${inv.due_date ? `Due ${longDate(inv.due_date)}` : 'Due on receipt'}</div>
 ${button(link, 'View & pay invoice')}</div>`
-    const html = frame(`${intro}${card}<p style="margin:0;font-size:13px;color:#5f6368">Questions? Reply to this email.</p>`, pixel)
+    const html = frame(`${intro}${card}<p style="margin:0;font-size:13px;color:#5f6368">The invoice is attached as a PDF. Questions? Reply to this email.</p>`, pixel)
     const text = `${mode === 'reminder' ? 'Reminder: ' : ''}Invoice ${inv.number} for ${project?.name ?? ''}\nAmount due: ${money(due)}\n${inv.due_date ? `Due ${longDate(inv.due_date)}\n` : ''}View and pay: ${link}\n`
     try {
-      const id = await sendMail({ to: r.email, subject, html, text })
+      // the invoice as a PDF, with this recipient's own link inside (a PDF problem never stops the email)
+      let attachments: { filename: string; content: string }[] | undefined
+      try { attachments = [{ filename: `Invoice ${inv.number}.pdf`, content: toBase64(await renderInvoicePdf(await loadInvoicePdfData(db, inv.id, link), logo)) }] }
+      catch (e) { console.error('invoice pdf', e) }
+      const id = await sendMail({ to: r.email, subject, html, text, attachments })
       sent.push(r.email)
       await db.from('invoice_events').insert({ invoice_id: inv.id, kind: 'delivered', recipient: r.email, detail: `Accepted by mail service (${id})` })
     } catch (e) {
