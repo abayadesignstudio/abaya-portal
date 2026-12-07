@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
+import { agreementCodes } from '../lib/fees'
 import { parseBasis, scheduleBasis, schedNote } from '../lib/billingBasis'
 import { DEFAULT_TPL, tplOf, type Template, type TplOpts } from '../lib/invoiceTemplate'
 import { GLANCE_SELECT, ORDER, payments, phaseTerms, type Glance } from '../lib/agreementGlance'
@@ -49,12 +50,13 @@ export default function InvoiceBuilder() {
   const ctx = useLoad(async () => {
     if (!projectId) return null
     const p = must(await supabase.from('projects').select('id, number, name, sector, address, client_id, clients(name, billing_email, address)').eq('id', projectId).single()) as unknown as Project
-    const phases = sortPhases(must(await supabase.from('phases').select('id, code, sort, name, parent_phase_id, fee, status, billing').eq('project_id', projectId)) as Phase[])
-    const billedLines = phases.length ? must(await supabase.from('invoice_lines').select('phase_id, amount, invoice_id, invoices!inner(status)').in('kind', ['phase', 'hourly']).in('phase_id', phases.map((x) => x.id))) as unknown as { phase_id: string; amount: number; invoice_id: string; invoices: { status: string } }[] : []
+    const allPhases = sortPhases(must(await supabase.from('phases').select('id, code, sort, name, parent_phase_id, fee, status, billing').eq('project_id', projectId)) as Phase[])
+    const existingPhaseIds = new Set((existing.data?.lines ?? []).map((l) => l.phase_id).filter(Boolean) as string[])
+    const billedLines = allPhases.length ? must(await supabase.from('invoice_lines').select('phase_id, amount, invoice_id, invoices!inner(status)').in('kind', ['phase', 'hourly']).in('phase_id', allPhases.map((x) => x.id))) as unknown as { phase_id: string; amount: number; invoice_id: string; invoices: { status: string } }[] : []
     const billedBefore: Record<string, number> = {}
     billedLines.filter((l) => l.invoice_id !== id && ['open', 'paid'].includes(l.invoices.status)).forEach((l) => { billedBefore[l.phase_id] = (billedBefore[l.phase_id] ?? 0) + Number(l.amount) })
     // hourly phases: hours not billed yet (or on this invoice), at each person's rate for the entry
-    const hourlyIds = phases.map((x) => x.id) // every line, so switching one to Hourly here needs no reload
+    const hourlyIds = allPhases.map((x) => x.id) // every line, so switching one to Hourly here needs no reload
     const hours = hourlyIds.length ? (must(await supabase.from('time_entries').select('id, phase_id, profile_id, work_date, minutes, bill_rate, role_label, invoice_id, profiles(full_name, bill_rate)')
       .in('phase_id', hourlyIds).order('work_date')) as unknown as HourEntry[]).filter((t) => !t.invoice_id || t.invoice_id === id) : []
     const memberRates = Object.fromEntries((must(await supabase.from('project_members').select('profile_id, bill_rate').eq('project_id', projectId).not('bill_rate', 'is', null)) as { profile_id: string; bill_rate: number }[]).map((m) => [m.profile_id, Number(m.bill_rate)]))
@@ -63,7 +65,14 @@ export default function InvoiceBuilder() {
     const pastDue = p.client_id ? (must(await supabase.from('invoices').select('id, number, total, amount_paid, due_date').eq('client_id', p.client_id).eq('status', 'open').lt('due_date', todayIso()).lte('issue_date', addDays(todayIso(), -15))) as { id: string; number: string; total: number; amount_paid: number; due_date: string }[]).filter((x) => x.id !== id) : []
     const settings = must(await supabase.from('firm_settings').select('late_rate_monthly, wire_routing, wire_account, zelle_email, zelle_phone').maybeSingle()) as { late_rate_monthly: number; wire_routing: string | null; wire_account: string | null; zelle_email: string | null; zelle_phone: string | null } | null
     const agreements = must(await supabase.from('agreements').select('id, title, status').eq('project_id', projectId).in('status', ['sent', 'signed'])) as { id: string; title: string; status: string }[]
-    const allAg = must(await supabase.from('agreements').select(GLANCE_SELECT + ', status, created_at').eq('project_id', projectId).neq('status', 'void').order('created_at')) as unknown as (Glance & { status: string })[]
+    const allAg = must(await supabase.from('agreements').select(GLANCE_SELECT + ', status, created_at, split:doc->split').eq('project_id', projectId).neq('status', 'void').order('created_at')) as unknown as (Glance & { status: string })[]
+    // phases to bill: what the published/signed agreement(s) include, plus any phase that has a fee or was billed before.
+    // Empty phase rows the agreement leaves out (e.g. SD–CA on a CE-only agreement) stay off the invoice.
+    const agreed = new Set(allAg.filter((a) => a.status === 'signed' || a.status === 'sent').flatMap((a) => agreementCodes({ split: (a as unknown as { split?: Record<string, string> | null }).split ?? null, ph: (a.ph ?? {}) as never })))
+    const hoursOn = new Set(hours.map((t) => t.phase_id))
+    const phases = agreed.size || allPhases.some((x) => Number(x.fee) > 0)
+      ? allPhases.filter((x) => agreed.has(x.code) || Number(x.fee) > 0 || (billedBefore[x.id] ?? 0) > 0 || hoursOn.has(x.id) || (id && existingPhaseIds.has(x.id)))
+      : allPhases
     const templates = must(await supabase.from('invoice_templates').select('id, name, options, is_default').order('created_at')) as Template[]
     const glance = allAg.some((a) => a.status === 'signed') ? allAg.filter((a) => a.status === 'signed') : allAg.slice(-1)
     return { p, phases, billedBefore, hours, memberRates, expenses: expenses.filter((e) => !e.invoice_id || e.invoice_id === id), contacts, pastDue, lateRate: Number(settings?.late_rate_monthly ?? 1.5), wireReady: !!(settings?.wire_routing && settings?.wire_account), zelleReady: !!(settings?.zelle_email || settings?.zelle_phone), agreements, glance, templates }
