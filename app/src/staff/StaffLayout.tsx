@@ -13,7 +13,7 @@ import './admin.css'
 
 // Time stays last, right above the timer
 const LINKS: [string, string][] = [['/', 'Home'], ['/projects', 'Projects'], ['/employees', 'Employees'], ['/proposals', 'Proposals/Agreements'], ['/invoices', 'Invoices'],
-  ['/bills', 'Bills'], ['/expenses', 'Expenses'], ['/clients', 'Clients/Contacts'], ['/notifications', 'Notifications'], ['/site', 'Website'], ['/client-portal', 'Client portal'], ['/time', 'Time']]
+  ['/bills', 'Bills'], ['/expenses', 'Expenses'], ['/clients', 'Clients/Contacts'], ['/notifications', 'Notifications'], ['/site', 'Website'], ['/client-portal', 'Client portal'], ['/time', 'Time'], ['/ask', 'Ask Claude']]
 
 /** Icons for the collapsed sidebar (stroke, 22 px) */
 const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -29,6 +29,7 @@ const ICON: Record<string, React.ReactNode> = {
   '/notifications': <><path {...P} d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" /><path {...P} d="M10 20.5a2 2 0 0 0 4 0" /></>,
   '/site': <><circle {...P} cx="12" cy="12" r="8.5" /><path {...P} d="M3.5 12h17M12 3.5c2.4 2.5 3.5 5.3 3.5 8.5s-1.1 6-3.5 8.5c-2.4-2.5-3.5-5.3-3.5-8.5s1.1-6 3.5-8.5z" /></>,
   '/client-portal': <><rect {...P} x="3.5" y="4.5" width="17" height="12.5" rx="2" /><path {...P} d="M9 20.5h6M12 17v3.5" /><circle {...P} cx="12" cy="9.5" r="2" /><path {...P} d="M8.8 14.2c.6-1.3 1.8-2 3.2-2s2.6.7 3.2 2" /></>,
+  '/ask': <><path {...P} d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5V16.5H6.5a2 2 0 0 1-2-2z" /><path {...P} d="M9 10h6M9 13h4" /></>,
   '/time': <><circle {...P} cx="12" cy="12" r="8.5" /><path {...P} d="M12 7.5V12l3 2" /></>,
 }
 const COLLAPSE_KEY = 'abaya.side.collapsed'

@@ -157,6 +157,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
         <div className="mapp-who"><strong>{profile?.full_name}</strong><span>{profile?.email}</span></div>
         <PushToggle compact />
         <label className="mapp-theme"><span>Navy theme</span><input type="checkbox" checked={navyTheme} onChange={(e) => { setNavyTheme(e.target.checked); keep('abaya.m.theme', e.target.checked ? 'navy' : 'light') }} /></label>
+        <button role="menuitem" onClick={() => { setSheet(null); nav('/ask') }}>Ask Claude</button>
         <button role="menuitem" onClick={() => { setSheet(null); nav('/time/totals') }}>Time totals</button>
         <button role="menuitem" onClick={() => { setSheet(null); nav('/settings') }}>Settings</button>
         <button role="menuitem" onClick={() => { setSheet(null); onFullSite() }}>Full portal</button>

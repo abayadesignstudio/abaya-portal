@@ -1,0 +1,23 @@
+.ask{max-width:760px;display:flex;flex-direction:column;gap:12px;min-height:calc(100dvh - 160px)}
+.ask-head h1{margin:0}
+.ask-intro p{margin:0 0 12px}
+.ask-sugg{display:flex;flex-wrap:wrap;gap:8px}
+.ask-sugg button{border:0;border-radius:999px;background:rgba(118,118,128,.12);padding:8px 14px;font:inherit;font-size:15px;color:inherit;cursor:pointer;text-align:left}
+.ask-log{flex:1;display:flex;flex-direction:column;gap:10px}
+.ask-msg{max-width:88%;padding:10px 14px;border-radius:18px;font-size:16px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word}
+.ask-msg.user{align-self:flex-end;background:var(--navy);color:#fff;border-bottom-right-radius:6px}
+.ask-msg.assistant{align-self:flex-start;background:#fff;border:1px solid var(--line,#e5e5ea);border-bottom-left-radius:6px;white-space:normal}
+.ask-msg.err{border-color:#f1b8b0;color:#b42318}
+.ask-msg p{margin:0 0 8px}.ask-msg p:last-child{margin:0}
+.ask-msg ul,.ask-msg ol{margin:0 0 8px;padding-left:20px}.ask-msg li{margin:2px 0}
+.ask-msg code{font-size:14px;background:rgba(118,118,128,.12);padding:1px 4px;border-radius:4px}
+.ask-wait{display:flex;gap:5px;padding:14px 16px}
+.ask-wait span{width:7px;height:7px;border-radius:50%;background:#9aa0a6;animation:ask-b 1.2s infinite}
+.ask-wait span:nth-child(2){animation-delay:.15s}.ask-wait span:nth-child(3){animation-delay:.3s}
+@keyframes ask-b{0%,60%,100%{opacity:.3;transform:none}30%{opacity:1;transform:translateY(-3px)}}
+.ask-bar{position:sticky;bottom:12px;display:flex;align-items:flex-end;gap:8px;padding:6px;background:#fff;border:1px solid var(--line,#e5e5ea);border-radius:22px;box-shadow:0 4px 16px rgba(0,0,0,.08)}
+.ask-bar textarea{flex:1;border:0 !important;background:transparent !important;box-shadow:none !important;resize:none;min-height:36px !important;max-height:140px;padding:8px 10px !important;font-size:16px}
+.ask-go{flex:none;width:36px;height:36px;border:0;border-radius:50%;background:var(--navy);color:#fff;font-size:18px;font-weight:700;cursor:pointer}
+.ask-go:disabled{opacity:.35}
+body.phone .ask{min-height:calc(100dvh - 230px)}
+body.phone .ask-bar{bottom:calc(10px + env(safe-area-inset-bottom))}
