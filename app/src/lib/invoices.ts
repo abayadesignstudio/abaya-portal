@@ -103,3 +103,37 @@ export async function emailInvoice(invoiceId: string, mode: 'invoice' | 'reminde
   if (body.code === 'email_not_configured') return { ok: false, notConfigured: true, message: 'Email isn’t switched on yet, so nothing was sent and the invoice is still a draft. Once the email provider key is added in Supabase, this button sends it.' }
   return { ok: false, message: body.error ?? error.message }
 }
+
+/** The activity list, condensed: "Created" and per-recipient "Delivered" fold into the send they belong to,
+ *  repeat opens/views by the same person show once with a count, and the firm's own copies aren't listed. */
+export type ActivityItem = { key: string; kind: string; label: string; at: string; who: string; count: number }
+export function condenseEvents(events: InvEvent[]): ActivityItem[] {
+  const sorted = events.slice().sort((a, b) => a.at.localeCompare(b.at))
+  const short = (e: string) => (isFirmEmail(e) ? 'you' : e.split('@')[0])
+  const near = (a: string, b: string) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) < 5 * 60000
+  const sends = sorted.filter((e) => e.kind === 'sent' || e.kind === 'reminder')
+  const out: ActivityItem[] = []
+  const seen = new Map<string, ActivityItem>()
+  for (const e of sorted) {
+    if (e.kind === 'created' && sends.length) continue
+    if (e.kind === 'delivered' && sends.some((s) => near(s.at, e.at))) continue
+    if ((e.kind === 'opened' || e.kind === 'viewed') && isFirmEmail(e.recipient)) continue
+    if (e.kind === 'sent' || e.kind === 'reminder') {
+      const to = sorted.filter((d) => d.kind === 'delivered' && d.recipient && near(d.at, e.at)).map((d) => short(d.recipient!))
+      const list = [...new Set(to)]
+      const names = list.filter((x) => x !== 'you')
+      const who = names.length ? `to ${names.join(', ')}${list.includes('you') ? ' (and your copy)' : ''}` : (e.detail ?? '')
+      out.push({ key: String(e.id), kind: e.kind, label: e.kind === 'sent' ? 'Sent' : 'Reminder sent', at: e.at, who, count: 1 })
+      continue
+    }
+    if (e.kind === 'opened' || e.kind === 'viewed') {
+      const k = e.kind + '|' + (e.recipient ?? '')
+      const prev = seen.get(k)
+      if (prev) { prev.count++; continue }
+      const item = { key: String(e.id), kind: e.kind, label: eventLabel(e), at: e.at, who: e.recipient ? short(e.recipient) : 'someone with the link', count: 1 }
+      seen.set(k, item); out.push(item); continue
+    }
+    out.push({ key: String(e.id), kind: e.kind, label: eventLabel(e), at: e.at, who: e.recipient ? short(e.recipient) : '', count: 1 })
+  }
+  return out.reverse()
+}

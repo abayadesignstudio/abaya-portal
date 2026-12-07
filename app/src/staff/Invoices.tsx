@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
-import { type InvoiceRow, type InvEvent, displayStatus, activityOf, fmtDate, todayIso, daysBetween, eventLabel, EVENT_STYLE, num, emailInvoice, isFirmEmail } from '../lib/invoices'
+import { type InvoiceRow, type InvEvent, displayStatus, activityOf, fmtDate, todayIso, daysBetween, EVENT_STYLE, condenseEvents, num, emailInvoice, isFirmEmail } from '../lib/invoices'
 import { useRemembered } from '../lib/useRemembered'
 import './invoices.css'
 
@@ -175,9 +175,9 @@ function Panel({ inv, events, recipients, me, onClose, onOpen, onChanged }: { in
         <button className="btn small" onClick={record}>Save payment</button>
       </div>}
       <div><h2 style={{ fontSize: 13, textTransform: 'uppercase', letterSpacing: '.04em', color: 'var(--muted)', marginBottom: 8 }}>Activity</h2>
-        <ol className="iv-tl">{events.slice().reverse().map((e) => { const [c, ic] = EVENT_STYLE[e.kind] ?? ['#98a2b3', '•']; return (
-          <li key={e.id}><span aria-hidden="true" className="dot" style={{ borderColor: c, color: c }}>{ic}</span><p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>{eventLabel(e)}</p>
-            <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>{new Date(e.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{e.recipient ? ` · ${e.recipient}` : ''}</p></li>) })}
+        <ol className="iv-tl">{condenseEvents(events).map((e) => { const [c, ic] = EVENT_STYLE[e.kind] ?? ['#98a2b3', '•']; return (
+          <li key={e.key}><span aria-hidden="true" className="dot" style={{ borderColor: c, color: c }}>{ic}</span><p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>{e.label}{e.who ? <span style={{ fontWeight: 400 }}> · {e.who}</span> : null}</p>
+            <p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>{new Date(e.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}{e.count > 1 ? ` · ${e.count} times` : ''}</p></li>) })}
           {events.length === 0 && <li className="muted" style={{ fontSize: 14 }}>No activity yet.</li>}</ol>
       </div>
       <div className="row" style={{ flexWrap: 'nowrap' }}><label className="sr" htmlFor="iv-note">Internal note</label><input id="iv-note" className="input" placeholder="Internal note (staff only)" value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addNote() }} /><button className="btn small secondary" onClick={addNote}>Add</button></div>
