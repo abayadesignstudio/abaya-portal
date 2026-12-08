@@ -1142,7 +1142,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
       const p = r.p
       const rep = (x: string) => x.replace(/\[meetings\]/g, words(p.meet, br2)).replace(/\[revisions\]/g, words(p.rev, br2))
       return (
-        <div key={r.key} className={'ag-keep' + (hasBreak('p' + r.key) ? ' ag-pagebreak' : '')} style={{ margin: '10px 0 0 24px', position: 'relative', ...(p.on || !draft ? {} : struck(false)) }}>
+        <div key={r.key} className={'ag-keep ag-ph-doc' + (hasBreak('p' + r.key) ? ' ag-pagebreak' : '')} style={{ margin: '10px 0 0 24px', position: 'relative', ...(p.on || !draft ? {} : struck(false)) }}>
           <BreakUI id={'p' + r.key} what={`${r.label || 'phase'} ${r.name}`} />
           <p className="ag-hd" style={{ fontWeight: 700 }}>{r.label || '2.11.—'} {r.name.toUpperCase()}{r.ab && ` (${r.ab})`}{!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>
           {p.on && <div style={{ display: 'grid', gridTemplateColumns: '2.1fr 1fr', border: '1px solid #000', marginBottom: 10 }}>

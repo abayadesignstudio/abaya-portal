@@ -32,7 +32,8 @@
 /* manual page-break controls (screen only) */
 .ag-pb-add{position:absolute;right:0;top:-2px;z-index:2;padding:2px 8px;border:1px dashed #9aa4b2;border-radius:6px;background:#fff;font:12px Arial;color:#475467;cursor:pointer;opacity:0;transition:opacity .12s}
 .ag-sec>.ag-pb-add{top:-22px}
-.ag-sec:hover>.ag-pb-add,.ag-clause:hover>.ag-pb-add,.ag-pb-add:focus-visible{opacity:1}
+.ag-sec:hover>.ag-pb-add,.ag-clause:hover>.ag-pb-add,.ag-ph-doc:hover>.ag-pb-add,.ag-pb-add:focus-visible{opacity:1}
+.ag-ph-doc>.ag-pb-add{top:-4px}
 .ag-pb-on{display:flex;align-items:center;gap:10px;margin:6px 0 10px;font:700 11px Arial;letter-spacing:.06em;text-transform:uppercase;color:#2b5c8a}
 .ag-pb-on::before,.ag-pb-on::after{content:"";flex:1;border-top:2px dashed #2b5c8a}
 .ag-pb-on span{order:0}
