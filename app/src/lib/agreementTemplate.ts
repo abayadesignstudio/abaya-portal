@@ -5,8 +5,8 @@
  *  num, when set, is the number printed instead, so a clause can be inserted without renumbering saved data. */
 export type Clause = { id: string; num?: string; title: string; std: string; kind: string; sub: boolean }
 export type Section = { n: number; title: string; initial?: boolean; clauses: Clause[] }
-/** name: heading override (blank = standard name); note: paragraphs printed under the phase's table */
-export type PhaseDoc = { on: boolean; meet: number | string; rev: number | string; scope: string; deliv: string; name?: string; note?: string }
+/** name: heading override (blank = standard name); note: paragraphs printed under the phase's table; num: number after "2.11." (blank = automatic) */
+export type PhaseDoc = { on: boolean; meet: number | string; rev: number | string; scope: string; deliv: string; name?: string; note?: string; num?: string }
 /** A phase written for this agreement only (e.g. Zoning, Design Review & Site Approvals). Text only: its fee is carried by a standard phase in the fee by phase.
  *  after: the standard phase code it follows ('' = first). */
 export type ExtraPhase = PhaseDoc & { id: string; ab: string; after: string }
@@ -34,6 +34,8 @@ export type DocState = {
   custom: Custom[]
   /** custom phases in 2.11 (text only) */
   xph?: ExtraPhase[]
+  /** 'hide': unticked phases are left out of 2.11 and its numbering (default: printed as "Intentionally omitted") */
+  phOff?: 'hide'
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>
   /** 'standard' (default): general clauses use the firm's standard wording and can't be edited or omitted here.
@@ -159,6 +161,17 @@ export function phaseRows(doc: Pick<DocState, 'ph' | 'xph'>): PhaseRow[] {
   PHN.forEach(([ab, name]) => { const p = doc.ph[ab]; if (p) rows.push({ key: ab, ab, name: p.name?.trim() || name, p }); rows.push(...after(ab)) })
   xs.forEach((x, i) => { if (!known.has(x.after)) rows.push({ key: 'x:' + x.id, ab: x.ab, name: x.name || 'Custom Phase', p: x, x: i }) })
   return rows
+}
+
+/** 2.11 rows as printed: label is the clause number ("2.11.3"); rows left out of the final have shown = false. */
+export function numberedPhases(doc: Pick<DocState, 'ph' | 'xph' | 'phOff'>): (PhaseRow & { label: string; shown: boolean })[] {
+  let n = 0
+  return phaseRows(doc).map((r) => {
+    const shown = r.p.on || doc.phOff !== 'hide'
+    if (shown) n++
+    const own = String(r.p.num ?? '').trim()
+    return { ...r, shown, label: shown ? '2.11.' + (own || n) : '' }
+  })
 }
 
 const PH = (on: boolean, meet: number, rev: number, scope: string, deliv: string): PhaseDoc => ({ on, meet, rev, scope, deliv })

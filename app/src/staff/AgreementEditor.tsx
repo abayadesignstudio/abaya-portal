@@ -6,7 +6,7 @@ import { syncPctPhases, agreementCodes } from '../lib/fees'
 const HeldCtx = createContext<{ codes: string[]; titles: string[] }>({ codes: [], titles: [] })
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
+import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, numberedPhases, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
 import LogoField, { loadFirmLogo } from './LogoField'
 import FillablePanel from './FillablePanel'
 import SignatureField from './SignatureField'
@@ -563,11 +563,15 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     <Field id="ag-pgl" label="“The Project shall include”" hint="One per line. Text before a colon is set in bold."><textarea id="ag-pgl" className="input" rows={5} value={v.progItems} onChange={setV('progItems')} /></Field>
   </>
   if (c.kind === 'phases') {
-    const rows = phaseRows(doc)
+    const rows = numberedPhases(doc)
     const addCustom = () => up((d) => { d.xph = [...(d.xph ?? []), { id: Math.random().toString(36).slice(2, 9), ab: '', name: '', after: 'SD', on: true, meet: 0, rev: 0, scope: '', deliv: '', note: '' }] })
     return <>
-      <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>[meetings] and [revisions] are written out as words and numerals — “three (3)”. Phases you untick become “Intentionally omitted” in the final. Phases are numbered 2.11.1, 2.11.2 … in the order shown.</em></p>
-      {rows.map((r, idx) => {
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>[meetings] and [revisions] are written out as words and numerals — “three (3)”. Phases you untick become “Intentionally omitted” in the final. Phases are numbered 2.11.1, 2.11.2 … in the order shown; type a number on a phase to set it yourself.</em></p>
+      <div className="ag-seg" role="group" aria-label="Unticked phases" style={{ alignSelf: 'flex-start' }}>
+        <button type="button" aria-pressed={doc.phOff !== 'hide'} onClick={() => up((d) => { delete d.phOff })}>Unticked: “Intentionally omitted”</button>
+        <button type="button" aria-pressed={doc.phOff === 'hide'} onClick={() => up((d) => { d.phOff = 'hide' })}>Unticked: leave out</button>
+      </div>
+      {rows.map((r) => {
         const p = r.p
         const set = (k: string, val: string | boolean) => up((d) => {
           const tgt = r.x !== undefined ? d.xph![r.x] : d.ph[r.ab]
@@ -577,10 +581,11 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
         return (
           <div key={r.key} style={{ border: '1px solid #e4e0d8', borderRadius: 8, padding: '8px 10px', background: r.x !== undefined ? '#f7f9fc' : '#fff' }}>
             <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-              <label className="row" style={{ gap: 8, fontWeight: 700, fontSize: 14, flex: 1 }}><input type="checkbox" checked={p.on} onChange={(e) => set('on', e.target.checked)} style={{ width: 18, height: 18 }} />2.11.{idx + 1} · {r.ab ? r.ab + ' · ' : ''}{r.name}{r.x !== undefined && <span className="muted" style={{ fontWeight: 400 }}> (custom)</span>}</label>
+              <label className="row" style={{ gap: 8, fontWeight: 700, fontSize: 14, flex: 1 }}><input type="checkbox" checked={p.on} onChange={(e) => set('on', e.target.checked)} style={{ width: 18, height: 18 }} />{r.label || '—'} · {r.ab ? r.ab + ' · ' : ''}{r.name}{r.x !== undefined && <span className="muted" style={{ fontWeight: 400 }}> (custom)</span>}</label>
               {r.x !== undefined && <RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Delete phase', danger: true, onSelect: () => up((d) => { d.xph!.splice(r.x!, 1) }) }]} />}
             </div>
             {p.on && <div className="ag-f" style={{ marginTop: 8 }}>
+              <Field id={'phno-' + r.key} label="Number" hint="After “2.11.” — leave blank to number automatically."><input id={'phno-' + r.key} className="input" style={{ maxWidth: 120 }} placeholder={String(r.label).replace('2.11.', '')} value={p.num ?? ''} onChange={(e) => set('num', e.target.value)} /></Field>
               {r.x !== undefined ? <>
                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
                   <Field id={'phn-' + r.key} label="Phase name"><input id={'phn-' + r.key} className="input" placeholder="e.g. Zoning, Design Review & Site Approvals" value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>
@@ -818,12 +823,12 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
         {lines(v.progItems).length > 0 && <><p>The Project shall include:</p>
           <ul>{lines(v.progItems).map((x, i) => { const k = x.indexOf(':'); return <li key={i}>{k > 0 ? <><strong>{x.slice(0, k + 1)}</strong>{x.slice(k + 1)}</> : x}</li> })}</ul></>}
       </div>)
-    if (c.kind === 'phases') return phaseRows(doc).map((r, i) => {
+    if (c.kind === 'phases') return numberedPhases(doc).filter((r) => r.shown || draft).map((r) => {
       const p = r.p
       const rep = (x: string) => x.replace(/\[meetings\]/g, words(p.meet)).replace(/\[revisions\]/g, words(p.rev))
       return (
         <div key={r.key} className="ag-keep" style={{ margin: '10px 0 0 24px', ...(p.on || !draft ? {} : struck(false)) }}>
-          <p className="ag-hd" style={{ fontWeight: 700 }}>2.11.{i + 1} {r.name.toUpperCase()}{r.ab && ` (${r.ab})`}{!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>
+          <p className="ag-hd" style={{ fontWeight: 700 }}>{r.label || '2.11.—'} {r.name.toUpperCase()}{r.ab && ` (${r.ab})`}{!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>
           {p.on && <div style={{ display: 'grid', gridTemplateColumns: '2.1fr 1fr', border: '1px solid #000', marginBottom: 10 }}>
             <div className="ag-hd" style={{ padding: '4px 8px', borderRight: '1px solid #000', borderBottom: '1px solid #000', textAlign: 'center', fontWeight: 700 }}>SCOPE</div>
             <div className="ag-hd" style={{ padding: '4px 8px', borderBottom: '1px solid #000', textAlign: 'center', fontWeight: 700 }}>DELIVERABLES</div>
