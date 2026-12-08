@@ -24,7 +24,24 @@ import { SignedCopyLink } from '../components/SignedCopy'
 
 // ---------- helpers
 const W = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve']
-const words = (n: number | string) => { const k = Math.round(+n || 0); return (W[k] || String(k)) + ' (' + k + ')' }
+const TEENS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen']
+const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety']
+/** 0–9999 in words: 60 → "sixty", 125 → "one hundred twenty-five" */
+const spell = (k: number): string => {
+  if (k < 10) return W[k]
+  if (k < 20) return TEENS[k - 10]
+  if (k < 100) return TENS[Math.floor(k / 10)] + (k % 10 ? '-' + W[k % 10] : '')
+  if (k < 1000) return W[Math.floor(k / 100)] + ' hundred' + (k % 100 ? ' ' + spell(k % 100) : '')
+  if (k < 10000) return W[Math.floor(k / 1000)] + ' thousand' + (k % 1000 ? ' ' + spell(k % 1000) : '')
+  return String(k)
+}
+/** "sixty (60)". Text that isn't a plain number prints as typed. */
+const words = (n: number | string, v2 = false) => {
+  if (!v2) { const k = Math.round(+n || 0); return (W[k] || String(k)) + ' (' + k + ')' } // agreements last edited before Dec 8, 2026
+  const t = String(n ?? '').trim()
+  if (t && !/^\d+(\.\d+)?$/.test(t)) return t
+  const k = Math.round(+t || 0); return spell(k) + ' (' + k + ')'
+}
 const money = (n: number | string) => '$ ' + (+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const autoName = (d: DocState) => (d.v.projName ? `${d.v.projName} — Proposal` : 'Untitled proposal')
 /** Weight of the document's divider rules (header, TOC, section headings, signature block). */
@@ -72,8 +89,8 @@ export function build(doc: DocState) {
   const fee = +v.fee || 0
   const FP: Record<string, [string | null, string]> = {
     'Project name': ['projName', v.projName], 'Project address': ['projAddr', v.projAddr], 'Consultants': ['consultants', v.consultants],
-    'Number of phases': [null, onCount ? words(onCount) + (onCount === 1 ? ' phase' : ' phases') : ''],
-    'Days fee is valid': ['validity', v.validity ? words(v.validity) : ''], 'Total fee': [null, fee ? money(fee) : ''],
+    'Number of phases': [null, onCount ? words(onCount, doc.br === 2) + (onCount === 1 ? ' phase' : ' phases') : ''],
+    'Days fee is valid': ['validity', v.validity ? words(v.validity, doc.br === 2) : ''], 'Total fee': [null, fee ? money(fee) : ''],
   }
   const secs: SView[] = STANDARD.map((s) => ({ n: s.n, title: s.title, initial: s.initial, clauses: [] as CView[] }))
   const missingIn = (txt: string) => (txt.match(/\{[^}]+\}/g) || []).map((x) => x.slice(1, -1)).filter((l) => FP[l] && !FP[l][1])
@@ -534,13 +551,19 @@ function ClausePanel({ c, doc, model, ui, patchUi, up, setV }: OutlineProps & { 
         <button type="button" aria-pressed={!c.off} onClick={() => setOff(false)}>Use</button>
         <button type="button" aria-pressed={c.off} onClick={() => setOff(true)} style={c.off ? { background: RED, color: '#fff' } : { color: RED }}>Omit</button>
       </div>
-      {tokens.map((l) => {
-        const key = model.FP[l][0]
-        return key
-          ? <Field key={l} id={`fp-${c.id}-${key}`} label={l}><input id={`fp-${c.id}-${key}`} className="input" style={{ background: '#f1f1f1' }} value={v[key] ?? ''} onChange={setV(key)} /></Field>
-          : <p key={l} style={{ margin: 0, fontSize: 13 }}><strong>{l}:</strong> {model.FP[l][1] || '—'} <em className="muted">— set automatically</em></p>
-      })}
-      <KindEditor c={c} doc={doc} ui={ui} patchUi={patchUi} up={up} setV={setV} />
+      {(() => {
+        const fields = <>
+          {tokens.map((l) => {
+            const key = model.FP[l][0]
+            return key
+              ? <Field key={l} id={`fp-${c.id}-${key}`} label={l} hint={key === 'validity' ? 'A number prints as “sixty (60)”; anything else prints as typed.' : undefined}><input id={`fp-${c.id}-${key}`} className="input" style={{ background: '#f1f1f1' }} value={v[key] ?? ''} onChange={setV(key)} /></Field>
+              : <p key={l} style={{ margin: 0, fontSize: 13 }}><strong>{l}:</strong> {model.FP[l][1] || '—'} <em className="muted">— set automatically</em></p>
+          })}
+          <KindEditor c={c} doc={doc} ui={ui} patchUi={patchUi} up={up} setV={setV} />
+        </>
+        const editable = tokens.some((l) => model.FP[l][0]) || ['program', 'excluded', 'fees', 'dispute', 'rates'].includes(c.kind)
+        return c.kind === 'phases' || !editable ? fields : <EditBox key={c.id} label="Details for this clause">{fields}</EditBox>
+      })()}
       {(ui.editing !== c.id ? (
         <div className="row">
           <button type="button" className="btn small secondary" onClick={() => patchUi({ editing: c.id, draft: c.cur, draftTitle: c.title })}>Edit wording</button>
@@ -577,6 +600,19 @@ function OutlineResizer() {
     window.addEventListener('pointermove', moveTo); window.addEventListener('pointerup', stop)
   }
   return <div className={'ag-out-resize' + (active ? ' is-active' : '')} role="separator" aria-orientation="vertical" aria-label="Resize outline" title="Drag to resize" onPointerDown={start} onDoubleClick={() => { setOutW(460); try { localStorage.removeItem(OUT_W) } catch { /* storage unavailable */ } }} />
+}
+
+/** An editable area: read-only until Edit; Save closes it (changes save as you type). */
+function EditBox({ label, children }: { label: string; children: ReactNode }) {
+  const [on, setOn] = useState(false)
+  return (
+    <div className={'ag-editbox' + (on ? ' is-on' : '')}>
+      <div className="ag-editbox-bar">
+        <span className="muted" style={{ fontSize: 12 }}>{on ? 'Editing' : label}</span>
+        <button type="button" className={'btn small' + (on ? '' : ' secondary')} onClick={() => setOn(!on)}>{on ? 'Save' : 'Edit'}</button>
+      </div>
+      <fieldset disabled={!on} className="ag-f ag-editbox-body">{children}</fieldset>
+    </div>)
 }
 
 /** 2.12 services not included: drag ⠿ to reorder, tick to include, edit each item's wording in place. */
@@ -673,7 +709,7 @@ function PhasesEditor({ doc, up }: { doc: DocState; up: OutlineProps['up'] }) {
                 ...(r.x !== undefined ? [{ label: 'Delete phase', danger: true, onSelect: () => up((d) => { d.xph!.splice(r.x!, 1); if (d.phOrder) d.phOrder = d.phOrder.filter((k) => k !== r.key) }) }] : []),
               ]} />
             </div>
-            {isOpen && <div className="ag-f ag-ph-body">
+            {isOpen && <div className="ag-ph-body"><EditBox label="Phase details">
               <div style={{ display: 'grid', gridTemplateColumns: r.x !== undefined ? '2fr 1fr 80px' : 'minmax(0,1fr) 80px', gap: 8 }}>
                 <Field id={'phn-' + r.key} label={r.x !== undefined ? 'Phase name' : 'Heading'} hint={std ? `Blank = “${std}”` : undefined}><input id={'phn-' + r.key} className="input" placeholder={std ?? 'e.g. Zoning, Design Review & Site Approvals'} value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>
                 {r.x !== undefined && <Field id={'pha-' + r.key} label="Abbrev."><input id={'pha-' + r.key} className="input" placeholder="ZDR" value={r.ab} onChange={(e) => set('ab', e.target.value.toUpperCase())} /></Field>}
@@ -687,7 +723,7 @@ function PhasesEditor({ doc, up }: { doc: DocState; up: OutlineProps['up'] }) {
               <Field id={'phd-' + r.key} label="Deliverables (one per line)"><textarea id={'phd-' + r.key} className="input" rows={5} value={p.deliv} onChange={(e) => set('deliv', e.target.value)} /></Field>
               <Field id={'pht-' + r.key} label="Notes under the table" hint="Each line becomes a paragraph."><textarea id={'pht-' + r.key} className="input" rows={3} value={p.note ?? ''} onChange={(e) => set('note', e.target.value)} /></Field>
               {r.x !== undefined && <p className="muted" style={{ margin: 0, fontSize: 12 }}>Custom phases are text only: carry this phase’s fee in a standard phase’s share of the fee by phase (6.2).</p>}
-            </div>}
+            </EditBox></div>}
           </li>)
       })}
     </ul>
@@ -918,7 +954,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
       </div>)
     if (c.kind === 'phases') return numberedPhases(doc).filter((r) => r.shown || draft).map((r) => {
       const p = r.p
-      const rep = (x: string) => x.replace(/\[meetings\]/g, words(p.meet)).replace(/\[revisions\]/g, words(p.rev))
+      const rep = (x: string) => x.replace(/\[meetings\]/g, words(p.meet, br2)).replace(/\[revisions\]/g, words(p.rev, br2))
       return (
         <div key={r.key} className="ag-keep" style={{ margin: '10px 0 0 24px', ...(p.on || !draft ? {} : struck(false)) }}>
           <p className="ag-hd" style={{ fontWeight: 700 }}>{r.label || '2.11.—'} {r.name.toUpperCase()}{r.ab && ` (${r.ab})`}{!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>

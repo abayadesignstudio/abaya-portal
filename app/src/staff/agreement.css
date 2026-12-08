@@ -139,3 +139,9 @@
 .ag-ex-text:hover{border-color:#e4e0d8}
 .ag-ex-text:focus{border-color:#7aa2c2;background:#fff;outline:none}
 .ag-ph.is-off .ag-ex-text{color:#8a8a8a;text-decoration:line-through}
+.ag-editbox{border:1px solid #e4e0d8;border-radius:8px;background:#fcfbf8}
+.ag-editbox.is-on{border-color:#7aa2c2;background:#fff}
+.ag-editbox-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid #efebe3}
+.ag-editbox-body{border:0;margin:0;padding:10px;min-width:0}
+.ag-editbox-body:disabled .input,.ag-editbox-body:disabled textarea,.ag-editbox-body:disabled select{background:#f6f5f2;color:#555;cursor:default}
+.ag-ph-body .ag-editbox{margin:6px 0 4px}
