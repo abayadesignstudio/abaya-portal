@@ -411,6 +411,7 @@ function Outline({ doc, model, ui, patchUi, up, setV, firmLogo, setFirmLogo }: O
 
   return (
     <aside className="ag-out no-print" aria-label="Agreement outline">
+      <OutlineResizer />
       <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--line)', background: '#f6f5f2' }}>
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>Standard form · <strong style={{ color: 'var(--text)' }}>Owner–Architect Agreement</strong></p>
         <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.4 }}>Grey text in the agreement is a <strong>fill point</strong>; orange still needs filling in. Click any clause to open it here. Standard text is locked until you choose <em>Edit wording</em>, and every change is tracked.</p>
@@ -554,6 +555,106 @@ function ClausePanel({ c, doc, model, ui, patchUi, up, setV }: OutlineProps & { 
   )
 }
 
+/** Drag the outline's right edge to resize it; the width is remembered on this computer. */
+const OUT_W = 'ag-out-width'
+function setOutW(w: number) { document.documentElement.style.setProperty('--ag-out-w', Math.round(Math.min(760, Math.max(320, w))) + 'px') }
+function OutlineResizer() {
+  const [active, setActive] = useState(false)
+  useEffect(() => { try { const w = Number(localStorage.getItem(OUT_W)); if (w) setOutW(w) } catch { /* storage unavailable */ } }, [])
+  const start = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const left = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().left
+    setActive(true)
+    const moveTo = (ev: PointerEvent) => setOutW(ev.clientX - left)
+    const stop = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', moveTo); window.removeEventListener('pointerup', stop)
+      setActive(false)
+      try { localStorage.setItem(OUT_W, String(Math.round(Math.min(760, Math.max(320, ev.clientX - left))))) } catch { /* storage unavailable */ }
+    }
+    window.addEventListener('pointermove', moveTo); window.addEventListener('pointerup', stop)
+  }
+  return <div className={'ag-out-resize' + (active ? ' is-active' : '')} role="separator" aria-orientation="vertical" aria-label="Resize outline" title="Drag to resize" onPointerDown={start} onDoubleClick={() => { setOutW(460); try { localStorage.removeItem(OUT_W) } catch { /* storage unavailable */ } }} />
+}
+
+/** 2.11 phases: compact rows (grab handle to reorder, tick to include, click to open the details). */
+function PhasesEditor({ doc, up }: { doc: DocState; up: OutlineProps['up'] }) {
+  const [open, setOpen] = useState('')
+  const [drag, setDrag] = useState<{ key: string; over: string; below: boolean } | null>(null)
+  const grab = useRef('')
+  const rows = numberedPhases(doc)
+  const move = (key: string, to: string, below: boolean) => up((d) => {
+    const keys = phaseRows(d).map((r) => r.key).filter((k) => k !== key)
+    let i = keys.indexOf(to); if (i < 0) return
+    if (below) i++
+    keys.splice(i, 0, key)
+    d.phOrder = keys
+  })
+  const step = (key: string, dir: -1 | 1) => {
+    const keys = rows.map((r) => r.key), i = keys.indexOf(key), j = i + dir
+    if (j < 0 || j >= keys.length) return
+    move(key, keys[j], dir === 1)
+  }
+  const addCustom = () => {
+    const id = Math.random().toString(36).slice(2, 9)
+    up((d) => { d.xph = [...(d.xph ?? []), { id, ab: '', name: '', after: 'SD', on: true, meet: 0, rev: 0, scope: '', deliv: '', note: '' }] })
+    setOpen('x:' + id)
+  }
+  return <>
+    <div className="ag-seg" role="group" aria-label="Unticked phases" style={{ alignSelf: 'flex-start' }}>
+      <button type="button" aria-pressed={doc.phOff !== 'hide'} onClick={() => up((d) => { delete d.phOff })}>Unticked: “Intentionally omitted”</button>
+      <button type="button" aria-pressed={doc.phOff === 'hide'} onClick={() => up((d) => { d.phOff = 'hide' })}>Unticked: leave out</button>
+    </div>
+    <p className="muted" style={{ margin: 0, fontSize: 12 }}>Drag <span aria-hidden="true">⠿</span> to reorder. Tick a phase to include it; click its name to edit its scope.</p>
+    <ul className="ag-ph-list" onDragEnd={() => { setDrag(null); grab.current = '' }}>
+      {rows.map((r) => {
+        const p = r.p, isOpen = open === r.key
+        const set = (k: string, val: string | boolean) => up((d) => {
+          const tgt = r.x !== undefined ? d.xph![r.x] : d.ph[r.ab]
+          ;(tgt as unknown as Record<string, unknown>)[k] = val
+        })
+        const std = r.x === undefined ? PHN.find(([k]) => k === r.ab)?.[1] : undefined
+        const cls = 'ag-ph' + (drag?.key === r.key ? ' is-drag' : '') + (drag && drag.over === r.key && drag.key !== r.key ? (drag.below ? ' drop-below' : ' drop-above') : '') + (p.on ? '' : ' is-off')
+        return (
+          <li key={r.key} className={cls} draggable
+            onDragStart={(e) => { if (grab.current !== r.key) { e.preventDefault(); return } e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', r.key); setDrag({ key: r.key, over: r.key, below: false }) }}
+            onDragOver={(e) => { if (!drag) return; e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); const below = e.clientY > b.top + b.height / 2; if (drag.over !== r.key || drag.below !== below) setDrag({ ...drag, over: r.key, below }) }}
+            onDrop={(e) => { e.preventDefault(); if (drag && drag.key !== r.key) move(drag.key, r.key, drag.below); setDrag(null); grab.current = '' }}>
+            <div className="ag-ph-head">
+              <span className="ag-ph-grab" title="Drag to reorder" aria-hidden="true" onMouseDown={() => { grab.current = r.key }} onMouseUp={() => { grab.current = '' }}>⠿</span>
+              <input type="checkbox" aria-label={`Include ${r.name}`} checked={p.on} onChange={(e) => set('on', e.target.checked)} />
+              <button type="button" className="ag-ph-name" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? '' : r.key)}>
+                <span className="ag-ph-num">{r.label ? r.label.replace('2.11.', '') : '—'}</span>
+                <span className="ag-ph-title">{r.name}{r.ab && <span className="muted"> ({r.ab})</span>}{r.x !== undefined && <span className="ag-ph-tag">custom</span>}</span>
+                <span aria-hidden="true" className="ag-ph-chev">{isOpen ? '▾' : '▸'}</span>
+              </button>
+              <RowMenu label={`Actions for ${r.name}`} items={[
+                { label: 'Move up', onSelect: () => step(r.key, -1) },
+                { label: 'Move down', onSelect: () => step(r.key, 1) },
+                ...(r.x !== undefined ? [{ label: 'Delete phase', danger: true, onSelect: () => up((d) => { d.xph!.splice(r.x!, 1); if (d.phOrder) d.phOrder = d.phOrder.filter((k) => k !== r.key) }) }] : []),
+              ]} />
+            </div>
+            {isOpen && <div className="ag-f ag-ph-body">
+              <div style={{ display: 'grid', gridTemplateColumns: r.x !== undefined ? '2fr 1fr 80px' : 'minmax(0,1fr) 80px', gap: 8 }}>
+                <Field id={'phn-' + r.key} label={r.x !== undefined ? 'Phase name' : 'Heading'} hint={std ? `Blank = “${std}”` : undefined}><input id={'phn-' + r.key} className="input" placeholder={std ?? 'e.g. Zoning, Design Review & Site Approvals'} value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>
+                {r.x !== undefined && <Field id={'pha-' + r.key} label="Abbrev."><input id={'pha-' + r.key} className="input" placeholder="ZDR" value={r.ab} onChange={(e) => set('ab', e.target.value.toUpperCase())} /></Field>}
+                <Field id={'phno-' + r.key} label="Number" hint="Blank = auto"><input id={'phno-' + r.key} className="input" placeholder={r.label.replace('2.11.', '')} value={p.num ?? ''} onChange={(e) => set('num', e.target.value)} /></Field>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <Field id={'phm-' + r.key} label="Meetings / visits"><input id={'phm-' + r.key} type="number" min={0} className="input" value={p.meet} onChange={(e) => set('meet', e.target.value)} /></Field>
+                <Field id={'phr-' + r.key} label="Revision rounds"><input id={'phr-' + r.key} type="number" min={0} className="input" value={p.rev} onChange={(e) => set('rev', e.target.value)} /></Field>
+              </div>
+              <Field id={'phs-' + r.key} label="Scope (one per line)" hint="[meetings] and [revisions] print as words, e.g. “three (3)”."><textarea id={'phs-' + r.key} className="input" rows={8} value={p.scope} onChange={(e) => set('scope', e.target.value)} /></Field>
+              <Field id={'phd-' + r.key} label="Deliverables (one per line)"><textarea id={'phd-' + r.key} className="input" rows={5} value={p.deliv} onChange={(e) => set('deliv', e.target.value)} /></Field>
+              <Field id={'pht-' + r.key} label="Notes under the table" hint="Each line becomes a paragraph."><textarea id={'pht-' + r.key} className="input" rows={3} value={p.note ?? ''} onChange={(e) => set('note', e.target.value)} /></Field>
+              {r.x !== undefined && <p className="muted" style={{ margin: 0, fontSize: 12 }}>Custom phases are text only: carry this phase’s fee in a standard phase’s share of the fee by phase (6.2).</p>}
+            </div>}
+          </li>)
+      })}
+    </ul>
+    <div><button type="button" className="btn small secondary" onClick={addCustom}>+ Add custom phase</button></div>
+  </>
+}
+
 function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model'> & { c: CView }) {
   const heldCtx = useContext(HeldCtx)
   const v = doc.v
@@ -562,50 +663,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     <Field id="ag-pgi" label="Program description" hint="Each line becomes a paragraph."><textarea id="ag-pgi" className="input" rows={4} value={v.progIntro} onChange={setV('progIntro')} /></Field>
     <Field id="ag-pgl" label="“The Project shall include”" hint="One per line. Text before a colon is set in bold."><textarea id="ag-pgl" className="input" rows={5} value={v.progItems} onChange={setV('progItems')} /></Field>
   </>
-  if (c.kind === 'phases') {
-    const rows = numberedPhases(doc)
-    const addCustom = () => up((d) => { d.xph = [...(d.xph ?? []), { id: Math.random().toString(36).slice(2, 9), ab: '', name: '', after: 'SD', on: true, meet: 0, rev: 0, scope: '', deliv: '', note: '' }] })
-    return <>
-      <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>[meetings] and [revisions] are written out as words and numerals — “three (3)”. Phases you untick become “Intentionally omitted” in the final. Phases are numbered 2.11.1, 2.11.2 … in the order shown; type a number on a phase to set it yourself.</em></p>
-      <div className="ag-seg" role="group" aria-label="Unticked phases" style={{ alignSelf: 'flex-start' }}>
-        <button type="button" aria-pressed={doc.phOff !== 'hide'} onClick={() => up((d) => { delete d.phOff })}>Unticked: “Intentionally omitted”</button>
-        <button type="button" aria-pressed={doc.phOff === 'hide'} onClick={() => up((d) => { d.phOff = 'hide' })}>Unticked: leave out</button>
-      </div>
-      {rows.map((r) => {
-        const p = r.p
-        const set = (k: string, val: string | boolean) => up((d) => {
-          const tgt = r.x !== undefined ? d.xph![r.x] : d.ph[r.ab]
-          ;(tgt as unknown as Record<string, unknown>)[k] = val
-        })
-        const std = PHN.find(([k]) => k === r.ab && r.x === undefined)?.[1]
-        return (
-          <div key={r.key} style={{ border: '1px solid #e4e0d8', borderRadius: 8, padding: '8px 10px', background: r.x !== undefined ? '#f7f9fc' : '#fff' }}>
-            <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-              <label className="row" style={{ gap: 8, fontWeight: 700, fontSize: 14, flex: 1 }}><input type="checkbox" checked={p.on} onChange={(e) => set('on', e.target.checked)} style={{ width: 18, height: 18 }} />{r.label || '—'} · {r.ab ? r.ab + ' · ' : ''}{r.name}{r.x !== undefined && <span className="muted" style={{ fontWeight: 400 }}> (custom)</span>}</label>
-              {r.x !== undefined && <RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Delete phase', danger: true, onSelect: () => up((d) => { d.xph!.splice(r.x!, 1) }) }]} />}
-            </div>
-            {p.on && <div className="ag-f" style={{ marginTop: 8 }}>
-              <Field id={'phno-' + r.key} label="Number" hint="After “2.11.” — leave blank to number automatically."><input id={'phno-' + r.key} className="input" style={{ maxWidth: 120 }} placeholder={String(r.label).replace('2.11.', '')} value={p.num ?? ''} onChange={(e) => set('num', e.target.value)} /></Field>
-              {r.x !== undefined ? <>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
-                  <Field id={'phn-' + r.key} label="Phase name"><input id={'phn-' + r.key} className="input" placeholder="e.g. Zoning, Design Review & Site Approvals" value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>
-                  <Field id={'pha-' + r.key} label="Abbreviation"><input id={'pha-' + r.key} className="input" placeholder="e.g. ZDR" value={r.ab} onChange={(e) => set('ab', e.target.value.toUpperCase())} /></Field>
-                </div>
-                <Field id={'php-' + r.key} label="Place after" hint="Custom phases are text only. Carry their fee in a standard phase's share of the fee by phase (6.2)."><select id={'php-' + r.key} className="input" value={(p as { after?: string }).after ?? ''} onChange={(e) => set('after', e.target.value)}>
-                  <option value="">(first)</option>{PHN.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
-              </> : <Field id={'phn-' + r.key} label="Heading" hint={`Leave blank for “${std}”.`}><input id={'phn-' + r.key} className="input" placeholder={std} value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <Field id={'phm-' + r.key} label="Meetings / visits"><input id={'phm-' + r.key} type="number" min={0} className="input" value={p.meet} onChange={(e) => set('meet', e.target.value)} /></Field>
-                <Field id={'phr-' + r.key} label="Revision rounds"><input id={'phr-' + r.key} type="number" min={0} className="input" value={p.rev} onChange={(e) => set('rev', e.target.value)} /></Field>
-              </div>
-              <Field id={'phs-' + r.key} label="Scope (one per line)"><textarea id={'phs-' + r.key} className="input" rows={6} value={p.scope} onChange={(e) => set('scope', e.target.value)} /></Field>
-              <Field id={'phd-' + r.key} label="Deliverables (one per line)"><textarea id={'phd-' + r.key} className="input" rows={4} value={p.deliv} onChange={(e) => set('deliv', e.target.value)} /></Field>
-              <Field id={'pht-' + r.key} label="Notes under the table" hint="Each line becomes a paragraph, e.g. conditions or assumptions for this phase."><textarea id={'pht-' + r.key} className="input" rows={3} value={p.note ?? ''} onChange={(e) => set('note', e.target.value)} /></Field>
-            </div>}
-          </div>) })}
-      <div><button type="button" className="btn small secondary" onClick={addCustom}>+ Add custom phase</button></div>
-    </>
-  }
+  if (c.kind === 'phases') return <PhasesEditor doc={doc} up={up} />
   if (c.kind === 'excluded') return <>
     {doc.ex.map((x, i) => (
       <div key={i} className="row" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'nowrap' }}>

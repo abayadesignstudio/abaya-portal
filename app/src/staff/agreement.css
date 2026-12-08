@@ -1,4 +1,4 @@
-.ag-wrap{display:grid;grid-template-columns:340px minmax(0,1fr) 250px;align-items:start;margin:0 calc(-1 * clamp(16px,2.6vw,36px))}
+.ag-wrap{display:grid;grid-template-columns:var(--ag-out-w,460px) minmax(0,1fr) 250px;align-items:start;margin:0 calc(-1 * clamp(16px,2.6vw,36px))}
 .ag-out{position:sticky;top:0;max-height:100vh;overflow-y:auto;background:#fff;border-right:1px solid var(--line)}
 .ag-out .ag-f{display:flex;flex-direction:column;gap:10px}
 .ag-row{display:block;width:100%;border:0;background:#fff;text-align:left;font:15px Arial;color:var(--text);cursor:pointer}
@@ -112,3 +112,26 @@
 .ag-split-row > .ag-x{grid-area:x}
 .ag-split-total{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:baseline;font-weight:700;font-size:13.5px;padding-top:6px;border-top:1px solid #d8cfb4}
 .ag-split-total > :nth-child(2),.ag-split-total > :nth-child(3){text-align:right}
+
+/* outline width handle */
+.ag-out{position:sticky}
+.ag-out-resize{position:absolute;top:0;right:-4px;width:8px;height:100%;cursor:col-resize;z-index:5}
+.ag-out-resize:hover,.ag-out-resize.is-active{background:rgba(43,92,138,.25)}
+@media (max-width:1100px){.ag-out-resize{display:none}}
+/* 2.11 phase list */
+.ag-ph-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.ag-ph{border:1px solid #e4e0d8;border-radius:8px;background:#fff;position:relative}
+.ag-ph.is-off .ag-ph-title{color:#8a8a8a;text-decoration:line-through}
+.ag-ph.is-drag{opacity:.45}
+.ag-ph.drop-above{box-shadow:0 -3px 0 #2b5c8a}
+.ag-ph.drop-below{box-shadow:0 3px 0 #2b5c8a}
+.ag-ph-head{display:flex;align-items:center;gap:8px;padding:6px 8px}
+.ag-ph-head input[type=checkbox]{width:18px;height:18px;flex:none;margin:0}
+.ag-ph-grab{cursor:grab;color:#9a9a9a;font-size:18px;line-height:1;padding:2px 2px;user-select:none;flex:none}
+.ag-ph-grab:active{cursor:grabbing}
+.ag-ph-name{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:none;text-align:left;font:700 14px Arial;color:var(--text);cursor:pointer;padding:4px 0}
+.ag-ph-num{flex:none;min-width:28px;padding:1px 6px;border-radius:4px;background:#eef2f6;color:#2b5c8a;font-size:12px;text-align:center}
+.ag-ph-title{flex:1;min-width:0}
+.ag-ph-tag{margin-left:6px;padding:1px 6px;border-radius:999px;background:#e8f0e9;color:#2e7d4f;font-size:11px;font-weight:700}
+.ag-ph-chev{color:#8a8a8a;flex:none}
+.ag-ph-body{padding:4px 10px 12px;border-top:1px solid #efebe3}

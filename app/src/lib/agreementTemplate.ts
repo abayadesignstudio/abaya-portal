@@ -36,6 +36,8 @@ export type DocState = {
   xph?: ExtraPhase[]
   /** 'hide': unticked phases are left out of 2.11 and its numbering (default: printed as "Intentionally omitted") */
   phOff?: 'hide'
+  /** 2.11 phase order by row key (standard code or "x:<id>"), set by dragging; phases not listed keep their default place */
+  phOrder?: string[]
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>
   /** 'standard' (default): general clauses use the firm's standard wording and can't be edited or omitted here.
@@ -152,7 +154,7 @@ export const STANDARD: Section[] = [
 
 export type PhaseRow = { key: string; ab: string; name: string; p: PhaseDoc; x?: number }
 /** 2.11's phases in print order: the standard phases, each followed by the custom phases placed after it. */
-export function phaseRows(doc: Pick<DocState, 'ph' | 'xph'>): PhaseRow[] {
+export function phaseRows(doc: Pick<DocState, 'ph' | 'xph' | 'phOrder'>): PhaseRow[] {
   const xs = doc.xph ?? []
   const after = (code: string) => xs.map((x, i) => ({ x, i })).filter(({ x }) => x.after === code)
     .map(({ x, i }): PhaseRow => ({ key: 'x:' + x.id, ab: x.ab, name: x.name || 'Custom Phase', p: x, x: i }))
@@ -160,11 +162,20 @@ export function phaseRows(doc: Pick<DocState, 'ph' | 'xph'>): PhaseRow[] {
   const rows: PhaseRow[] = after('')
   PHN.forEach(([ab, name]) => { const p = doc.ph[ab]; if (p) rows.push({ key: ab, ab, name: p.name?.trim() || name, p }); rows.push(...after(ab)) })
   xs.forEach((x, i) => { if (!known.has(x.after)) rows.push({ key: 'x:' + x.id, ab: x.ab, name: x.name || 'Custom Phase', p: x, x: i }) })
-  return rows
+  if (!doc.phOrder?.length) return rows
+  // saved order first; a phase missing from it goes right after the phase before it in the default order
+  const by = new Map(rows.map((r) => [r.key, r]))
+  const out = doc.phOrder.filter((k) => by.has(k)).map((k) => by.get(k)!)
+  rows.forEach((r, i) => {
+    if (out.includes(r)) return
+    const prev = i > 0 ? out.indexOf(rows[i - 1]) : -1
+    out.splice(prev + 1, 0, r)
+  })
+  return out
 }
 
 /** 2.11 rows as printed: label is the clause number ("2.11.3"); rows left out of the final have shown = false. */
-export function numberedPhases(doc: Pick<DocState, 'ph' | 'xph' | 'phOff'>): (PhaseRow & { label: string; shown: boolean })[] {
+export function numberedPhases(doc: Pick<DocState, 'ph' | 'xph' | 'phOff' | 'phOrder'>): (PhaseRow & { label: string; shown: boolean })[] {
   let n = 0
   return phaseRows(doc).map((r) => {
     const shown = r.p.on || doc.phOff !== 'hide'
