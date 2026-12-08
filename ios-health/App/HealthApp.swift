@@ -64,7 +64,7 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         view.addSubview(web)
         web.hideKeyboardAccessoryBar()
         lockZoom()
-        web.load(URLRequest(url: healthURL))
+        web.load(URLRequest(url: startURL()))
 
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(left), name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -72,6 +72,14 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    /// The automated simulator test launches with `-healthURL https://jabaya.me/health/?demo=1` (made-up data).
+    /// Only the app's own site is accepted.
+    private func startURL() -> URL {
+        if let s = UserDefaults.standard.string(forKey: "healthURL"), let u = URL(string: s),
+           u.scheme == "https", insideHosts.contains(u.host?.lowercased() ?? "") { return u }
+        return healthURL
+    }
 
     @objc private func pulled(_ control: UIRefreshControl) {
         web.reload()
@@ -170,7 +178,7 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
     }
 
     private func retry() {
-        web.load(URLRequest(url: web.url ?? healthURL))
+        web.load(URLRequest(url: web.url ?? startURL()))
     }
 }
 

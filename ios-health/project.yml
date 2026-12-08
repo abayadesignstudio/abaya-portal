@@ -18,6 +18,8 @@ targets:
     type: application
     platform: iOS
     sources: [App]
+    scheme:
+      testTargets: [HealthUITests]
     info:
       path: App/Info.plist
       properties:
@@ -32,8 +34,8 @@ targets:
         UIViewControllerBasedStatusBarAppearance: false
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Photograph a meal or a lab report to log it.
-        NSPhotoLibraryUsageDescription: Choose a meal photo or a lab report to log it.
+        NSCameraUsageDescription: Photograph a lab report to log it.
+        NSPhotoLibraryUsageDescription: Choose a lab report photo to log it.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: me.jabaya.health
@@ -44,4 +46,14 @@ targets:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: Health CI App
-    scheme: {}
+  # Taps through every screen of the demo build (made-up data) in the iPhone simulator; screenshots each step.
+  HealthUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: Health
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: me.jabaya.health.uitests
