@@ -45,7 +45,12 @@ export type DocState = {
   abbr?: { k: string; v: string }[]
   /** abbreviations key layout: 1 or 2 columns (default: two once the key has more than 8 entries) */
   abbrCols?: 1 | 2
-  cfee?: { items: { label: string; amount: string }[]; show: boolean }
+  cfee?: {
+    items: { label: string; amount: string; id?: string; theirs?: string; markup?: string }[]
+    show: boolean
+    /** linked: items mirror the project's Budget consultants (client pays = their fee + markup); arch = the architecture fee, so total = arch + consultants */
+    linked?: boolean; arch?: string
+  }
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>
   /** 'standard' (default): general clauses use the firm's standard wording and can't be edited or omitted here.

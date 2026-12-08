@@ -4,6 +4,9 @@ import { syncPctPhases, agreementCodes } from '../lib/fees'
 
 /** Phases already in another published or signed agreement on the same project (agreements go one at a time). */
 const HeldCtx = createContext<{ codes: string[]; titles: string[] }>({ codes: [], titles: [] })
+/** the project this agreement is linked to (for the Budget consultants link) */
+const ProjCtx = createContext<string | null>(null)
+const r2 = (n: number) => Math.round(n * 100) / 100
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, numberedPhases, ABBR_DICT, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
@@ -146,6 +149,29 @@ export default function AgreementEditor() {
   }, [row?.project_id, row?.id])
   const [sig, setSig] = useState<SigRow | null>(null)
   const [doc, setDoc] = useState<DocState | null>(null)
+  // consultants are linked to the project's Budget: their client-pays fees (fee + markup) are part of the total; the architecture fee stays put
+  const [consultTick, setConsultTick] = useState(0)
+  useEffect(() => {
+    const pid = row?.project_id
+    if (!pid || row?.status !== 'draft' || !doc) return
+    let live = true
+    void supabase.from('project_consultants').select('id, name, discipline, fee, markup_pct').eq('project_id', pid).order('created_at').then(({ data, error }) => {
+      if (!live || error) return
+      const items = ((data ?? []) as { id: string; name: string; discipline: string | null; fee: number; markup_pct: number }[]).map((c) => ({
+        id: c.id, label: c.discipline ? `${c.discipline} (${c.name})` : c.name, amount: String(r2(+c.fee * (1 + (+c.markup_pct || 0) / 100))), theirs: String(+c.fee), markup: String(+c.markup_pct || 0) }))
+      setDoc((d) => {
+        if (!d) return d
+        if (!items.length && !d.cfee?.linked) return d
+        const sum = r2(items.reduce((a, x) => a + +x.amount, 0)), fee = +d.v.fee || 0
+        const arch = d.cfee?.linked && d.cfee.arch !== undefined ? +d.cfee.arch : r2(fee - sum)
+        const nextFee = String(r2(arch + sum))
+        if (d.cfee?.linked && JSON.stringify(d.cfee.items) === JSON.stringify(items) && d.v.fee === nextFee) return d
+        return { ...d, br: 2, v: { ...d.v, fee: nextFee }, cfee: { items, show: d.cfee?.show ?? false, linked: true, arch: String(arch) } }
+      })
+    })
+    return () => { live = false }
+  }, [row?.project_id, row?.status, !!doc, consultTick]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const f = () => { if (document.visibilityState === 'visible') setConsultTick((n) => n + 1) }; document.addEventListener('visibilitychange', f); window.addEventListener('focus', f); return () => { document.removeEventListener('visibilitychange', f); window.removeEventListener('focus', f) } }, [])
   const [ui, setUi] = useState<UI>(UI0)
   const [askPublish, setAskPublish] = useState(false)
   const [err, setErr] = useState('')
@@ -329,7 +355,7 @@ export default function AgreementEditor() {
         </div>
       </div>
       <div className="ag-wrap">
-        <HeldCtx.Provider value={held}><Outline doc={doc} model={model} ui={ui} patchUi={patchUi} up={up} setV={setV} firmLogo={firmLogo} setFirmLogo={setFirmLogo} /></HeldCtx.Provider>
+        <HeldCtx.Provider value={held}><ProjCtx.Provider value={row.project_id}><Outline doc={doc} model={model} ui={ui} patchUi={patchUi} up={up} setV={setV} firmLogo={firmLogo} setFirmLogo={setFirmLogo} /></ProjCtx.Provider></HeldCtx.Provider>
         <main className="ag-main">
           <div className={ui.pages ? 'ag-src-offscreen' : undefined} aria-hidden={ui.pages || undefined}>
             <Document tocPages={tocPages} logo={doc.v.logo || firmLogo} doc={doc} model={model} draft={draft} showMarks={showMarks} changesIn={marks} onOpen={openClause}
@@ -345,7 +371,7 @@ export default function AgreementEditor() {
           <ProjectLink agreementId={row.id} projectId={row.project_id} clientId={row.client_id} cover={doc.v}
             onLinked={(project_id, client_id) => setRow((r) => (r ? { ...r, project_id, client_id } : r))}
             fillCover={(vals) => up((d) => { Object.assign(d.v, vals) })} />
-          <AgreementNotes agreementId={row.id} />
+          <AgreementNotes agreementId={row.id} feeNote={lumpedNote(doc)} />
           <div className="ag-tool">
             <span className="l">View</span>
             <div className="ag-seg" role="group" aria-label="View">
@@ -605,36 +631,61 @@ function OutlineResizer() {
   return <div className={'ag-out-resize' + (active ? ' is-active' : '')} role="separator" aria-orientation="vertical" aria-label="Resize outline" title="Drag to resize" onPointerDown={start} onDoubleClick={() => { setOutW(460); try { localStorage.removeItem(OUT_W) } catch { /* storage unavailable */ } }} />
 }
 
-/** 6.2: consultant fees (MEP, Structural…) that are part of the total fee — itemized under the schedule, or lumped in. */
+/** 6.2: consultant fees. Linked to the project's Budget when the agreement has a project (client pays = their fee + markup);
+ *  shown itemized under the schedule, or lumped into the total (then the breakdown goes in the internal notes). */
 function ConsultantFees({ doc, up, fee }: { doc: DocState; up: OutlineProps['up']; fee: number }) {
+  const projectId = useContext(ProjCtx)
   const cf = doc.cfee ?? { items: [], show: false }
-  const sum = Math.round(cf.items.reduce((a, x) => a + (+x.amount || 0), 0) * 100) / 100
+  const sum = r2(cf.items.reduce((a, x) => a + (+x.amount || 0), 0))
   const ensure = (d: DocState) => { if (!d.cfee) d.cfee = { items: [], show: false }; return d.cfee }
   const add = (label: string) => up((d) => { ensure(d).items.push({ label, amount: '' }) })
   const have = (l: string) => cf.items.some((x) => x.label === l)
+  const linked = !!cf.linked
   return (
     <div className="ag-split">
       <strong style={{ fontSize: 14 }}>Consultant fees</strong>
-      <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Part of the total fee above. Itemize them in 6.2, or keep them lumped into the total.</p>
+      {linked
+        ? <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Linked to this project’s Budget (their fee + our markup). Change them on the <Link to={`/projects/${projectId}`} state={{ tab: 'budget' }}>project’s Budget</Link>; the total here follows.</p>
+        : <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>{projectId ? 'Add consultants on the project’s Budget to link them here.' : 'Link a project to pull these from its Budget, or enter them here.'} They’re part of the total fee.</p>}
       <div className="ag-seg" role="group" aria-label="Consultant fees in the agreement" style={{ alignSelf: 'flex-start' }}>
-        <button type="button" aria-pressed={!cf.show} onClick={() => up((d) => { ensure(d).show = false })}>Lumped into total</button>
-        <button type="button" aria-pressed={cf.show} onClick={() => up((d) => { ensure(d).show = true })}>Show in 6.2</button>
+        <button type="button" aria-pressed={!cf.show} onClick={() => up((d) => { ensure(d).show = false })}>Lump into total</button>
+        <button type="button" aria-pressed={cf.show} onClick={() => up((d) => { ensure(d).show = true })}>Show separately</button>
       </div>
-      {cf.items.map((x, i) => (
-        <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 110px 24px', gap: 8, alignItems: 'center' }}>
-          <input className="input" aria-label={`Consultant ${i + 1}`} value={x.label} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d).items[i].label = val }) }} />
-          <input className="input num" aria-label={`${x.label} fee`} type="number" min={0} step={50} placeholder="$" value={x.amount} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d).items[i].amount = val }) }} />
-          <button type="button" className="ag-x" aria-label={`Remove ${x.label}`} onClick={() => up((d) => { ensure(d).items.splice(i, 1) })}>×</button>
-        </div>))}
-      <div className="row" style={{ gap: 6 }}>
-        {!have('MEP Engineering') && <button type="button" className="btn small secondary" onClick={() => add('MEP Engineering')}>+ MEP</button>}
-        {!have('Structural Engineering') && <button type="button" className="btn small secondary" onClick={() => add('Structural Engineering')}>+ Structural</button>}
-        <button type="button" className="btn small secondary" onClick={() => add('Consultant')}>+ Other</button>
-      </div>
+      {linked ? <>
+        {cf.items.map((x) => (
+          <div key={x.id ?? x.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 8, fontSize: 13.5 }}>
+            <span>{x.label}<br /><span className="muted" style={{ fontSize: 12 }}>{money(+(x.theirs ?? 0))} + {x.markup ?? 0}%</span></span>
+            <strong className="num">{money(+x.amount)}</strong>
+          </div>))}
+        <Field id="ag-arch" label="Architecture fee ($)" hint="Total = architecture + consultants."><input id="ag-arch" type="number" min={0} step={50} className="input" value={cf.arch ?? ''}
+          onChange={(e) => { const val = e.target.value; up((d) => { const c = ensure(d); c.arch = val; d.v.fee = String(r2((+val || 0) + c.items.reduce((a, x) => a + (+x.amount || 0), 0))) }) }} /></Field>
+      </> : <>
+        {cf.items.map((x, i) => (
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 110px 24px', gap: 8, alignItems: 'center' }}>
+            <input className="input" aria-label={`Consultant ${i + 1}`} value={x.label} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d).items[i].label = val }) }} />
+            <input className="input num" aria-label={`${x.label} fee`} type="number" min={0} step={50} placeholder="$" value={x.amount} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d).items[i].amount = val }) }} />
+            <button type="button" className="ag-x" aria-label={`Remove ${x.label}`} onClick={() => up((d) => { ensure(d).items.splice(i, 1) })}>×</button>
+          </div>))}
+        {!projectId && <div className="row" style={{ gap: 6 }}>
+          {!have('MEP Engineering') && <button type="button" className="btn small secondary" onClick={() => add('MEP Engineering')}>+ MEP</button>}
+          {!have('Structural Engineering') && <button type="button" className="btn small secondary" onClick={() => add('Structural Engineering')}>+ Structural</button>}
+          <button type="button" className="btn small secondary" onClick={() => add('Consultant')}>+ Other</button>
+        </div>}
+      </>}
       {cf.items.length > 0 && <div className="ag-split-total" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
-        <span>Consultants {money(sum)} · Architect’s services</span><span className="num" style={{ color: sum > fee ? RED : undefined }}>{money(fee - sum)}</span></div>}
-      {sum > fee && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>The consultant fees are more than the total fee. Raise the total to include them.</p>}
+        <span>Architecture {money(fee - sum)} + consultants {money(sum)}</span><span className="num" style={{ color: sum > fee ? RED : undefined }}>{money(fee)}</span></div>}
+      {sum > fee && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>The consultant fees are more than the total fee.</p>}
     </div>)
+}
+
+/** internal-notes breakdown when consultant fees are lumped into the total */
+function lumpedNote(doc: DocState | null) {
+  const cf = doc?.cfee
+  if (!doc || !cf || cf.show || !cf.items.some((x) => +x.amount > 0)) return ''
+  const fee = +doc.v.fee || 0, sum = cf.items.reduce((a, x) => a + (+x.amount || 0), 0)
+  return ['Consultant fees are lumped into the total in this agreement:', `Architecture: ${money(fee - sum)}`,
+    ...cf.items.filter((x) => +x.amount > 0).map((x) => `${x.label}: ${money(+x.amount)}${x.theirs ? ` (their fee ${money(+x.theirs)} + ${x.markup ?? 0}% markup)` : ''}`),
+    `Total fee: ${money(fee)}`].join('\n')
 }
 
 /** columns for the abbreviations key: as chosen, else two once it has more than 8 entries */
@@ -886,7 +937,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     const covered = new Set(doc.pay.flatMap((p) => p.phases ?? []))
     const uncovered = split ? onCodes.filter((k) => (+split[k] || 0) > 0 && !covered.has(k)) : []
     return <>
-      <Field id="ag-fee" label="Total fee ($)"><input id="ag-fee" type="number" min={0} step={50} className="input" value={v.fee} onChange={setV('fee')} /></Field>
+      <Field id="ag-fee" label="Total fee ($)" hint={doc.cfee?.linked ? 'Architecture + consultants. Changing it changes the architecture fee.' : undefined}><input id="ag-fee" type="number" min={0} step={50} className="input" value={v.fee} onChange={(e) => { const val = e.target.value; up((d) => { d.v.fee = val; if (d.cfee?.linked) d.cfee.arch = String(r2((+val || 0) - d.cfee.items.reduce((a, x) => a + (+x.amount || 0), 0))) }) }} /></Field>
       <ConsultantFees doc={doc} up={up} fee={fee} />
 
       {(doc.source || doc.detached) && <div className={'ag-source' + (doc.detached ? ' off' : '')}>

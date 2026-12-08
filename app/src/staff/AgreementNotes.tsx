@@ -8,7 +8,7 @@ type Note = { id: string; body: string; created_by: string | null; created_at: s
 
 /** Internal notes on an agreement. Stored in their own staff-only table, never in the agreement,
  *  so they don't reach the client portal, the PDF or the signed record. */
-export default function AgreementNotes({ agreementId }: { agreementId: string }) {
+export default function AgreementNotes({ agreementId, feeNote = '' }: { agreementId: string; feeNote?: string }) {
   const { profile } = useAuth()
   const admin = profile?.role === 'admin'
   const notes = useLoad(async () => must(await supabase.from('agreement_notes').select('id, body, created_by, created_at, updated_at, profiles(full_name)')
@@ -41,6 +41,9 @@ export default function AgreementNotes({ agreementId }: { agreementId: string })
     <span className="l">Internal notes{list.length ? ` (${list.length})` : ''}</span>
     <span className="muted" style={{ fontSize: 12 }}>🔒 Team only. Never shown to the client, in the portal or the PDF.</span>
     {notes.error && <p className="err" style={{ margin: 0 }}>{notes.error}</p>}
+    {feeNote && <div style={{ background: '#eef4fa', border: '1px solid #cfdcea', borderRadius: 8, padding: '8px 10px', fontSize: 13 }}>
+      <span className="muted" style={{ fontSize: 12 }}><strong style={{ color: 'var(--ink, #222)' }}>Fee breakdown</strong> · automatic, follows 6.2</span>
+      <p style={{ margin: '4px 0 0', whiteSpace: 'pre-wrap' }}>{feeNote}</p></div>}
     {list.length > 0 && <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
       {list.map((n) => { const mine = n.created_by === profile?.id
         return <li key={n.id} style={{ background: '#fffbea', border: '1px solid #f1e3a4', borderRadius: 8, padding: '8px 10px', fontSize: 13 }}>
