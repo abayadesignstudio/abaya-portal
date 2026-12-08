@@ -28,7 +28,11 @@ final class HealthUITests: XCTestCase {
     @discardableResult
     private func tap(_ what: String, _ candidates: [XCUIElement], wait: TimeInterval = 6) -> Bool {
         for (i, el) in candidates.enumerated() where el.waitForExistence(timeout: i == 0 ? wait : 1) {
-            if el.isHittable { el.tap() } else { el.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            // Tap at the element's on-screen centre: icon links in the web view can make isHittable throw.
+            let f = el.frame
+            if f.width > 0, f.height > 0 {
+                app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+            } else { el.tap() }
             usleep(700_000)
             return true
         }
