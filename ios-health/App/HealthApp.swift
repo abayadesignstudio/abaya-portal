@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 import WebKit
 import WidgetKit
+import HealthKit
 
 /// The health app, full screen, in a native shell. Everything on screen is the web app at jabaya.me/health;
 /// the shell keeps the sign-in between launches, opens outside links in Safari, and offers a retry when offline.
@@ -52,6 +53,8 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         config.userContentController.addScriptMessageHandler(GarminBridge(), contentWorld: .page, name: "garmin")
         // The page hands over today's summary for the home-screen widget.
         config.userContentController.add(WidgetBridge(), name: "widget")
+        // Blood-pressure readings from Apple Health (e.g. ones Garmin Connect writes there), read-only.
+        config.userContentController.addScriptMessageHandler(HealthBridge(), contentWorld: .page, name: "health")
         web = WKWebView(frame: view.bounds, configuration: config)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
@@ -284,5 +287,50 @@ final class WidgetBridge: NSObject, WKScriptMessageHandler {
               let text = message.body as? String, text.utf8.count < 16_000, let data = text.data(using: .utf8) else { return }
         WidgetStore.save(data)
         WidgetCenter.shared.reloadAllTimelines()
+    }
+}
+
+// MARK: Apple Health bridge (read-only)
+/// The page asks for blood-pressure readings stored in Apple Health. Only the app's own pages may ask.
+/// Nothing is written to Apple Health.
+final class HealthBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private let store = HKHealthStore()
+    private let sys = HKQuantityType(.bloodPressureSystolic)
+    private let dia = HKQuantityType(.bloodPressureDiastolic)
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, origin.protocol == "https", insideHosts.contains(origin.host.lowercased()),
+              let body = message.body as? [String: Any], let action = body["action"] as? String else { replyHandler(nil, "not allowed"); return }
+        guard HKHealthStore.isHealthDataAvailable() else { replyHandler(nil, "Apple Health is not available on this device"); return }
+        switch action {
+        case "connect":
+            store.requestAuthorization(toShare: [], read: [sys, dia]) { ok, error in
+                DispatchQueue.main.async { if let error { replyHandler(nil, error.localizedDescription) } else { replyHandler(["ok": ok], nil) } }
+            }
+        case "bp":
+            let days = min(365, max(1, (body["days"] as? Int) ?? 30))
+            let since = Calendar.current.date(byAdding: .day, value: -days, to: Date())!
+            let type = HKCorrelationType(.bloodPressure)
+            let pred = HKQuery.predicateForSamples(withStart: since, end: nil)
+            let q = HKSampleQuery(sampleType: type, predicate: pred, limit: 1000,
+                                  sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]) { [sys, dia] _, samples, error in
+                let mmHg = HKUnit.millimeterOfMercury()
+                let iso = ISO8601DateFormatter()
+                let out: [[String: Any]] = (samples as? [HKCorrelation] ?? []).compactMap { c in
+                    guard let s = (c.objects(for: sys).first as? HKQuantitySample)?.quantity.doubleValue(for: mmHg),
+                          let d = (c.objects(for: dia).first as? HKQuantitySample)?.quantity.doubleValue(for: mmHg) else { return nil }
+                    return ["uuid": c.uuid.uuidString, "start": iso.string(from: c.startDate), "sys": Int(s.rounded()), "dia": Int(d.rounded()),
+                            "source": c.sourceRevision.source.name]
+                }
+                DispatchQueue.main.async {
+                    if let error, out.isEmpty { replyHandler(nil, error.localizedDescription) } else { replyHandler(["readings": out], nil) }
+                }
+            }
+            store.execute(q)
+        default:
+            replyHandler(nil, "unknown action")
+        }
     }
 }

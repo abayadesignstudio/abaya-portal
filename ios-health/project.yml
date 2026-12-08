@@ -26,6 +26,8 @@ targets:
       path: App/Health.entitlements
       properties:
         keychain-access-groups: [$(AppIdentifierPrefix)me.jabaya.health.shared]
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
     info:
       path: App/Info.plist
       properties:
@@ -42,6 +44,7 @@ targets:
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Photograph a lab report to log it.
+        NSHealthShareUsageDescription: Reads your blood-pressure readings from Apple Health so you only log them once.
         NSPhotoLibraryUsageDescription: Choose a lab report photo to log it.
     settings:
       base:

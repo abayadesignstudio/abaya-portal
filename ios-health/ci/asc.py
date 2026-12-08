@@ -56,6 +56,13 @@ for ident, name in ((APP_ID, 'Health'), (WIDGETS_ID, 'Health Widgets')):
         ids[ident] = call('POST', '/bundleIds', {'data': {'type': 'bundleIds', 'attributes': {'identifier': ident, 'name': name, 'platform': 'IOS'}}})['data']['id']
         print(f'Registered bundle ID {ident}')
 
+# 1b. HealthKit on the app's ID (the profiles made below then carry the HealthKit entitlement)
+caps = call('GET', f"/bundleIds/{ids[APP_ID]}/bundleIdCapabilities")['data']
+if not any(c['attributes'].get('capabilityType') == 'HEALTHKIT' for c in caps):
+    call('POST', '/bundleIdCapabilities', {'data': {'type': 'bundleIdCapabilities', 'attributes': {'capabilityType': 'HEALTHKIT'},
+        'relationships': {'bundleId': {'data': {'type': 'bundleIds', 'id': ids[APP_ID]}}}}})
+    print('Turned on HealthKit for', APP_ID)
+
 # 2. App record
 if not call('GET', f'/apps?filter[bundleId]={APP_ID}')['data']:
     print('::error::The app record does not exist yet. In App Store Connect: Apps → + → New App, '
