@@ -52,6 +52,11 @@ export default function ProjectDetail() {
   const [reorderErr, setReorderErr] = useState('')
   const [dup, setDup] = useState(false)
   const [feeTab, setFeeTab] = useState<'arch' | 'cons' | 'exp'>('arch')
+  // unsaved fees typed into phase rows, so the allocation figure updates as you type
+  const [drafts, setDrafts] = useState<Record<string, number>>({})
+  const setDraft = useCallback((id: string, v: number | null) => setDrafts((d) => {
+    if (v === null) { if (!(id in d)) return d; const n = { ...d }; delete n[id]; return n }
+    return d[id] === v ? d : { ...d, [id]: v } }), [])
   useEffect(() => { setTab(startTab) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const { data, error, reload } = useLoad(async () => {
     const p = must(await supabase.from('projects').select('id, number, name, base_name, status, category, categories, types, sector, address, next_milestone, client_id, clients(name), outside_firm').eq('id', id!).single()) as unknown as Project
@@ -123,11 +128,6 @@ export default function ProjectDetail() {
   const used = (phaseId: string) => time.filter((t) => t.phase_id === phaseId).reduce((a, t) => ({ hrs: a.hrs + t.minutes / 60, cost: a.cost + (t.minutes / 60) * Number(t.profiles?.bill_rate ?? 0) }), { hrs: 0, cost: 0 })
   // contract phases vs additional services (AS lines are billed on top of the agreement)
   const phaseSum = round2(phases.filter((x) => x.code !== 'AS').reduce((a, x) => a + Number(x.fee), 0))
-  // unsaved fees typed into phase rows, so the allocation figure updates as you type
-  const [drafts, setDrafts] = useState<Record<string, number>>({})
-  const setDraft = useCallback((id: string, v: number | null) => setDrafts((d) => {
-    if (v === null) { if (!(id in d)) return d; const n = { ...d }; delete n[id]; return n }
-    return d[id] === v ? d : { ...d, [id]: v } }), [])
   const liveSum = round2(phases.filter((x) => x.code !== 'AS').reduce((a, x) => a + (drafts[x.id] ?? Number(x.fee)), 0))
   const unsaved = phases.some((x) => x.code !== 'AS' && x.id in drafts)
   const asSum = round2(phases.filter((x) => x.code === 'AS').reduce((a, x) => a + Number(x.fee), 0))
