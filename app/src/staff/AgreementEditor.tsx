@@ -149,29 +149,6 @@ export default function AgreementEditor() {
   }, [row?.project_id, row?.id])
   const [sig, setSig] = useState<SigRow | null>(null)
   const [doc, setDoc] = useState<DocState | null>(null)
-  // consultants are linked to the project's Budget: their client-pays fees (fee + markup) are part of the total; the architecture fee stays put
-  const [consultTick, setConsultTick] = useState(0)
-  useEffect(() => {
-    const pid = row?.project_id
-    if (!pid || row?.status !== 'draft' || !doc) return
-    let live = true
-    void supabase.from('project_consultants').select('id, name, discipline, fee, markup_pct').eq('project_id', pid).order('created_at').then(({ data, error }) => {
-      if (!live || error) return
-      const items = ((data ?? []) as { id: string; name: string; discipline: string | null; fee: number; markup_pct: number }[]).map((c) => ({
-        id: c.id, label: c.discipline ? `${c.discipline} (${c.name})` : c.name, amount: String(r2(+c.fee * (1 + (+c.markup_pct || 0) / 100))), theirs: String(+c.fee), markup: String(+c.markup_pct || 0) }))
-      setDoc((d) => {
-        if (!d) return d
-        if (!items.length && !d.cfee?.linked) return d
-        const sum = r2(items.reduce((a, x) => a + +x.amount, 0)), fee = +d.v.fee || 0
-        const arch = d.cfee?.linked && d.cfee.arch !== undefined ? +d.cfee.arch : r2(fee - sum)
-        const nextFee = String(r2(arch + sum))
-        if (d.cfee?.linked && JSON.stringify(d.cfee.items) === JSON.stringify(items) && d.v.fee === nextFee) return d
-        return { ...d, br: 2, v: { ...d.v, fee: nextFee }, cfee: { items, show: d.cfee?.show ?? false, linked: true, arch: String(arch) } }
-      })
-    })
-    return () => { live = false }
-  }, [row?.project_id, row?.status, !!doc, consultTick]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { const f = () => { if (document.visibilityState === 'visible') setConsultTick((n) => n + 1) }; document.addEventListener('visibilitychange', f); window.addEventListener('focus', f); return () => { document.removeEventListener('visibilitychange', f); window.removeEventListener('focus', f) } }, [])
   const [ui, setUi] = useState<UI>(UI0)
   const [askPublish, setAskPublish] = useState(false)
   const [err, setErr] = useState('')
@@ -190,10 +167,11 @@ export default function AgreementEditor() {
         if (error) return setErr(error.message)
         nav('/proposals/' + (data as { id: string }).id, { replace: true }); return
       }
-      const { data, error } = await supabase.from('agreements').select('id, title, status, project_id, client_id, doc, doc_hash, sent_at, signed_at, signed_copy, paper_signer').eq('id', id!).single()
+      const { data, error } = await supabase.from('agreements').select('id, title, status, project_id, client_id, doc, doc_hash, sent_at, signed_at, signed_copy, paper_signer, updated_at').eq('id', id!).single()
       if (!live) return
       if (error) return setErr(error.message)
-      const r = data as { id: string; title: string; status: string; project_id: string | null; client_id: string | null; doc: DocState }
+      const r = data as { id: string; title: string; status: string; project_id: string | null; client_id: string | null; doc: DocState; updated_at?: string | null }
+      seen.current = r.updated_at ?? null
       const d = r.doc && r.doc.v ? r.doc : newDoc()
       // The name follows the project name only while nobody has set it by hand (Rename, Duplicate).
       autoTitle.current = r.title === autoName(d) || r.title === 'Untitled proposal'
@@ -213,6 +191,10 @@ export default function AgreementEditor() {
 
   // autosave: debounced while typing, flushed immediately when leaving the page or closing the tab
   const pending = useRef<{ id: string; values: Record<string, unknown> } | null>(null)
+  /** the agreement's updated_at as this editor last saw it: a save only lands if nobody (e.g. the Budget link) changed it since */
+  const seen = useRef<string | null>(null)
+  /** a doc just taken from the server: don't save it straight back */
+  const skipSave = useRef(false)
   const rowRef = useRef(row); rowRef.current = row
   const lastFee = useRef<number | null>(null)
   const token = useRef<string | undefined>(undefined)
@@ -224,8 +206,30 @@ export default function AgreementEditor() {
   const flushNow = async () => {
     const p = pending.current; if (!p) return
     pending.current = null; setSaved('saving')
-    const { error } = await supabase.from('agreements').update(p.values).eq('id', p.id)
+    const save = (values: Record<string, unknown>) => {
+      const q = supabase.from('agreements').update(values).eq('id', p.id)
+      return (seen.current ? q.eq('updated_at', seen.current) : q).select('updated_at')
+    }
+    let { data: rows, error } = await save(p.values)
+    if (!error && seen.current && !(rows ?? []).length) {
+      // changed elsewhere since we loaded it (phases or consultants on the Budget): keep our edits, take the linked parts, save again
+      const { data: srv } = await supabase.from('agreements').select('doc, updated_at, status').eq('id', p.id).single()
+      if (srv && (srv as { status: string }).status === 'draft') {
+        const merged = mergeLinked(p.values.doc as DocState, (srv as { doc: DocState }).doc)
+        seen.current = (srv as { updated_at: string }).updated_at
+        const values = { ...p.values, doc: merged, total_fee: +merged.v.fee || 0 }
+        ;({ data: rows, error } = await save(values))
+        if (!error) { skipSave.current = true; setDoc(merged) }
+      }
+    }
     if (error) { setErr(error.message); setSaved('unsaved'); if (!pending.current) pending.current = p; return }
+    if (rows?.[0]) seen.current = (rows[0] as { updated_at: string }).updated_at
+    // the save may have made the database re-derive the agreement from the project's phases: take that version if nothing new is pending
+    void supabase.from('agreements').select('doc, updated_at').eq('id', p.id).single().then(({ data }) => {
+      const srv = data as { doc: DocState; updated_at: string } | null
+      if (!srv || pending.current || srv.updated_at === seen.current) return
+      seen.current = srv.updated_at; skipSave.current = true; setDoc((cur) => (cur ? mergeLinked(cur, srv.doc) : srv.doc))
+    })
     if (!pending.current) setSaved('saved')
     setRow((r) => (r && r.id === p.id ? { ...r, title: p.values.title as string } : r))
     // a linked project's percentage phases follow this agreement's fee
@@ -245,11 +249,24 @@ export default function AgreementEditor() {
   }
   useEffect(() => {
     if (!doc || !row || !loaded.current || row.status !== 'draft') return // published agreements are locked
+    if (skipSave.current) { skipSave.current = false; return }
     pending.current = { id: row.id, values: payload(doc, row.title) }
     setSaved('unsaved')
     const t = setTimeout(flushNow, 900)
     return () => clearTimeout(t)
   }, [doc, row?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // back on this tab: if the Budget changed the agreement meanwhile (and nothing here is unsaved), show the new version
+  useEffect(() => {
+    const refresh = async () => {
+      if (document.visibilityState !== 'visible' || pending.current || !rowRef.current || rowRef.current.status !== 'draft') return
+      const { data } = await supabase.from('agreements').select('doc, updated_at').eq('id', rowRef.current.id).single()
+      const srv = data as { doc: DocState; updated_at: string } | null
+      if (!srv || pending.current || srv.updated_at === seen.current) return
+      seen.current = srv.updated_at; skipSave.current = true; setDoc(srv.doc)
+    }
+    document.addEventListener('visibilitychange', refresh); window.addEventListener('focus', refresh)
+    return () => { document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh) }
+  }, [])
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushOnExit() }
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -785,6 +802,39 @@ function ExcludedEditor({ doc, up, ui, patchUi }: { doc: DocState; up: OutlinePr
   </>
 }
 
+/** Take a phase out of the agreement: switch it off, drop its dollars from the total, and re-spread the fee by phase
+ *  over the phases that stay (their dollars don't change). Used by × in 6.2 and by unticking a phase in 2.11. */
+function leaveOutKey(d: DocState, k: string) {
+  const rows = phaseRows(d).filter((r) => r.p.on)
+  const nameOf = (c: string) => rows.find((r) => r.key === c)?.name ?? PHN.find(([x]) => x === c)?.[1] ?? c
+  if (k.startsWith('x:')) { const x = d.xph?.find((y) => 'x:' + y.id === k); if (x) x.on = false } else if (d.ph[k]) d.ph[k].on = false
+  if (!d.split || !(+(d.split[k] ?? 0) > 0)) return
+  const onCodes = rows.map((r) => r.key)
+  const T = +d.v.fee || 0
+  const amts = Object.fromEntries(onCodes.map((c) => [c, T * (+(d.split?.[c] ?? 0) || 0) / 100]))
+  const rest = onCodes.filter((c) => c !== k)
+  const nt = Math.round(rest.reduce((a, c) => a + amts[c], 0) * 100) / 100
+  d.v.fee = String(nt)
+  d.split = Object.fromEntries(rest.map((c) => [c, String(nt ? Math.round(amts[c] / nt * 1e8) / 1e6 : 0)]))
+  if (d.cfee?.linked) d.cfee.arch = String(Math.round((nt - d.cfee.items.reduce((a, x) => a + (+x.amount || 0), 0)) * 100) / 100)
+  d.pay = d.pay.map((p) => { const ps = (p.phases ?? []).filter((c) => c !== k); return { ...p, phases: ps, phase: ps.length ? ps.map(nameOf).join(', ') : p.phase,
+    pct: ps.length ? String(Math.round(ps.reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 10000) / 10000) : p.pct } })
+    .filter((p) => !(p.phases && p.phases.length === 0 && (p.phase === nameOf(k) || !p.phase)))
+  if (!d.pay.length) d.pay = rest.map((c, i) => ({ label: `Payment ${i + 1}`, due: `Due at completion of ${nameOf(c)}`, phase: nameOf(c), pct: d.split![c], phases: [c] }))
+  d.detached = true
+}
+
+/** After the Budget changed this agreement (database link), keep the editor's own edits and take the linked parts from the server. */
+function mergeLinked(local: DocState, server: DocState): DocState {
+  const out: DocState = JSON.parse(JSON.stringify(local))
+  out.split = server.split; out.pay = server.pay; out.v = { ...out.v, fee: server.v.fee }; if (server.cfee) out.cfee = server.cfee
+  Object.keys(server.ph ?? {}).forEach((k) => { out.ph[k] = { ...(out.ph[k] ?? server.ph[k]), on: server.ph[k].on } })
+  const sx = server.xph ?? [], lx = out.xph ?? []
+  out.xph = [...lx.map((x) => { const s2 = sx.find((y) => y.id === x.id); return s2 ? { ...x, on: s2.on, name: s2.name } : x }), ...sx.filter((y) => !lx.some((x) => x.id === y.id))]
+  if (server.br) out.br = server.br
+  return out
+}
+
 /** 2.11 phases: compact rows (grab handle to reorder, tick to include, click to open the details). */
 function PhasesEditor({ doc, up }: { doc: DocState; up: OutlineProps['up'] }) {
   const [open, setOpen] = useState('')
@@ -830,7 +880,7 @@ function PhasesEditor({ doc, up }: { doc: DocState; up: OutlineProps['up'] }) {
             onDrop={(e) => { e.preventDefault(); if (drag && drag.key !== r.key) move(drag.key, r.key, drag.below); setDrag(null); grab.current = '' }}>
             <div className="ag-ph-head">
               <span className="ag-ph-grab" title="Drag to reorder" aria-hidden="true" onMouseDown={() => { grab.current = r.key }} onMouseUp={() => { grab.current = '' }}>⠿</span>
-              <input type="checkbox" aria-label={`Include ${r.name}`} checked={p.on} onChange={(e) => set('on', e.target.checked)} />
+              <input type="checkbox" aria-label={`Include ${r.name}`} checked={p.on} onChange={(e) => { if (e.target.checked) set('on', true); else up((d) => { leaveOutKey(d, r.key) }) }} />
               <button type="button" className="ag-ph-name" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? '' : r.key)}>
                 <span className="ag-ph-num">{r.label ? r.label.replace('2.11.', '') : '—'}</span>
                 <span className="ag-ph-title">{r.name}{r.ab && <span className="muted"> ({r.ab})</span>}{r.x !== undefined && <span className="ag-ph-tag">custom</span>}</span>
@@ -922,20 +972,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
       if (d.split && codes.length) d.pay[i].pct = String(pctOf(codes))
     })
     // leave a phase out of this agreement: the total drops by that phase's dollars; the other phases keep theirs
-    const leaveOut = (k: string) => up((d) => {
-      const T = +d.v.fee || 0
-      const amts = Object.fromEntries(onCodes.map((c) => [c, T * (+(d.split?.[c] ?? 0) || 0) / 100]))
-      const rest = onCodes.filter((c) => c !== k)
-      const nt = Math.round(rest.reduce((a, c) => a + amts[c], 0) * 100) / 100
-      d.v.fee = String(nt)
-      d.split = Object.fromEntries(rest.map((c) => [c, String(nt ? Math.round(amts[c] / nt * 1e6) / 1e4 : 0)]))
-      if (k.startsWith('x:')) { const x = d.xph?.find((y) => 'x:' + y.id === k); if (x) x.on = false } else d.ph[k].on = false
-      d.pay = d.pay.map((p) => { const ps = (p.phases ?? []).filter((c) => c !== k); return { ...p, phases: ps, phase: ps.length ? ps.map(nameOf).join(', ') : p.phase,
-        pct: ps.length ? String(Math.round(ps.reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 100) / 100) : p.pct } })
-        .filter((p) => !(p.phases && p.phases.length === 0 && (p.phase === nameOf(k) || !p.phase)))
-      if (!d.pay.length) d.pay = rest.map((c, i) => ({ label: `Payment ${i + 1}`, due: `Due at completion of ${nameOf(c)}`, phase: nameOf(c), pct: d.split![c], phases: [c] }))
-      d.detached = true
-    })
+    const leaveOut = (k: string) => up((d) => { leaveOutKey(d, k) })
     const clash = onCodes.filter((k) => heldCtx.codes.includes(k))
     const covered = new Set(doc.pay.flatMap((p) => p.phases ?? []))
     const uncovered = split ? onCodes.filter((k) => (+split[k] || 0) > 0 && !covered.has(k)) : []

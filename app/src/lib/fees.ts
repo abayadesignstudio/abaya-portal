@@ -15,7 +15,9 @@ export const contractFee = (ags: LinkedAgreement[]) => ags.length ? round2(ags.r
 
 /** Re-price percentage phases of a project from its agreements' total. Returns how many phases changed. */
 export async function syncPctPhases(projectId: string, total?: number | null) {
-  const t = total === undefined ? contractFee(await linkedAgreements(projectId)) : total
+  const ags = await linkedAgreements(projectId)
+  if (ags.some((g) => g.status === 'draft' && hasFeeSplit(g))) return 0 // linked: the database keeps the phase fees exact (0074)
+  const t = total === undefined ? contractFee(ags) : total
   if (t === null) return 0
   const { data } = await supabase.from('phases').select('id, fee, fee_pct').eq('project_id', projectId).not('fee_pct', 'is', null)
   let n = 0
