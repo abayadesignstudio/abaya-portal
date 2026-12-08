@@ -1,4 +1,5 @@
 import ObjectiveC
+import Security
 import SwiftUI
 import UIKit
 import WebKit
@@ -42,6 +43,8 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');})();
         """
         config.userContentController.addUserScript(WKUserScript(source: lock, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        // Garmin refuses token requests from the sync server's cloud host, so the phone asks for the token itself.
+        config.userContentController.addScriptMessageHandler(GarminBridge(), contentWorld: .page, name: "garmin")
         web = WKWebView(frame: view.bounds, configuration: config)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
@@ -191,4 +194,68 @@ extension WKWebView {
         content.inputAssistantItem.leadingBarButtonGroups = []
         content.inputAssistantItem.trailingBarButtonGroups = []
     }
+}
+
+// MARK: Garmin token bridge
+// The page asks the phone for a Garmin access token; the phone sends the request from its own connection, which Garmin
+// accepts. The Personal API key is typed once in Settings and kept in this phone's keychain. It is never sent back to the page.
+// Only the app's own pages (https://jabaya.me, main frame) may use the bridge.
+final class GarminBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private let tokenURL = URL(string: "https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token")!
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, origin.protocol == "https", insideHosts.contains(origin.host.lowercased()) else {
+            replyHandler(nil, "not allowed"); return
+        }
+        guard let body = message.body as? [String: Any], let action = body["action"] as? String else {
+            replyHandler(nil, "bad request"); return
+        }
+        switch action {
+        case "status":
+            replyHandler(["hasKey": GarminKey.read() != nil], nil)
+        case "setKey":
+            let key = (body["key"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !key.isEmpty, key.count < 4096 else { replyHandler(nil, "empty key"); return }
+            replyHandler(["ok": GarminKey.save(key)], nil)
+        case "clearKey":
+            GarminKey.delete(); replyHandler(["ok": true], nil)
+        case "token":
+            guard let key = GarminKey.read() else { replyHandler(nil, "no key on this iPhone"); return }
+            var req = URLRequest(url: tokenURL, timeoutInterval: 20)
+            req.httpMethod = "POST"
+            req.setValue("ApiKey \(key)", forHTTPHeaderField: "Authorization")
+            URLSession.shared.dataTask(with: req) { data, response, error in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                DispatchQueue.main.async {
+                    if let error { replyHandler(nil, error.localizedDescription) }
+                    else { replyHandler(["status": status, "body": String(text.prefix(20000))], nil) }
+                }
+            }.resume()
+        default:
+            replyHandler(nil, "unknown action")
+        }
+    }
+}
+
+enum GarminKey {
+    private static let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                              kSecAttrService as String: "me.jabaya.health.garmin",
+                                              kSecAttrAccount as String: "personal-api-key"]
+    static func read() -> String? {
+        var q = base; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    static func save(_ key: String) -> Bool {
+        delete()
+        var q = base
+        q[kSecValueData as String] = Data(key.utf8)
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+    static func delete() { SecItemDelete(base as CFDictionary) }
 }
