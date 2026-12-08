@@ -40,6 +40,8 @@ export type DocState = {
   phOrder?: string[]
   /** 2: line breaks and blank lines print as typed (set on every edit from Dec 8, 2026; older signed agreements keep their layout) */
   br?: number
+  /** consultant fees included in the total fee (e.g. MEP, Structural). show: itemize them under 6.2; otherwise they're lumped into the total. */
+  cfee?: { items: { label: string; amount: string }[]; show: boolean }
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>
   /** 'standard' (default): general clauses use the firm's standard wording and can't be edited or omitted here.

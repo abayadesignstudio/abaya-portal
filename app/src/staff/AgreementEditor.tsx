@@ -603,6 +603,38 @@ function OutlineResizer() {
   return <div className={'ag-out-resize' + (active ? ' is-active' : '')} role="separator" aria-orientation="vertical" aria-label="Resize outline" title="Drag to resize" onPointerDown={start} onDoubleClick={() => { setOutW(460); try { localStorage.removeItem(OUT_W) } catch { /* storage unavailable */ } }} />
 }
 
+/** 6.2: consultant fees (MEP, Structural…) that are part of the total fee — itemized under the schedule, or lumped in. */
+function ConsultantFees({ doc, up, fee }: { doc: DocState; up: OutlineProps['up']; fee: number }) {
+  const cf = doc.cfee ?? { items: [], show: false }
+  const sum = Math.round(cf.items.reduce((a, x) => a + (+x.amount || 0), 0) * 100) / 100
+  const ensure = (d: DocState) => { if (!d.cfee) d.cfee = { items: [], show: false }; return d.cfee }
+  const add = (label: string) => up((d) => { ensure(d).items.push({ label, amount: '' }) })
+  const have = (l: string) => cf.items.some((x) => x.label === l)
+  return (
+    <div className="ag-split">
+      <strong style={{ fontSize: 14 }}>Consultant fees</strong>
+      <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Part of the total fee above. Itemize them in 6.2, or keep them lumped into the total.</p>
+      <div className="ag-seg" role="group" aria-label="Consultant fees in the agreement" style={{ alignSelf: 'flex-start' }}>
+        <button type="button" aria-pressed={!cf.show} onClick={() => up((d) => { ensure(d).show = false })}>Lumped into total</button>
+        <button type="button" aria-pressed={cf.show} onClick={() => up((d) => { ensure(d).show = true })}>Show in 6.2</button>
+      </div>
+      {cf.items.map((x, i) => (
+        <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 110px 24px', gap: 8, alignItems: 'center' }}>
+          <input className="input" aria-label={`Consultant ${i + 1}`} value={x.label} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d).items[i].label = val }) }} />
+          <input className="input num" aria-label={`${x.label} fee`} type="number" min={0} step={50} placeholder="$" value={x.amount} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d).items[i].amount = val }) }} />
+          <button type="button" className="ag-x" aria-label={`Remove ${x.label}`} onClick={() => up((d) => { ensure(d).items.splice(i, 1) })}>×</button>
+        </div>))}
+      <div className="row" style={{ gap: 6 }}>
+        {!have('MEP Engineering') && <button type="button" className="btn small secondary" onClick={() => add('MEP Engineering')}>+ MEP</button>}
+        {!have('Structural Engineering') && <button type="button" className="btn small secondary" onClick={() => add('Structural Engineering')}>+ Structural</button>}
+        <button type="button" className="btn small secondary" onClick={() => add('Consultant')}>+ Other</button>
+      </div>
+      {cf.items.length > 0 && <div className="ag-split-total" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
+        <span>Consultants {money(sum)} · Architect’s services</span><span className="num" style={{ color: sum > fee ? RED : undefined }}>{money(fee - sum)}</span></div>}
+      {sum > fee && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>The consultant fees are more than the total fee. Raise the total to include them.</p>}
+    </div>)
+}
+
 /** An editable area: read-only until Edit; Save closes it (changes save as you type). */
 function EditBox({ label, children }: { label: string; children: ReactNode }) {
   const [on, setOn] = useState(false)
@@ -806,6 +838,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     const uncovered = split ? onCodes.filter((k) => (+split[k] || 0) > 0 && !covered.has(k)) : []
     return <>
       <Field id="ag-fee" label="Total fee ($)"><input id="ag-fee" type="number" min={0} step={50} className="input" value={v.fee} onChange={setV('fee')} /></Field>
+      <ConsultantFees doc={doc} up={up} fee={fee} />
 
       {(doc.source || doc.detached) && <div className={'ag-source' + (doc.detached ? ' off' : '')}>
         {doc.detached
@@ -982,6 +1015,9 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
           <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right', color: model.pctSum === 100 ? undefined : RED }}>{model.pctSum}%</div>
           <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right' }}>{money(fee)}</div>
         </div>
+        {(() => { const its = (doc.cfee?.show ? doc.cfee.items : []).filter((x) => x.label.trim() && +x.amount > 0); if (!its.length) return null
+          const sum = its.reduce((a, x) => a + (+x.amount || 0), 0)
+          return <p style={{ margin: 0, padding: '6px 8px', borderBottom: '1px solid #000' }}>The Total Fee includes {its.map((x) => `${x.label.trim()}, ${money(+x.amount)}`).join('; ')}; and the Architect’s services, {money(fee - sum)}.</p> })()}
       </div>)
     if (c.kind === 'dispute') return <>
       {(v.dispute === 'a' || draft) && <p style={{ paddingLeft: 28, ...struck(v.dispute === 'a') }}>{v.dispute === 'a' ? '☒' : '☐'} (a) Arbitration: by binding arbitration administered by the AAA in accordance with the AAA Construction Industry Arbitration Rules in effect on the date of the request for arbitration; or</p>}
