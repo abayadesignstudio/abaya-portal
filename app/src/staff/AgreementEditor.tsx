@@ -1117,8 +1117,9 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
   const runsOf = (c: CView): Run[] => c.added ? tok(c.cur, br2).map((t) => ({ t, k: 'add' as const })) : c.modified ? diff(c.std, c.cur, br2) : tok(c.cur, br2).map((t) => ({ t, k: 'same' as const }))
   const pad = (segs: Seg[]) => /^\([a-z]\)/.test(segs.map((s) => s.t).join('').trim()) ? 28 : 0
   const fee = model.fee
-  /** a payment's dollars: the sum of its phases' shares of the fee (exact), else its % of the fee */
-  const payAmount = (p: { pct: string; phases?: string[] }) => p.phases?.length && doc.split
+  /** a payment's dollars: in a chip-built schedule the sum of its phases' shares of the fee (exact); otherwise its % of the fee */
+  const chipBuilt = doc.pay.length > 0 && doc.pay.every((x) => (x.phases?.length ?? 0) > 0) // every row built from phase chips (else hand-written: its % rules)
+  const payAmount = (p: { pct: string; phases?: string[] }) => chipBuilt && p.phases?.length && doc.split
     ? Math.round(p.phases.reduce((a, k) => a + fee * (+(doc.split?.[k] ?? 0) || 0) / 100, 0) * 100) / 100
     : fee * (+p.pct || 0) / 100
   const struck = (on: boolean) => (on ? {} : { color: RED, textDecoration: 'line-through', textDecorationColor: RED })
