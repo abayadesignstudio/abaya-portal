@@ -10,7 +10,7 @@ import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, numberedPhases, FIRM_LE
 import LogoField, { loadFirmLogo } from './LogoField'
 import FillablePanel from './FillablePanel'
 import SignatureField from './SignatureField'
-import TypePicker, { typeNames, AGREEMENT_TYPES } from './TypePicker'
+import TypePicker, { typeNames, useAgreementTypes } from './TypePicker'
 import ProjectLink from './ProjectLink'
 import { measureLayout } from './fillablePdf'
 import { agreementFileName, printFileName } from '../lib/printTitle'
@@ -423,6 +423,7 @@ function Field({ id, label, children, hint }: { id: string; label: string; child
 }
 
 function Outline({ doc, model, ui, patchUi, up, setV, firmLogo, setFirmLogo }: OutlineProps) {
+  const agTypes = useAgreementTypes()
   const v = doc.v
   const inp = (k: string, label: string, type = 'text') => <Field id={'ag-' + k} label={label}><input id={'ag-' + k} type={type} className="input" value={v[k] ?? ''} onChange={setV(k)} /></Field>
   const ta = (k: string, label: string, rows = 3, hint?: string) => <Field id={'ag-' + k} label={label} hint={hint}><textarea id={'ag-' + k} className="input" rows={rows} value={v[k] ?? ''} onChange={setV(k)} /></Field>
@@ -459,7 +460,7 @@ function Outline({ doc, model, ui, patchUi, up, setV, firmLogo, setFirmLogo }: O
           {inp('projAddr', 'Project address')}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {inp('projSize', 'Size')}
-            <Field id="ag-pt" label="Type"><TypePicker id="ag-pt" options={AGREEMENT_TYPES} value={v.projType ?? ''} onChange={(t) => up((d) => { d.v.projType = t })} /></Field>
+            <Field id="ag-pt" label="Type"><TypePicker id="ag-pt" options={agTypes} value={v.projType ?? ''} onChange={(t) => up((d) => { d.v.projType = t; d.v.projTypeText = agTypes.filter(([c]) => t.split(',').includes(c)).map(([, n]) => n).join(', ') })} /></Field>
           </div>
           {inp('signer', 'Architect signature line')}
           <SignatureField value={v.archSig ?? ''} onChange={(u) => up((d) => { if (u) d.v.archSig = u; else delete d.v.archSig })} />
@@ -1035,7 +1036,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
       <p className="ag-hd" style={{ margin: '0 0 4px', fontWeight: 700 }}>Project:</p>
       <table className="ag-box" style={{ fontSize: 12.5, maxWidth: 520 }}><tbody>
         <tr><td className="k">Name:</td><td>{v.projName}</td></tr><tr><td className="k">Address:</td><td>{v.projAddr}</td></tr>
-        <tr><td className="k">Size:</td><td>{v.projSize}</td></tr><tr><td className="k">Type:</td><td>{typeNames(v.projType)}</td></tr>
+        <tr><td className="k">Size:</td><td>{v.projSize}</td></tr><tr><td className="k">Type:</td><td>{v.projTypeText || typeNames(v.projType)}</td></tr>
       </tbody></table>
 
       <h2 style={{ margin: '30px 0 8px', paddingTop: 14, borderTop: RULE, textAlign: 'center', fontSize: 13 }}>TABLE OF CONTENTS</h2>

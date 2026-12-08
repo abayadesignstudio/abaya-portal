@@ -1,15 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
+import { supabase } from '../lib/supabase'
 
 // Project type(s) for the agreement: one, two or all three. Stored as comma-separated codes, e.g. "S,FO".
 /** Project categories (the database's project_category list). */
 export const TYPE_OPTIONS: [string, string][] = [['S', 'Shell'], ['FO', 'Interior Finish-Out'], ['CON', 'Consultation']]
-/** Agreement cover types: the categories plus wording-only types, each filed under a category on the project. */
-export const AGREEMENT_TYPES: [string, string][] = [['S', 'Shell'], ['FO', 'Interior Finish-Out'], ['PFO', 'Partial Interior Finish-Out'], ['CON', 'Consultation']]
-const FILED_AS: Record<string, string> = { PFO: 'FO' }
+/** Agreement cover types added in Settings: each is saved on a project as its "filed" category. */
+export type AgreementType = { code: string; name: string; filed: string }
+export const DEFAULT_AGREEMENT_TYPES: AgreementType[] = [{ code: 'PFO', name: 'Partial Interior Finish-Out', filed: 'FO' }]
+let custom: AgreementType[] = DEFAULT_AGREEMENT_TYPES
+const listeners = new Set<() => void>()
+/** Loads the firm's agreement types (Settings → Agreement types). Keeps the defaults if they can't be read. */
+export async function loadAgreementTypes() {
+  const { data, error } = await supabase.from('firm_settings').select('agreement_types').eq('id', 1).maybeSingle()
+  const list = (data as { agreement_types?: AgreementType[] } | null)?.agreement_types
+  if (!error && Array.isArray(list)) { custom = list.filter((t) => t && t.code && t.name); listeners.forEach((f) => f()) }
+}
+export function setAgreementTypesCache(list: AgreementType[]) { custom = list; listeners.forEach((f) => f()) }
+const allTypes = (): [string, string][] => [...TYPE_OPTIONS, ...custom.filter((t) => !TYPE_OPTIONS.some(([c]) => c === t.code)).map((t): [string, string] => [t.code, t.name])]
+/** Type options for an agreement's cover: the project categories plus the firm's added types. */
+export function useAgreementTypes() {
+  const [, bump] = useState(0)
+  useEffect(() => { const f = () => bump((n) => n + 1); listeners.add(f); void loadAgreementTypes(); return () => { listeners.delete(f) } }, [])
+  return allTypes()
+}
 const codesIn = (v: string | undefined, opts: [string, string][]) => (v ?? '').split(',').map((x) => x.trim()).filter((x) => opts.some(([c]) => c === x))
-/** project categories for a type value (agreement-only types map to their category) */
-export const typeCodes = (v: string | undefined) => [...new Set(codesIn(v, AGREEMENT_TYPES).map((c) => FILED_AS[c] ?? c))].filter((c) => TYPE_OPTIONS.some(([k]) => k === c))
-export const typeNames = (v: string | undefined) => AGREEMENT_TYPES.filter(([c]) => codesIn(v, AGREEMENT_TYPES).includes(c)).map(([, n]) => n).join(', ')
+/** project categories for a type value (added types map to the category they're filed as) */
+export const typeCodes = (v: string | undefined) => [...new Set(codesIn(v, allTypes()).map((c) => custom.find((t) => t.code === c)?.filed ?? c))].filter((c) => TYPE_OPTIONS.some(([k]) => k === c))
+export const typeNames = (v: string | undefined) => allTypes().filter(([c]) => codesIn(v, allTypes()).includes(c)).map(([, n]) => n).join(', ')
 
 export default function TypePicker({ id, value, onChange, options = TYPE_OPTIONS }: { id: string; value: string; onChange: (v: string) => void; options?: [string, string][] }) {
   const [open, setOpen] = useState(false)

@@ -9,6 +9,7 @@ import './admin.css'
 import RowMenu from '../components/RowMenu'
 import QrCode from '../components/QrCode'
 import InvoiceTemplates from './InvoiceTemplates'
+import { TYPE_OPTIONS, setAgreementTypesCache, type AgreementType } from './TypePicker'
 
 type FS = { consultant_multiplier: number; digest_time: string; digest_enabled: boolean; reminder_days: number[]; late_rate_monthly: number; firm_name: string | null; address: string | null; phone: string | null; billing_email: string | null; check_payee: string | null
   wire_bank_name: string | null; wire_bank_address: string | null; wire_account_name: string | null; wire_routing: string | null; wire_account: string | null; wire_swift: string | null; wire_notes: string | null
@@ -33,6 +34,7 @@ export default function Settings() {
             <FirmSettings admin />
             <OnlinePayments />
             <InvoiceTemplates />
+            <AgreementTypes />
             <BillableRates />
             <People me={profile!.id} />
           </> : <p className="card pad muted" style={{ margin: 0 }}>The firm details, online payments, billable rates and people are set by an admin.</p>}
@@ -272,4 +274,57 @@ function People({ me }: { me: string }) {
       </>}
     </section>
   )
+}
+
+/** Extra choices for an agreement cover's Type (Settings → Agreement types). Each is saved on a project as one of the fixed categories. */
+function AgreementTypes() {
+  const [list, setList] = useState<AgreementType[] | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [name, setName] = useState(''); const [filed, setFiled] = useState('FO')
+  const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
+  useEffect(() => {
+    void supabase.from('firm_settings').select('agreement_types').eq('id', 1).maybeSingle().then(({ data, error }) => {
+      if (error) { setMissing(true); setList([]); return }
+      setList(((data as { agreement_types?: AgreementType[] } | null)?.agreement_types) ?? [])
+    })
+  }, [])
+  if (!list) return <p className="muted">Loading…</p>
+  const save = async (next: AgreementType[], ok: string) => {
+    setMsg(''); setErr('')
+    const r = await supabase.from('firm_settings').update({ agreement_types: next }).eq('id', 1)
+    if (r.error) return setErr(r.error.message)
+    setList(next); setAgreementTypesCache(next); setMsg(ok)
+  }
+  const add = (e: React.FormEvent) => {
+    e.preventDefault()
+    const n = name.trim(); if (!n) return setErr('Name the type.')
+    if ([...TYPE_OPTIONS.map(([, x]) => x), ...list.map((t) => t.name)].some((x) => x.toLowerCase() === n.toLowerCase())) return setErr('That type already exists.')
+    let code = n.split(/\s+/).map((w) => w[0]).join('').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 5) || 'T'
+    const taken = new Set([...TYPE_OPTIONS.map(([c]) => c), ...list.map((t) => t.code)])
+    if (taken.has(code)) { let i = 2; while (taken.has(code + i)) i++; code += i }
+    void save([...list, { code, name: n, filed }], `Added ${n}.`).then(() => setName(''))
+  }
+  const catName = (c: string) => TYPE_OPTIONS.find(([k]) => k === c)?.[1] ?? c
+  return (
+    <div className="card pad stack">
+      <h2>Agreement types</h2>
+      <p className="muted" style={{ margin: 0 }}>Extra choices for the Type line on an agreement’s cover. Shell, Interior Finish-Out and Consultation are built in. On the project, each added type is filed under the category you pick.</p>
+      {missing ? <p className="err" role="alert">Agreement types aren’t set up in the database yet (migration 0070).</p> : <>
+        {list.length === 0 ? <p className="muted" style={{ margin: 0 }}>No added types.</p> :
+          <table className="tbl"><thead><tr><th>Type</th><th>Code</th><th>Filed on the project as</th><th /></tr></thead>
+            <tbody>{list.map((t, i) => <tr key={t.code}>
+              <td><input className="input" aria-label={`Name of ${t.name}`} value={t.name} onChange={(e) => setList(list.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} onBlur={() => void save(list, 'Saved.')} /></td>
+              <td className="muted">{t.code}</td>
+              <td><select className="input" aria-label={`${t.name} filed as`} value={t.filed} onChange={(e) => void save(list.map((x, j) => j === i ? { ...x, filed: e.target.value } : x), 'Saved.')}>{TYPE_OPTIONS.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></td>
+              <td><RowMenu label={`Actions for ${t.name}`} items={[{ label: 'Remove', danger: true, onSelect: () => void save(list.filter((_, j) => j !== i), `Removed ${t.name}. Agreements that already use it keep their wording.`) }]} /></td>
+            </tr>)}</tbody></table>}
+        <form onSubmit={add} className="row" style={{ alignItems: 'flex-end', gap: 8 }}>
+          <div style={{ flex: 1, minWidth: 180 }}><label className="l" htmlFor="at-n">New type</label><input id="at-n" className="input" placeholder="e.g. Tenant Improvement" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div><label className="l" htmlFor="at-f">Filed as</label><select id="at-f" className="input" value={filed} onChange={(e) => setFiled(e.target.value)}>{TYPE_OPTIONS.map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select></div>
+          <button className="btn">Add</button>
+        </form>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>Project categories stay {TYPE_OPTIONS.map(([c]) => catName(c)).join(', ')}; filters and project-number colours use those.</p>
+      </>}
+      {msg && <p className="muted" role="status" style={{ margin: 0 }}>{msg}</p>}{err && <p className="err" role="alert" style={{ margin: 0 }}>{err}</p>}
+    </div>)
 }
