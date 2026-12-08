@@ -14,7 +14,7 @@ private struct Report: Identifiable { let id: String, reporter: String, reason: 
 /// A post or note the server is keeping for 30 days after it was deleted.
 struct Binned: Identifiable { let id: String, note: Bool, user: String, by: String?, text: String, deleted: Date, kind: String }
 
-private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin; var id: String { rawValue } }
+private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin, guests; var id: String { rawValue } }
 
 final class SettingsModel: ObservableObject {
     @Published var me = Me()
@@ -203,9 +203,10 @@ struct SettingsScreen: View {
                         GroupRow(icon: "mute", label: "Blocked members", action: { sheet = .mutes }) { HStack(spacing: 8) { CountText(n: m.mutes.count); Chevron() } }
                         if m.admin { GroupLine(); GroupRow(icon: "flag", label: "Reports", action: { sheet = .reports }) { HStack(spacing: 8) { LikeBadge(n: m.reports.count); Chevron() } } }
                         if m.admin { GroupLine(); GroupRow(icon: "calendar", label: "Seasonal header", action: { sheet = .seasons }) { Chevron() } }
+                        if m.admin { GroupLine(); GroupRow(icon: "members", label: "Concert tickets", action: { sheet = .guests }) { Chevron() } }
                     }
                     .padding(.top, 12)
-                    if m.admin { Text("Reports and the seasonal header are shown to administrators only.").font(.sans(12)).foregroundStyle(T.muted).padding(.horizontal, 30).padding(.top, 6) }
+                    if m.admin { Text("Reports, the seasonal header and the concert guest list are shown to administrators only.").font(.sans(12)).foregroundStyle(T.muted).padding(.horizontal, 30).padding(.top, 6) }
                     Card14 {
                         GroupRow(icon: "link", label: "Open the classic site", action: { openInApp(URL(string: "https://lotmstudy.org/?classic=1")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
                         GroupRow(icon: "link", label: "Terms of Use", action: { openInApp(URL(string: "https://lotmstudy.org/terms")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
@@ -265,6 +266,7 @@ struct SettingsScreen: View {
         case .reports: ReportsSheet(m: m, people: feed.people) { id in sheet = nil; feed.open(id, false) }
         case .seasons: SeasonsSheet(auth: { await feed.auth() })
         case .bin: BinSheet(m: m, people: feed.people)
+        case .guests: GuestsSheet(auth: { await feed.auth() })
         }
     }
 }
@@ -496,6 +498,62 @@ private struct BinSheet: View {
         if !b.note, b.user != m.feed?.me { s += " · by \(people[b.user]?.name ?? "a member")" }
         if let by = b.by, by != b.user { s += " · removed by \(people[by]?.name ?? "an administrator")" }
         return s
+    }
+}
+
+/// Administrators: who has reserved concert tickets, with name and email (the server's concert_guests()).
+private struct GuestsSheet: View {
+    struct Guest: Identifiable { let id: Int, name: String, email: String, tickets: Int, reserved: Date, member: String? }
+    let auth: () async -> SupaAuth?
+    @State private var rows: [Guest]?
+    @State private var title = "Concert tickets", when: Date?
+    @State private var err: String?
+    @State private var copied = false
+    var body: some View {
+        SheetBody {
+            Text(title).font(.serif(20, .semibold)).foregroundStyle(T.ink).padding(.horizontal, 4)
+            if let when { Text(when.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute())).font(.sans(13)).foregroundStyle(T.muted).padding(.horizontal, 4) }
+            if let err { Text(err).font(.sans(14)).foregroundStyle(T.danger).padding(.horizontal, 4).padding(.top, 8) }
+            else if let rows {
+                let total = rows.reduce(0) { $0 + $1.tickets }
+                Text("\(total) \(total == 1 ? "ticket" : "tickets") reserved by \(rows.count) \(rows.count == 1 ? "person" : "people")").font(.sans(14, .semibold)).foregroundStyle(T.ink).padding(.horizontal, 4).padding(.vertical, 8)
+                Card14 {
+                    if rows.isEmpty { Text("No one has reserved tickets yet.").font(.sans(15)).foregroundStyle(T.muted).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { k, g in
+                        if k > 0 { GroupLine() }
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(g.name.isEmpty ? "(no name)" : g.name).font(.sans(15, .semibold)).foregroundStyle(T.ink)
+                                if g.email.isEmpty { Text("no email").font(.sans(13)).foregroundStyle(T.muted) }
+                                else if let u = URL(string: "mailto:\(g.email)") { Link(g.email, destination: u).font(.sans(13)).foregroundStyle(T.muted).textSelection(.enabled) }
+                                if let mem = g.member, mem != g.name { Text("Member: \(mem)").font(.sans(12)).foregroundStyle(T.muted) }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("\(g.tickets)").font(.sans(17, .bold)).foregroundStyle(T.ink)
+                                Text(g.reserved.formatted(.dateTime.month(.abbreviated).day())).font(.sans(11)).foregroundStyle(T.muted)
+                            }
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                    }
+                }
+                if !rows.isEmpty {
+                    Button(copied ? "Copied" : "Copy all emails") {
+                        UIPasteboard.general.string = Array(Set(rows.map(\.email).filter { !$0.isEmpty })).sorted().joined(separator: ", "); Haptic.tap(); copied = true
+                    }.buttonStyle(SolidButton(ghost: true, h: 44)).padding(.top, 12)
+                }
+            } else { Text("Loading…").font(.sans(15)).foregroundStyle(T.muted).padding(.horizontal, 4).padding(.top, 8) }
+        }
+        .task { await load() }
+    }
+    @MainActor private func load() async {
+        guard let a = await auth() else { err = "You’re signed out."; return }
+        do {
+            let d = try await Supa(a: a).req("POST", "/rest/v1/rpc/concert_guests", json: [String: Any]())
+            let xs = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []
+            if let e = xs.first(where: { $0["event_title"] is String }) { title = e["event_title"] as? String ?? title; when = (e["starts_at"] as? String).map { parseDate($0) } }
+            rows = xs.enumerated().map { k, x in Guest(id: k, name: x["name"] as? String ?? "", email: x["email"] as? String ?? "", tickets: x["tickets"] as? Int ?? 0,
+                                                       reserved: parseDate(x["reserved_at"]), member: x["member"] as? String) }
+        } catch { err = "Couldn’t load the guest list: \(error.localizedDescription)" }
     }
 }
 
