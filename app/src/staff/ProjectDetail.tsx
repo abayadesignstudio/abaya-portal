@@ -1,6 +1,6 @@
 import ConsultantFee from '../components/ConsultantFee'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import TypePicker, { typeCodes } from './TypePicker'
+import TypePicker, { typeCodes, typeList, projectTypeValue, typeName } from './TypePicker'
 import Avatar from '../components/Avatar'
 import RowMenu from '../components/RowMenu'
 import ContactForm from '../components/ContactForm'
@@ -26,7 +26,7 @@ import { sortPhases, fmtDate, signedPhotoUrls, uid, extOf,
 
 export type Phase = { id: string; code: string; sort?: number | null; name?: string | null; billing?: string; parent_phase_id?: string | null; service_id?: string | null; fee: number; fee_pct: number | null; status: string; start_date: string | null; end_date: string | null; meetings_included: number | null }
 type Entry = { phase_id: string | null; profile_id: string; minutes: number; profiles: { full_name: string | null; bill_rate: number | null } | null }
-export type Project = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; sector: string | null; address: string | null; next_milestone: string | null; client_id: string | null; clients: { name: string } | null; outside_firm?: boolean }
+export type Project = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; types?: string[] | null; sector: string | null; address: string | null; next_milestone: string | null; client_id: string | null; clients: { name: string } | null; outside_firm?: boolean }
 export type Inv = { id: string; number: string; status: string; total: number; amount_paid: number | null; issue_date: string | null; due_date: string | null }
 
 // Project sub-menu, Monograph-style: core pages, then client-facing content
@@ -54,7 +54,7 @@ export default function ProjectDetail() {
   const [feeTab, setFeeTab] = useState<'arch' | 'cons' | 'exp'>('arch')
   useEffect(() => { setTab(startTab) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const { data, error, reload } = useLoad(async () => {
-    const p = must(await supabase.from('projects').select('id, number, name, status, category, categories, sector, address, next_milestone, client_id, clients(name), outside_firm').eq('id', id!).single()) as unknown as Project
+    const p = must(await supabase.from('projects').select('id, number, name, status, category, categories, types, sector, address, next_milestone, client_id, clients(name), outside_firm').eq('id', id!).single()) as unknown as Project
     const phases = sortPhases(must(await supabase.from('phases').select('id, code, sort, name, parent_phase_id, service_id, billing, fee, fee_pct, status, start_date, end_date, meetings_included').eq('project_id', id!)) as Phase[])
     const billed = must(await supabase.from('phase_billing').select('phase_id, billed').eq('project_id', id!)) as { phase_id: string; billed: number }[]
     const time = must(await supabase.from('time_entries').select('phase_id, profile_id, minutes, profiles(full_name, bill_rate)').eq('project_id', id!)) as unknown as Entry[]
@@ -164,7 +164,7 @@ export default function ProjectDetail() {
       <Link to="/projects" style={{ fontWeight: 700, textDecoration: 'none' }}>‹ All projects</Link>
       <div className="row between">
         <h1 className="row" style={{ gap: 12 }}><span className="tag" style={{ background: SECTOR_COLOR[p.sector ?? 'internal'], height: 30, fontSize: 16 }}>{p.number}</span>{p.name}
-          {(p.categories ?? []).map((c) => <abbr key={c} className="pill" title={CATEGORY_NAME[c]}>{c}</abbr>)}</h1>
+          {projectTypeValue(p).split(',').filter(Boolean).map((c) => <abbr key={c} className="pill" title={CATEGORY_NAME[c] ?? typeName(c)}>{c}</abbr>)}</h1>
         <div className="row" style={{ gap: 12 }}>
           <label className="row" style={{ gap: 6, fontSize: 14 }} title="One person’s own work: it stays in the portal, but its hours and money aren’t counted in firm totals (utilization, time this week, what we need, collected).">
             <input type="checkbox" checked={!!p.outside_firm} onChange={async (e) => { await supabase.from('projects').update({ outside_firm: e.target.checked }).eq('id', p.id); reload() }} />Outside the firm</label>
@@ -282,12 +282,12 @@ export default function ProjectDetail() {
 /* ---------------- Settings ---------------- */
 function SettingsTab({ project, onSaved }: { project: Project; onSaved: () => void }) {
   const clients = useLoad(async () => must(await supabase.from('clients').select('id, name').order('name')) as { id: string; name: string }[])
-  const [f, setF] = useState({ number: project.number, name: project.name, client_id: project.client_id ?? '', category: (project.categories ?? []).join(','), sector: project.sector ?? '', status: project.status, address: project.address ?? '', next_milestone: project.next_milestone ?? '' })
+  const [f, setF] = useState({ number: project.number, name: project.name, client_id: project.client_id ?? '', category: projectTypeValue(project), sector: project.sector ?? '', status: project.status, address: project.address ?? '', next_milestone: project.next_milestone ?? '' })
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => { setF({ ...f, [k]: e.target.value }); setMsg('') }
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('')
-    const { error } = await supabase.from('projects').update({ number: f.number.trim(), name: f.name.trim(), client_id: f.client_id || null, categories: typeCodes(f.category), sector: f.sector || null,
+    const { error } = await supabase.from('projects').update({ number: f.number.trim(), name: f.name.trim(), client_id: f.client_id || null, categories: typeCodes(f.category), types: typeList(f.category), sector: f.sector || null,
       status: f.status, address: f.address || null, next_milestone: f.next_milestone || null }).eq('id', project.id)
     if (error) setErr(error.message); else { setMsg('Saved.'); onSaved() }
   }

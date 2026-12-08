@@ -26,9 +26,17 @@ export function useAgreementTypes() {
 const codesIn = (v: string | undefined, opts: [string, string][]) => (v ?? '').split(',').map((x) => x.trim()).filter((x) => opts.some(([c]) => c === x))
 /** project categories for a type value (added types map to the category they're filed as) */
 export const typeCodes = (v: string | undefined) => [...new Set(codesIn(v, allTypes()).map((c) => custom.find((t) => t.code === c)?.filed ?? c))].filter((c) => TYPE_OPTIONS.some(([k]) => k === c))
+/** the type codes picked, as saved on a project's types (agreement-only types included) */
+export const typeList = (v: string | undefined) => codesIn(v, allTypes())
+/** a project's types for display / pickers: its own type list, else its categories */
+export const projectTypeValue = (p: { types?: string[] | null; categories?: string[] | null; category?: string | null }) =>
+  (p.types?.length ? p.types : p.categories?.length ? p.categories : p.category ? [p.category] : []).join(',')
+export const typeName = (c: string) => allTypes().find(([k]) => k === c)?.[1] ?? c
 export const typeNames = (v: string | undefined) => allTypes().filter(([c]) => codesIn(v, allTypes()).includes(c)).map(([, n]) => n).join(', ')
 
-export default function TypePicker({ id, value, onChange, options = TYPE_OPTIONS }: { id: string; value: string; onChange: (v: string) => void; options?: [string, string][] }) {
+export default function TypePicker({ id, value, onChange, options: given }: { id: string; value: string; onChange: (v: string) => void; options?: [string, string][] }) {
+  const all = useAgreementTypes()
+  const options = given ?? all
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const sel = codesIn(value, options)

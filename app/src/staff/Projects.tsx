@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import TypePicker, { typeCodes } from './TypePicker'
+import TypePicker, { typeCodes, typeList, projectTypeValue, typeName } from './TypePicker'
 import { Link } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, CATEGORY_NAME, PHASES } from '../lib/supabase'
 import { useLoad, must } from '../lib/useQuery'
@@ -9,7 +9,7 @@ import './admin.css'
 import RowMenu from '../components/RowMenu'
 import DuplicateProject from './DuplicateProject'
 
-type Row = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; sector: string | null; next_milestone: string | null
+type Row = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; types?: string[] | null; sector: string | null; next_milestone: string | null
   clients: { name: string } | null; phases: { id: string; code: string; status: string; fee: number; start_date: string | null; end_date: string | null }[] }
 type TimeRow = { project_id: string; minutes: number; profiles: { bill_rate: number | null } | null }
 type OpenInv = { project_id: string; total: number; amount_paid: number; due_date: string | null }
@@ -75,7 +75,7 @@ export default function Projects() {
   const [err, setErr] = useState('')
   const { data, error, reload } = useLoad(async () => {
     const projects = must(await supabase.from('projects')
-      .select('id, number, name, status, category, categories, sector, next_milestone, clients(name), phases(id, code, status, fee, start_date, end_date)').order('number', { ascending: false })) as unknown as Row[]
+      .select('id, number, name, status, category, categories, types, sector, next_milestone, clients(name), phases(id, code, status, fee, start_date, end_date)').order('number', { ascending: false })) as unknown as Row[]
     const time = must(await supabase.from('time_entries').select('project_id, minutes, profiles(bill_rate)')) as unknown as TimeRow[]
     const open = must(await supabase.from('invoices').select('project_id, total, amount_paid, due_date').eq('status', 'open')) as OpenInv[]
     return { projects, time, open }
@@ -189,7 +189,7 @@ export default function Projects() {
                     <div className="row" style={{ gap: 8 }}>
                       <span className="tag" style={{ background: SECTOR_COLOR[p.sector ?? 'internal'] }} title={p.sector ?? 'No building type'}>{p.number}</span>
                       <Link to={`/projects/${p.id}`} style={{ fontWeight: 700, color: 'var(--text)', textDecoration: 'none' }}>{p.name}</Link>
-                      {(p.categories ?? []).map((c) => <abbr key={c} className="pill" title={CATEGORY_NAME[c]}>{c}</abbr>)}
+                      {projectTypeValue(p).split(',').filter(Boolean).map((c) => <abbr key={c} className="pill" title={CATEGORY_NAME[c] ?? typeName(c)}>{c}</abbr>)}
                       {!p.sector && <><label className="sr" htmlFor={'sec-' + p.id}>Building type for {p.name}</label>
                         <select id={'sec-' + p.id} className="inline-select" value="" onChange={(e) => e.target.value && setSector(p.id, e.target.value)}>
                           <option value="">Set building type…</option>{SECTORS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></>}
@@ -230,7 +230,7 @@ function NewProject({ onDone }: { onDone: () => void }) {
     try {
       let clientId = f.client || null
       if (f.client === 'new') clientId = (must(await supabase.from('clients').insert({ name: f.newClient.trim() }).select('id').single()) as { id: string }).id
-      const p = must(await supabase.from('projects').insert({ number: f.number.trim(), name: f.name.trim(), client_id: clientId, categories: typeCodes(f.category), sector: f.sector }).select('id').single()) as { id: string }
+      const p = must(await supabase.from('projects').insert({ number: f.number.trim(), name: f.name.trim(), client_id: clientId, categories: typeCodes(f.category), types: typeList(f.category), sector: f.sector }).select('id').single()) as { id: string }
       const ph = PHASES.filter(([c]) => fees[c] !== undefined && fees[c] !== '').map(([c]) => ({ project_id: p.id, code: c, fee: Number(fees[c]) || 0 }))
       if (ph.length) must(await supabase.from('phases').insert(ph))
       onDone()

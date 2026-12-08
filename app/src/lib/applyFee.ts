@@ -1,3 +1,4 @@
+import { typeNames } from '../staff/TypePicker'
 // Carry a calculator fee (FeeSeed) into a project's agreement: update its open draft, or start a new one.
 // Used by the Proposals page and the phone's Fee calculator so both follow the same rules:
 //  • one open agreement (draft or out for signature) per project at a time
@@ -8,7 +9,7 @@ import { agreementCodes } from './fees'
 import { newDoc } from './agreementTemplate'
 import type { FeeSeed } from './feeSeed'
 
-type Proj = { id: string; number: string; name: string; address: string | null; category: string | null; categories: string[] | null; client_id: string | null
+type Proj = { id: string; number: string; name: string; address: string | null; category: string | null; categories: string[] | null; types?: string[] | null; client_id: string | null
   clients: { name: string; phone: string | null; billing_email: string | null; address: string | null } | null; phases: { code: string; fee: number | null }[] | null }
 
 export type ApplyResult = { id: string; created: boolean; note?: string } | { error: string } | { cancelled: true }
@@ -17,7 +18,7 @@ const nameOf = (c: string) => PHASES.find(([x]) => x === c)?.[1] ?? c
 
 export async function applyFeeToProject(projectId: string, seed: FeeSeed | null, createdBy: string | null, confirm: (msg: string) => boolean): Promise<ApplyResult> {
   const { data: pr, error: pe } = await supabase.from('projects')
-    .select('id, number, name, address, category, categories, client_id, clients(name, phone, billing_email, address), phases(code, fee)').eq('id', projectId).single()
+    .select('id, number, name, address, category, categories, types, client_id, clients(name, phone, billing_email, address), phases(code, fee)').eq('id', projectId).single()
   if (pe || !pr) return { error: pe?.message ?? 'That project wasn’t found.' }
   const p = pr as unknown as Proj
   const { data: rows, error: ae } = await supabase.from('agreements').select('id, status, doc, title').eq('project_id', p.id).neq('status', 'void')
@@ -56,7 +57,7 @@ export async function applyFeeToProject(projectId: string, seed: FeeSeed | null,
 
   const fees = Object.fromEntries((p.phases ?? []).filter((ph) => Number(ph.fee) > 0 && !held.includes(ph.code)).map((ph) => [ph.code, Number(ph.fee)]))
   const doc = newDoc({
-    projName: p.name, projAddr: p.address ?? '', projType: (p.categories ?? []).join(',') || p.category || 'S',
+    projName: p.name, projAddr: p.address ?? '', projType: (p.types?.length ? p.types : p.categories ?? []).join(',') || p.category || 'S', projTypeText: typeNames((p.types?.length ? p.types : p.categories ?? []).join(',') || p.category || 'S'),
     ownerName: p.clients?.name ?? '', ownerPhone: p.clients?.phone ?? '', ownerEmail: p.clients?.billing_email ?? '', ownerAddr: p.clients?.address ?? '',
   }, fees)
   if (sd) { // the calculator's fee, phases and one payment per phase replace the project's phase fees
