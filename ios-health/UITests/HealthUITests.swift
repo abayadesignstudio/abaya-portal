@@ -51,55 +51,41 @@ final class HealthUITests: XCTestCase {
 
     func testWalkThrough() {
         XCTAssertTrue(web.waitForExistence(timeout: 40), "web view never appeared")
-        XCTAssertTrue(web.staticTexts["TODAY"].waitForExistence(timeout: 40), "home screen never loaded")
+        XCTAssertTrue(web.staticTexts["BLOOD PRESSURE"].waitForExistence(timeout: 40), "blood-pressure screen never loaded")
         sleep(2)
-        shot("Home")
-        web.swipeUp(); sleep(1); shot("Home scrolled - rings pinned")
-        web.swipeUp(); web.swipeUp(); sleep(1); shot("Home bottom")
-        web.swipeDown(); web.swipeDown(); web.swipeDown(); sleep(1)
-
-        tap("Previous day", [web.buttons["Previous day"]]); shot("Yesterday")
-        tap("Next day", [web.buttons["Next day"]]); shot("Back to today")
+        shot("BP home")
+        web.swipeUp(); sleep(1); shot("BP home scrolled")
+        web.swipeUp(); web.swipeUp(); sleep(1); shot("BP home bottom - readings")
+        for _ in 0..<5 { web.swipeDown() }
+        sleep(1)
 
         tap("Sync button", [web.buttons["Sync with Garmin now"]]); sleep(1); shot("After sync tap")
 
-        for name in ["Health", "Coach", "More"] {
-            tap("\(name) tab", tab(name)); sleep(1); shot(name)
-            web.swipeUp(); sleep(1); shot("\(name) scrolled")
-            web.swipeDown(); web.swipeDown()
+        tap("Log reading button", [web.buttons["Log reading"]]); sleep(1); shot("Log sheet")
+        if tap("Systolic field", [web.textFields["Systolic"], web.textFields.firstMatch]) {
+            app.typeText("121"); shot("Typing - keyboard up, no zoom")
+            if tap("Diastolic field", [web.textFields["Diastolic"]]) { app.typeText("79") }
+            tap("Save", [web.buttons["Save"]]); sleep(1); shot("Reading saved")
         }
-        for (label, title) in [("Trends", "Trends"), ("Weekly report", "Weekly report"), ("Labs", "Labs"), ("Challenge", "Challenge"), ("Whoop history", "Whoop history")] {
-            tap("More tab", tab("More"))
-            if tap("More › \(label)", [web.links.containing(NSPredicate(format: "label CONTAINS %@", label)).firstMatch, web.staticTexts[label]]) {
-                sleep(1); shot(title); web.swipeUp(); sleep(1); shot("\(title) scrolled")
-            }
-        }
+        tap("+ button", [web.buttons["Log blood pressure"]]); sleep(1); shot("Log sheet from +")
+        tap("Close sheet", [web.buttons["Close"]]); shot("Sheet closed")
 
-        tap("Coach tab", tab("Coach"))
+        tap("Coach tab", tab("Coach")); sleep(1); shot("Coach")
+        tap("Read my blood pressure", [web.buttons["Read my blood pressure"]]); sleep(2); shot("Coach - BP read")
         if tap("Coach text field", [web.textFields["Ask your coach"], web.textFields.firstMatch]) {
-            app.typeText("How did I sleep?"); shot("Coach with keyboard (no toolbar above keys)")
+            app.typeText("Is my BP lower after good sleep?"); shot("Coach with keyboard")
             tap("Coach send", [web.buttons["Send"]]); sleep(2); shot("Coach reply")
         }
 
-        tap("Home tab", tab("Home"))
-        tap("Log button (+)", [web.buttons["Log something"]]); sleep(1); shot("Log sheet")
-        for kind in ["Weight", "Nicotine", "Note", "Blood pressure"] {
-            tap("Log sheet › \(kind)", [web.buttons[kind]]); shot("Log sheet - \(kind)")
-        }
-        if tap("Systolic field", [web.textFields["Systolic"], web.textFields.firstMatch]) {
-            app.typeText("121"); shot("Typing - keyboard up, no zoom")
-        }
-        tap("Close sheet", [web.buttons["Close"]]); shot("Sheet closed")
+        tap("Labs tab", tab("Labs")); sleep(1); shot("Labs")
+        web.swipeUp(); sleep(1); shot("Labs scrolled")
+        for _ in 0..<3 { web.swipeDown() }
 
-        for _ in 0..<4 { web.swipeDown() }   // the gear sits in the header, which scrolls away
-        sleep(1)
-        tap("Settings gear", [web.links["Settings"], web.buttons["Settings"]]); sleep(1); shot("Settings")
+        tap("Settings tab", tab("Settings")); sleep(1); shot("Settings")
         web.swipeUp(); sleep(1); shot("Settings scrolled")
         web.swipeUp(); web.swipeUp(); sleep(1); shot("Settings bottom")
-        for _ in 0..<4 { web.swipeDown() }
-        tap("Settings › Done", [web.links["Done"], web.buttons["Done"]]); shot("Back home")
 
-        // Pinch should not zoom the page.
+        tap("BP tab", tab("BP")); sleep(1)
         web.pinch(withScale: 2.0, velocity: 1.0); sleep(1); shot("After pinch - should not be zoomed")
 
         if !missing.isEmpty { XCTFail("Could not find: " + missing.joined(separator: ", ")) }
