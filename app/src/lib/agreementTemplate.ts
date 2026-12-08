@@ -43,6 +43,8 @@ export type DocState = {
   /** consultant fees included in the total fee (e.g. MEP, Structural). show: itemize them under 6.2; otherwise they're lumped into the total. */
   /** abbreviations key printed under the table of contents */
   abbr?: { k: string; v: string }[]
+  /** abbreviations key layout: 1 or 2 columns (default: two once the key has more than 8 entries) */
+  abbrCols?: 1 | 2
   cfee?: { items: { label: string; amount: string }[]; show: boolean }
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>

@@ -637,6 +637,8 @@ function ConsultantFees({ doc, up, fee }: { doc: DocState; up: OutlineProps['up'
     </div>)
 }
 
+/** columns for the abbreviations key: as chosen, else two once it has more than 8 entries */
+const abbrCols = (doc: DocState): 1 | 2 => doc.abbrCols ?? ((doc.abbr ?? []).filter((x) => x.k.trim()).length > 8 ? 2 : 1)
 /** Abbreviations key (printed under the table of contents). "Find in this agreement" adds the known abbreviations its text uses. */
 function AbbrPanel({ doc, model, up }: { doc: DocState; model: ReturnType<typeof build>; up: OutlineProps['up'] }) {
   const [open, setOpen] = useState(false)
@@ -664,6 +666,10 @@ function AbbrPanel({ doc, model, up }: { doc: DocState; model: ReturnType<typeof
       {open && <div className="ag-f" style={{ padding: '0 16px 14px' }}>
         <p className="muted" style={{ margin: 0, fontSize: 12 }}>Printed under the table of contents. Leave empty to print no key.</p>
         <div><button type="button" className="btn small" onClick={find}>Find abbreviations in this agreement</button></div>
+        <div className="ag-seg" role="group" aria-label="Abbreviation columns" style={{ alignSelf: 'flex-start' }}>
+          <button type="button" aria-pressed={abbrCols(doc) === 1} onClick={() => up((d) => { d.abbrCols = 1 })}>One column</button>
+          <button type="button" aria-pressed={abbrCols(doc) === 2} onClick={() => up((d) => { d.abbrCols = 2 })}>Two columns</button>
+        </div>
         {list.map((x, i) => (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '90px minmax(0,1fr) 24px', gap: 8, alignItems: 'center' }}>
             <input className="input" aria-label={`Abbreviation ${i + 1}`} value={x.k} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d)[i].k = val }) }} />
@@ -1128,9 +1134,15 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
       </ol>
       {(doc.abbr ?? []).some((x) => x.k.trim()) && <div className="ag-keep">
         <h2 style={{ margin: '22px 0 8px', paddingTop: 14, borderTop: RULE, textAlign: 'center', fontSize: 13 }}>ABBREVIATIONS</h2>
-        <table className="ag-abbr" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><tbody>
-          {(doc.abbr ?? []).filter((x) => x.k.trim()).map((x, i) => <tr key={i}><td style={{ width: 80, padding: '2px 8px 2px 0', fontWeight: 700, verticalAlign: 'top' }}>{x.k}</td><td style={{ padding: '2px 0' }}>{x.v}</td></tr>)}
-        </tbody></table>
+        {(() => {
+          const its = (doc.abbr ?? []).filter((x) => x.k.trim()), cols = abbrCols(doc), per = Math.ceil(its.length / cols)
+          const groups = cols === 2 ? [its.slice(0, per), its.slice(per)] : [its]
+          return <div style={{ display: 'grid', gridTemplateColumns: cols === 2 ? '1fr 1fr' : '1fr', columnGap: 28 }}>
+            {groups.map((g, gi) => <table key={gi} className="ag-abbr" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, alignSelf: 'start' }}><tbody>
+              {g.map((x, i) => <tr key={i}><td style={{ width: 64, padding: '2px 8px 2px 0', fontWeight: 700, verticalAlign: 'top' }}>{x.k}</td><td style={{ padding: '2px 0' }}>{x.v}</td></tr>)}
+            </tbody></table>)}
+          </div>
+        })()}
       </div>}
 
       {model.secs.map((s) => {
