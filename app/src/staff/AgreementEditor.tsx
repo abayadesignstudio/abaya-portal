@@ -6,7 +6,7 @@ import { syncPctPhases, agreementCodes } from '../lib/fees'
 const HeldCtx = createContext<{ codes: string[]; titles: string[] }>({ codes: [], titles: [] })
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, numberedPhases, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
+import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, numberedPhases, ABBR_DICT, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
 import LogoField, { loadFirmLogo } from './LogoField'
 import FillablePanel from './FillablePanel'
 import SignatureField from './SignatureField'
@@ -467,6 +467,7 @@ function Outline({ doc, model, ui, patchUi, up, setV, firmLogo, setFirmLogo }: O
           <SignatureField value={v.archSig ?? ''} onChange={(u) => up((d) => { if (u) d.v.archSig = u; else delete d.v.archSig })} />
         </div>}
       </div>
+      <AbbrPanel doc={doc} model={model} up={up} />
       {model.secs.map((s) => {
         const open = ui.openSec === s.n
         const nOff = s.clauses.filter((c) => c.off).length, nMod = s.clauses.filter((c) => c.modified || c.added).length, nMiss = s.clauses.filter((c) => c.missing.length).length
@@ -633,6 +634,47 @@ function ConsultantFees({ doc, up, fee }: { doc: DocState; up: OutlineProps['up'
       {cf.items.length > 0 && <div className="ag-split-total" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
         <span>Consultants {money(sum)} · Architect’s services</span><span className="num" style={{ color: sum > fee ? RED : undefined }}>{money(fee - sum)}</span></div>}
       {sum > fee && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>The consultant fees are more than the total fee. Raise the total to include them.</p>}
+    </div>)
+}
+
+/** Abbreviations key (printed under the table of contents). "Find in this agreement" adds the known abbreviations its text uses. */
+function AbbrPanel({ doc, model, up }: { doc: DocState; model: ReturnType<typeof build>; up: OutlineProps['up'] }) {
+  const [open, setOpen] = useState(false)
+  const list = doc.abbr ?? []
+  const ensure = (d: DocState) => { if (!d.abbr) d.abbr = []; return d.abbr }
+  const find = () => {
+    const text = [
+      ...model.secs.flatMap((s) => s.clauses.filter((c) => !c.off).map((c) => c.title + ' ' + c.cur)),
+      ...numberedPhases(doc).filter((r) => r.p.on).map((r) => [r.ab, r.name, r.p.scope, r.p.deliv, r.p.note ?? ''].join(' ')),
+      ...doc.ex.filter((x) => x.on).map((x) => x.t), Object.values(doc.v).join(' '),
+    ].join(' ')
+    const have = new Set(list.map((x) => x.k))
+    const found = Object.keys(ABBR_DICT).filter((k) => !have.has(k) && !(k === 'RFIs' && have.has('RFI'))
+      && new RegExp('(^|[^A-Za-z0-9&/])' + k.replace(/[&/]/g, (m) => '\\' + m) + '(?![A-Za-z0-9])').test(text))
+      .filter((k) => !(k === 'RFIs' && found0(text)))
+    // custom phase abbreviations
+    const xs = (doc.xph ?? []).filter((x) => x.on && x.ab && !have.has(x.ab) && !found.includes(x.ab)).map((x) => ({ k: x.ab, v: (x.name || '') + ' phase' }))
+    up((d) => { const a = ensure(d); found.forEach((k) => a.push({ k, v: ABBR_DICT[k] })); xs.forEach((x) => a.push(x)); a.sort((p, q) => p.k.localeCompare(q.k)) })
+  }
+  const found0 = (t: string) => /(^|[^A-Za-z])RFI(?![A-Za-z])/.test(t)
+  return (
+    <div style={{ borderBottom: '1px solid #ece9e3' }}>
+      <button type="button" className="ag-row" style={{ padding: '12px 16px' }} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <strong>Abbreviations</strong> <span className="muted" style={{ fontSize: 12 }}>{list.length ? `${list.length} in the key` : 'none yet'}</span></button>
+      {open && <div className="ag-f" style={{ padding: '0 16px 14px' }}>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>Printed under the table of contents. Leave empty to print no key.</p>
+        <div><button type="button" className="btn small" onClick={find}>Find abbreviations in this agreement</button></div>
+        {list.map((x, i) => (
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: '90px minmax(0,1fr) 24px', gap: 8, alignItems: 'center' }}>
+            <input className="input" aria-label={`Abbreviation ${i + 1}`} value={x.k} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d)[i].k = val }) }} />
+            <input className="input" aria-label={`Meaning of ${x.k}`} value={x.v} onChange={(e) => { const val = e.target.value; up((d) => { ensure(d)[i].v = val }) }} />
+            <button type="button" className="ag-x" aria-label={`Remove ${x.k}`} onClick={() => up((d) => { ensure(d).splice(i, 1) })}>×</button>
+          </div>))}
+        <div className="row" style={{ gap: 6 }}>
+          <button type="button" className="btn small secondary" onClick={() => up((d) => { ensure(d).push({ k: '', v: '' }) })}>+ Add</button>
+          {list.length > 1 && <button type="button" className="btn small secondary" onClick={() => up((d) => { ensure(d).sort((p, q) => p.k.localeCompare(q.k)) })}>Sort A–Z</button>}
+        </div>
+      </div>}
     </div>)
 }
 
@@ -1084,6 +1126,12 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
           return <li key={s.n} className="ag-toc" style={all && draft ? struck(false) : undefined}>
             <span>SECTION {s.n} - {s.title}</span><span className="ag-toc-dots" aria-hidden="true" /><span className="ag-toc-pg" data-toc={s.n}>{tocPages[s.n] ?? ''}</span></li> })}
       </ol>
+      {(doc.abbr ?? []).some((x) => x.k.trim()) && <div className="ag-keep">
+        <h2 style={{ margin: '22px 0 8px', paddingTop: 14, borderTop: RULE, textAlign: 'center', fontSize: 13 }}>ABBREVIATIONS</h2>
+        <table className="ag-abbr" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><tbody>
+          {(doc.abbr ?? []).filter((x) => x.k.trim()).map((x, i) => <tr key={i}><td style={{ width: 80, padding: '2px 8px 2px 0', fontWeight: 700, verticalAlign: 'top' }}>{x.k}</td><td style={{ padding: '2px 0' }}>{x.v}</td></tr>)}
+        </tbody></table>
+      </div>}
 
       {model.secs.map((s) => {
         const all = s.clauses.length > 0 && s.clauses.every((c) => c.off)

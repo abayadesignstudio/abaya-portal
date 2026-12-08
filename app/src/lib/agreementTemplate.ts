@@ -41,6 +41,8 @@ export type DocState = {
   /** 2: line breaks and blank lines print as typed (set on every edit from Dec 8, 2026; older signed agreements keep their layout) */
   br?: number
   /** consultant fees included in the total fee (e.g. MEP, Structural). show: itemize them under 6.2; otherwise they're lumped into the total. */
+  /** abbreviations key printed under the table of contents */
+  abbr?: { k: string; v: string }[]
   cfee?: { items: { label: string; amount: string }[]; show: boolean }
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>
@@ -229,4 +231,16 @@ export function newDoc(prefill: Partial<Record<string, string>> = {}, phaseFees:
     ],
     ex: EXCLUDED_DEFAULT(), off: {}, edits: {}, custom: [],
   }
+}
+
+/** Common abbreviations in the firm's agreements, used to suggest a key from the agreement's own text. */
+export const ABBR_DICT: Record<string, string> = {
+  AAA: 'American Arbitration Association', ACH: 'Automated Clearing House (bank transfer)', 'A/C': 'Air-conditioned (area)', ADA: 'Americans with Disabilities Act',
+  BIM: 'Building Information Modeling', BN: 'Bidding & Negotiation phase', CA: 'Construction Administration phase', CAD: 'Computer-Aided Design',
+  CD: 'Construction Documents phase', CE: 'Conceptual / Exploratory phase', COA: 'Certificate of Appropriateness (Near Southside design approval)',
+  DD: 'Design Development phase', 'E&O': 'Errors and Omissions (professional liability insurance)', HVAC: 'Heating, Ventilation and Air Conditioning',
+  IRS: 'Internal Revenue Service', MD: 'Doctor of Medicine', MEP: 'Mechanical, Electrical and Plumbing', PDC: 'Pre-Development Conference (City of Fort Worth)',
+  PDF: 'Portable Document Format', PFO: 'Partial Interior Finish-Out', PM: 'Permitting phase', RAS: 'Registered Accessibility Specialist',
+  RFI: 'Request for Information', RFIs: 'Requests for Information', SD: 'Schematic Design phase', SF: 'Square feet', TAS: 'Texas Accessibility Standards',
+  TDLR: 'Texas Department of Licensing and Regulation', UDC: 'Urban Design Commission', ZDR: 'Zoning, Design Review & Site Approvals phase',
 }
