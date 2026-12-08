@@ -150,6 +150,9 @@ final class LOTMUITests: XCTestCase {
         let entry = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
         XCTAssert(entry.waitForExistence(timeout: 20), "The note wasn't in the notebook"); shot("note-listed")
         entry.tap(); pause(1.5); shot("note-open")
+        let edit = app.buttons["Edit"].firstMatch
+        XCTAssert(edit.waitForExistence(timeout: 5), "An opened note has no Edit")
+        edit.tap(); pause(1)
         let delete = app.buttons["Delete note"]
         scrollTo(delete)
         XCTAssert(delete.exists, "An opened note has no Delete")
