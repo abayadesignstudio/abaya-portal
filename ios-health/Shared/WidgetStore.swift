@@ -5,7 +5,17 @@ import Security
 /// so the widget only lays it out. Kept in the shared keychain (no App Group needed), readable by the widget.
 struct HealthSnapshot: Codable {
     struct Ring: Codable { var label: String; var value: String; var frac: Double?; var color: String }
-    struct Stat: Codable { var label: String; var value: String; var sub: String }
+    struct Stat: Codable {
+        var label: String; var value: String; var sub: String
+        init(label: String, value: String, sub: String) { self.label = label; self.value = value; self.sub = sub }
+        // Missing pieces decode as empty text instead of rejecting the whole summary.
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            label = (try? c.decode(String.self, forKey: .label)) ?? ""
+            value = (try? c.decode(String.self, forKey: .value)) ?? "—"
+            sub = (try? c.decode(String.self, forKey: .sub)) ?? ""
+        }
+    }
     var v: Int
     var at: String
     var day: String          // yyyy-MM-dd the numbers are for
@@ -49,14 +59,18 @@ enum WidgetStore {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "me.jabaya.health",
          kSecAttrAccount as String: "widget-snapshot", kSecAttrAccessGroup as String: group]
     }
-    static func save(_ json: Data) {
-        guard (try? JSONDecoder().decode(HealthSnapshot.self, from: json)) != nil else { return }
+    /// Returns nil when saved, otherwise what went wrong (shown in the app's Settings).
+    @discardableResult
+    static func save(_ json: Data) -> String? {
+        do { _ = try JSONDecoder().decode(HealthSnapshot.self, from: json) } catch { return "summary unreadable: \(error)" }
         let q = base()
-        if SecItemUpdate(q as CFDictionary, [kSecValueData as String: json] as CFDictionary) == errSecItemNotFound {
+        var status = SecItemUpdate(q as CFDictionary, [kSecValueData as String: json] as CFDictionary)
+        if status == errSecItemNotFound {
             var add = q; add[kSecValueData as String] = json
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            SecItemAdd(add as CFDictionary, nil)
+            status = SecItemAdd(add as CFDictionary, nil)
         }
+        return status == errSecSuccess ? nil : "keychain error \(status)"
     }
     static func load() -> HealthSnapshot? {
         var q = base(); q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne

@@ -52,7 +52,7 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         // Garmin refuses token requests from the sync server's cloud host, so the phone asks for the token itself.
         config.userContentController.addScriptMessageHandler(GarminBridge(), contentWorld: .page, name: "garmin")
         // The page hands over today's summary for the home-screen widget.
-        config.userContentController.add(WidgetBridge(), name: "widget")
+        config.userContentController.addScriptMessageHandler(WidgetBridge(), contentWorld: .page, name: "widget")
         // Blood-pressure readings from Apple Health (e.g. ones Garmin Connect writes there), read-only.
         config.userContentController.addScriptMessageHandler(HealthBridge(), contentWorld: .page, name: "health")
         web = WKWebView(frame: view.bounds, configuration: config)
@@ -280,13 +280,17 @@ enum GarminKey {
 
 // MARK: Widget bridge
 /// Keeps the page's summary (JSON) for the home-screen widget and asks iOS to redraw it. App pages only.
-final class WidgetBridge: NSObject, WKScriptMessageHandler {
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+final class WidgetBridge: NSObject, WKScriptMessageHandlerWithReply {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
         let origin = message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, origin.protocol == "https", insideHosts.contains(origin.host.lowercased()),
-              let text = message.body as? String, text.utf8.count < 16_000, let data = text.data(using: .utf8) else { return }
-        WidgetStore.save(data)
+              let text = message.body as? String, text.utf8.count < 16_000, let data = text.data(using: .utf8) else {
+            replyHandler(["saved": false, "error": "not allowed"], nil); return
+        }
+        let result = WidgetStore.save(data)
         WidgetCenter.shared.reloadAllTimelines()
+        replyHandler(["saved": result == nil, "error": result ?? ""], nil)
     }
 }
 
