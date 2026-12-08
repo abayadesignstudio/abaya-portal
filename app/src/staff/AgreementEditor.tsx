@@ -99,6 +99,7 @@ export function build(doc: DocState) {
     const unlocked = standard && !!doc.unlocked?.includes(c.id) // opened for this agreement only
     const locked = standard && !unlocked
     const off = !locked && !!doc.off[c.id]
+    if (doc.br === 2) c = { ...c, std: c.std.replace(/\n/g, '\n\n') } // line-for-line: paragraphs are separated by a blank line
     const cur = !locked && doc.edits[c.id] !== undefined ? doc.edits[c.id] : c.std
     const t = !locked && doc.titles?.[c.id] !== undefined ? doc.titles[c.id] : c.title
     secs[si].clauses.push({ ...c, title: t, stdTitle: c.title, locked, unlocked, num: c.num ?? c.id, sec: s.n, cur, added: false, off, modified: !locked && ((doc.edits[c.id] !== undefined && doc.edits[c.id] !== c.std) || t !== c.title), missing: off ? [] : missingIn(t + ' ' + cur) })
@@ -932,6 +933,8 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
   const longDate = longDateOf(v.date)
 
   const br2 = doc.br === 2
+  /** agreements edited from Dec 8, 2026 print line for line: a return is a new line, a blank line is one empty line */
+  const lineStyle = (i: number, n: number) => (br2 ? { margin: i === n - 1 ? '0 0 10px' : 0 } : undefined)
   const toParas = (runs: Run[], force = false) => {
     const sm = force || showMarks
     const paras: Seg[][] = [[]]
@@ -982,7 +985,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
     if (c.kind === 'program') return (
       <div style={{ margin: '8px 0 8px 28px' }}>
         {v.progTitle && <p className="ag-hd" style={{ fontWeight: 700 }}>{v.progTitle}</p>}
-        {(br2 ? paras(v.progIntro) : lines(v.progIntro)).map((t, i) => <p key={i}>{t}</p>)}
+        {(br2 ? paras(v.progIntro) : lines(v.progIntro)).map((t, i, a) => <p key={i} style={lineStyle(i, a.length)}>{t}</p>)}
         {lines(v.progItems).length > 0 && <><p>The Project shall include:</p>
           <ul>{lines(v.progItems).map((x, i) => { const k = x.indexOf(':'); return <li key={i}>{k > 0 ? <><strong>{x.slice(0, k + 1)}</strong>{x.slice(k + 1)}</> : x}</li> })}</ul></>}
       </div>)
@@ -998,7 +1001,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
             <ul style={{ margin: 0, padding: '8px 10px 8px 26px', borderRight: '1px solid #000' }}>{lines(p.scope).map((x, k) => <li key={k}>{rep(x)}</li>)}</ul>
             <ul style={{ margin: 0, padding: '8px 10px 8px 26px' }}>{lines(p.deliv).map((x, k) => <li key={k}>{x}</li>)}</ul>
           </div>}
-          {p.on && (br2 ? paras(p.note ?? '') : lines(p.note ?? '')).map((x, k) => <p key={'n' + k}>{rep(x)}</p>)}
+          {p.on && (br2 ? paras(p.note ?? '') : lines(p.note ?? '')).map((x, k, a) => <p key={'n' + k} style={lineStyle(k, a.length)}>{rep(x)}</p>)}
         </div>)
     })
     if (c.kind === 'excluded') return <ul>{doc.ex.filter((x) => x.on || draft).map((x, i) => <li key={i} style={struck(x.on)}>{x.t}</li>)}</ul>
@@ -1098,7 +1101,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
                   <BreakUI id={'c' + c.id} what={`clause ${c.num}`} />
                   <p className="ag-ct" style={{ margin: '0 0 2px', fontWeight: 700 }}><span onClick={open} style={{ cursor: 'pointer' }}>{c.num}</span> <Segs segs={titleSegs} onClick={open} />{omittedFinal && <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>}</p>
                   {!omittedFinal && <>
-                    {toParas(runsOf(c)).map((segs, i) => <p key={i} style={{ paddingLeft: pad(segs) }}><Segs segs={segs} onClick={open} /></p>)}
+                    {toParas(runsOf(c)).map((segs, i, a) => <p key={i} style={{ paddingLeft: pad(segs), ...lineStyle(i, a.length) }}><Segs segs={segs} onClick={open} /></p>)}
                     {special(c)}
                   </>}
                 </div>)
