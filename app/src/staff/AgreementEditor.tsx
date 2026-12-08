@@ -10,7 +10,7 @@ import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, numberedPhases, FIRM_LE
 import LogoField, { loadFirmLogo } from './LogoField'
 import FillablePanel from './FillablePanel'
 import SignatureField from './SignatureField'
-import TypePicker, { typeNames } from './TypePicker'
+import TypePicker, { typeNames, AGREEMENT_TYPES } from './TypePicker'
 import ProjectLink from './ProjectLink'
 import { measureLayout } from './fillablePdf'
 import { agreementFileName, printFileName } from '../lib/printTitle'
@@ -459,7 +459,7 @@ function Outline({ doc, model, ui, patchUi, up, setV, firmLogo, setFirmLogo }: O
           {inp('projAddr', 'Project address')}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             {inp('projSize', 'Size')}
-            <Field id="ag-pt" label="Type"><TypePicker id="ag-pt" value={v.projType ?? ''} onChange={(t) => up((d) => { d.v.projType = t })} /></Field>
+            <Field id="ag-pt" label="Type"><TypePicker id="ag-pt" options={AGREEMENT_TYPES} value={v.projType ?? ''} onChange={(t) => up((d) => { d.v.projType = t })} /></Field>
           </div>
           {inp('signer', 'Architect signature line')}
           <SignatureField value={v.archSig ?? ''} onChange={(u) => up((d) => { if (u) d.v.archSig = u; else delete d.v.archSig })} />
