@@ -978,6 +978,8 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     const uncovered = split ? onCodes.filter((k) => (+split[k] || 0) > 0 && !covered.has(k)) : []
     return <>
       <Field id="ag-fee" label="Total fee ($)" hint={doc.cfee?.linked ? 'Architecture + consultants. Changing it changes the architecture fee.' : undefined}><input id="ag-fee" type="number" min={0} step={50} className="input" value={v.fee} onChange={(e) => { const val = e.target.value; up((d) => { d.v.fee = val; if (d.cfee?.linked) d.cfee.arch = String(r2((+val || 0) - d.cfee.items.reduce((a, x) => a + (+x.amount || 0), 0))) }) }} /></Field>
+      <label className="row" style={{ gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!doc.lockTotal} onChange={(e) => up((d) => { d.lockTotal = e.target.checked || undefined })} style={{ width: 18, height: 18 }} />
+        <span><strong>Lock the total</strong> <span className="muted">· changes on the project’s Budget re-share this total instead of changing it</span></span></label>
       <ConsultantFees doc={doc} up={up} fee={fee} />
 
       {(doc.source || doc.detached) && <div className={'ag-source' + (doc.detached ? ' off' : '')}>
@@ -993,7 +995,11 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
         {!split ? <button type="button" className="btn small secondary" onClick={startSplit}>Split the fee by phase</button> : <>
           {onCodes.map((k) => <div key={k} className="ag-split-row">
             <label htmlFor={'sp-' + k}><strong>{labelOf(k)}</strong> <span className="muted">{nameOf(k)}</span></label>
-            <input id={'sp-' + k} type="number" min={0} max={100} step={0.5} className="input num" value={split[k] ?? '0'} onChange={(e) => { const val = e.target.value; up((d) => { d.split = { ...(d.split ?? {}), [k]: val }
+            <input id={'sp-' + k} type="number" min={0} max={100} step={0.5} className="input num" value={split[k] ?? '0'} onChange={(e) => {
+              // phases can't add up to more than 100%: the most this one can take is what the others leave
+              const room = Math.max(0, Math.round((100 - onCodes.filter((c) => c !== k).reduce((a, c) => a + (+(split[c] ?? 0) || 0), 0)) * 1e6) / 1e6)
+              const val = +e.target.value > room ? String(room) : e.target.value
+              up((d) => { d.split = { ...(d.split ?? {}), [k]: val }
               d.pay.forEach((p) => { if ((p.phases?.length ?? 0) > 0) p.pct = String(Math.round((p.phases ?? []).reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 100) / 100) }) }) }} />
             <span className="num">{money(fee * (+split[k] || 0) / 100)}</span>
             {onCodes.length > 1 && <button type="button" className="ag-x" onClick={() => leaveOut(k)} aria-label={`Leave ${nameOf(k)} out of this agreement`} title={`Leave ${labelOf(k)} out of this agreement (the total drops by its fee)`}>×</button>}</div>)}
@@ -1136,7 +1142,8 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
       const p = r.p
       const rep = (x: string) => x.replace(/\[meetings\]/g, words(p.meet, br2)).replace(/\[revisions\]/g, words(p.rev, br2))
       return (
-        <div key={r.key} className="ag-keep" style={{ margin: '10px 0 0 24px', ...(p.on || !draft ? {} : struck(false)) }}>
+        <div key={r.key} className={'ag-keep' + (hasBreak('p' + r.key) ? ' ag-pagebreak' : '')} style={{ margin: '10px 0 0 24px', position: 'relative', ...(p.on || !draft ? {} : struck(false)) }}>
+          <BreakUI id={'p' + r.key} what={`${r.label || 'phase'} ${r.name}`} />
           <p className="ag-hd" style={{ fontWeight: 700 }}>{r.label || '2.11.—'} {r.name.toUpperCase()}{r.ab && ` (${r.ab})`}{!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>
           {p.on && <div style={{ display: 'grid', gridTemplateColumns: '2.1fr 1fr', border: '1px solid #000', marginBottom: 10 }}>
             <div className="ag-hd" style={{ padding: '4px 8px', borderRight: '1px solid #000', borderBottom: '1px solid #000', textAlign: 'center', fontWeight: 700 }}>SCOPE</div>

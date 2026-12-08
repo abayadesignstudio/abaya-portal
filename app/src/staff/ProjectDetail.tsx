@@ -240,7 +240,7 @@ export default function ProjectDetail() {
         <div style={{ overflowX: 'auto' }}><table className="table" style={{ minWidth: 1150 }}>
           <thead><tr><th>Phase</th><th>Status</th><th>Start</th><th>End</th><th className="r">Fee</th><th>Team</th><th className="r">Billed</th><th className="r">Hours</th><th>Fee used (labor at rates)</th><th></th></tr></thead>
           <tbody>{phases.map((ph) => <Fragment key={ph.id}>
-            <PhaseRow key={ph.id + ph.fee + (ph.fee_pct ?? '') + consOn(ph.id)} cons={consOn(ph.id)} drag={dragFor(ph)} ph={ph} total={cf} feeLock={lockFor(ph.code)} team={teamOf(ph)} teamOpen={teamOpen === ph.id} onTeam={() => setTeamOpen(teamOpen === ph.id ? null : ph.id)} billed={billedBy[ph.id] ?? 0} ahead={aheadOf(ph)} used={used(ph.id)} onSaved={reload} />
+            <PhaseRow key={ph.id + ph.fee + (ph.fee_pct ?? '') + consOn(ph.id)} others={ph.code === 'AS' ? null : round2(phaseSum - Number(ph.fee))} lockTotal={!!draftAg?.lock} cons={consOn(ph.id)} drag={dragFor(ph)} ph={ph} total={cf} feeLock={lockFor(ph.code)} team={teamOf(ph)} teamOpen={teamOpen === ph.id} onTeam={() => setTeamOpen(teamOpen === ph.id ? null : ph.id)} billed={billedBy[ph.id] ?? 0} ahead={aheadOf(ph)} used={used(ph.id)} onSaved={reload} />
             {teamOpen === ph.id && <tr className="ph-team-row"><td colSpan={10}>
               <div className="ph-team-edit">
                 <div className="row between"><strong>{ph.code} team</strong><button type="button" className="linkbtn" onClick={() => setTeamOpen(null)}>Done</button></div>
@@ -259,7 +259,7 @@ export default function ProjectDetail() {
             + Add {fromAgreement.join(', ')} from the agreement</button>
           <span className="muted" style={{ fontSize: 13 }}>Phases included in the linked agreement{agreements.length > 1 ? 's' : ''} but not set up here yet.</span></div>}
         {signedAg ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>New phases and additional services with a fee are added through <strong>Change fee</strong> above, so the client signs them.</p>
-          : sentAg ? null : <AddPhase projectId={p.id} codes={missing.map(([c]) => c)} total={cf} onSaved={reload} />}
+          : sentAg ? null : <AddPhase projectId={p.id} codes={missing.map(([c]) => c)} total={cf} others={phaseSum} lockTotal={!!draftAg?.lock} onSaved={reload} />}
         <p className="muted" style={{ margin: 0, fontSize: 13 }}><em>A phase fee is a fixed amount ($) or a percentage of the total fee (%); percentage phases update automatically when the agreement’s fee changes. Fee used = hours × each person’s billable rate. The bar turns orange at 75% and red at 90%. Phase start and end dates drive the client’s schedule. Assign the team and hours on the Budget page.</em></p>
         </>}
         {feeTab === 'cons' && <ProjectConsultants projectId={p.id} phases={phases} onChanged={reload} />}
@@ -716,7 +716,7 @@ function FeeInput({ id, mode, amt, pct, total, onMode, onAmt, onPct }: { id: str
 
 type TeamMember = { id: string; name: string; initials: string; avatar: string | null; hours: number; pct: number }
 type PhaseDrag = { handle: React.ReactNode; row: React.HTMLAttributes<HTMLTableRowElement> & { draggable?: boolean } }
-function PhaseRow({ ph, cons = 0, total, feeLock, team, teamOpen, onTeam, billed, ahead, used, onSaved, drag }: { ph: Phase; cons?: number; total: number | null; feeLock: string | null; team: TeamMember[]; teamOpen: boolean; onTeam: () => void; billed: number; ahead: number; used: { hrs: number; cost: number }; onSaved: () => void; drag?: PhaseDrag }) {
+function PhaseRow({ ph, cons = 0, total, others = null, lockTotal = false, feeLock, team, teamOpen, onTeam, billed, ahead, used, onSaved, drag }: { ph: Phase; cons?: number; total: number | null; others?: number | null; lockTotal?: boolean; feeLock: string | null; team: TeamMember[]; teamOpen: boolean; onTeam: () => void; billed: number; ahead: number; used: { hrs: number; cost: number }; onSaved: () => void; drag?: PhaseDrag }) {
   const startMode = ph.fee_pct != null && total !== null ? 'pct' : 'amt'
   const fromPh = () => ({ mode: startMode as 'amt' | 'pct', fee: String(round2(Number(ph.fee) - cons)), pct: ph.fee_pct != null ? String(Number(ph.fee_pct)) : total ? String(Math.round(Number(ph.fee) / total * 10000) / 100) : '',
     status: ph.status, start_date: ph.start_date ?? '', end_date: ph.end_date ?? '' })
@@ -731,6 +731,8 @@ function PhaseRow({ ph, cons = 0, total, feeLock, team, teamOpen, onTeam, billed
     const p = Number(f.pct)
     if (f.mode === 'pct' && !(p >= 0 && p <= 100)) return setMsg('Percent must be between 0 and 100.')
     const fee = f.mode === 'pct' ? round2((total ?? 0) * p / 100) : round2((Number(f.fee) || 0) + cons) // the phase fee the client pays = ours + consultants
+    const over = feeLock ? null : overTotal(fee, f.mode, others, total, lockTotal)
+    if (over) return setMsg(over)
     const dates = { status: f.status, start_date: f.start_date || null, end_date: f.end_date || null }
     const { data, error } = await supabase.from('phases').update(feeLock ? dates : { ...dates, fee, fee_pct: f.mode === 'pct' ? p : null }).eq('id', ph.id).select('status').maybeSingle()
     if (error) return setMsg(error.message)
@@ -779,7 +781,20 @@ function PhaseRow({ ph, cons = 0, total, feeLock, team, teamOpen, onTeam, billed
     </tr>)
 }
 
-function AddPhase({ projectId, codes, total, onSaved }: { projectId: string; codes: string[]; total: number | null; onSaved: () => void }) {
+/** Percentages can't take the phases past 100% of the fee; with the total locked, no entry can. Returns the reason, or null. */
+function overTotal(fee: number, mode: 'amt' | 'pct', others: number | null, total: number | null, lockTotal: boolean) {
+  if (others === null || !total) return null
+  const room = round2(total - others)
+  if ((mode === 'pct' || lockTotal) && fee - room > 0.005) {
+    const left = Math.max(0, Math.round(room / total * 10000) / 100)
+    return lockTotal
+      ? `The total is locked at ${money(total)} and the other phases use ${money(others)}, so this phase can be at most ${money(Math.max(0, room))} (${left}%). Lower another phase first, or unlock the total in the agreement.`
+      : `That would take the phases past 100% of the fee: the other phases use ${round2(100 - left)}%, so this one can be at most ${left}%. Lower another phase first, or enter a $ amount to raise the total.`
+  }
+  return null
+}
+
+function AddPhase({ projectId, codes, total, others = 0, lockTotal = false, onSaved }: { projectId: string; codes: string[]; total: number | null; others?: number; lockTotal?: boolean; onSaved: () => void }) {
   // standard phases not on the project yet, plus "Custom phase…" (any name, as many as needed)
   const [code, setCode] = useState(codes[0] ?? 'CU'); const [fee, setFee] = useState(''); const [pct, setPct] = useState('')
   const [name, setName] = useState(''); const [billing, setBilling] = useState<'fixed' | 'hourly'>('fixed'); const [err, setErr] = useState('')
@@ -789,6 +804,9 @@ function AddPhase({ projectId, codes, total, onSaved }: { projectId: string; cod
     setErr('')
     if (code === 'CU' && !name.trim()) return setErr('Name the custom phase.')
     const p = Number(pct)
+    const newFee = mode === 'pct' ? round2((total ?? 0) * (p || 0) / 100) : Number(fee) || 0
+    const over = overTotal(newFee, mode, others, total, lockTotal)
+    if (over) return setErr(over)
     const { error } = await supabase.from('phases').insert({ project_id: projectId, code, name: code === 'CU' ? name.trim() : null, billing,
       fee: mode === 'pct' ? round2((total ?? 0) * (p || 0) / 100) : Number(fee) || 0, fee_pct: mode === 'pct' ? p || 0 : null })
     if (error) return setErr(error.message)

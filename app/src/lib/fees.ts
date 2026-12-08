@@ -3,11 +3,11 @@
 // the dollar amount, so invoices and budgets read one number; syncPctPhases keeps it in step with the total.
 import { supabase } from './supabase'
 
-export type LinkedAgreement = { id: string; title: string; status: string; total_fee: number | null; ph: Record<string, { on?: boolean }> | null; pay: { phase?: string; pct?: string }[] | null; split: Record<string, string> | null }
+export type LinkedAgreement = { id: string; title: string; status: string; total_fee: number | null; ph: Record<string, { on?: boolean }> | null; pay: { phase?: string; pct?: string }[] | null; split: Record<string, string> | null; lock?: boolean | null }
 export const round2 = (n: number) => Math.round(n * 100) / 100
 
 export async function linkedAgreements(projectId: string) {
-  const { data, error } = await supabase.from('agreements').select('id, title, status, total_fee, ph:doc->ph, pay:doc->pay, split:doc->split').eq('project_id', projectId).neq('status', 'void').order('created_at')
+  const { data, error } = await supabase.from('agreements').select('id, title, status, total_fee, ph:doc->ph, pay:doc->pay, split:doc->split, lock:doc->lockTotal').eq('project_id', projectId).neq('status', 'void').order('created_at')
   if (error) throw error
   return (data ?? []) as unknown as LinkedAgreement[]
 }
