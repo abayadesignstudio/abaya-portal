@@ -5,7 +5,11 @@
  *  num, when set, is the number printed instead, so a clause can be inserted without renumbering saved data. */
 export type Clause = { id: string; num?: string; title: string; std: string; kind: string; sub: boolean }
 export type Section = { n: number; title: string; initial?: boolean; clauses: Clause[] }
-export type PhaseDoc = { on: boolean; meet: number | string; rev: number | string; scope: string; deliv: string }
+/** name: heading override (blank = standard name); note: paragraphs printed under the phase's table */
+export type PhaseDoc = { on: boolean; meet: number | string; rev: number | string; scope: string; deliv: string; name?: string; note?: string }
+/** A phase written for this agreement only (e.g. Zoning, Design Review & Site Approvals). Text only: its fee is carried by a standard phase in the fee by phase.
+ *  after: the standard phase code it follows ('' = first). */
+export type ExtraPhase = PhaseDoc & { id: string; ab: string; after: string }
 /** phases: the phase codes this payment covers (grouping only; the phase fees come from DocState.split) */
 export type Payment = { label: string; due: string; phase: string; pct: string; phases?: string[] }
 export type Custom = { sec: string; secTitle?: string; title: string; body: string }
@@ -28,6 +32,10 @@ export type DocState = {
   /** manual page breaks: "s<section>" or "c<clause id>" */
   pb?: string[]
   custom: Custom[]
+  /** custom phases in 2.11 (text only) */
+  xph?: ExtraPhase[]
+  /** clause headings changed for this agreement, by clause id */
+  titles?: Record<string, string>
   /** 'standard' (default): general clauses use the firm's standard wording and can't be edited or omitted here.
    *  'custom': every clause is editable (e.g. a consulting / plan-review agreement). */
   terms?: 'standard' | 'custom'
@@ -139,6 +147,19 @@ export const STANDARD: Section[] = [
         C('8.4.11', 'Professional Liability Insurance (E&O).', ['The Architect shall obtain and maintain professional liability (errors and omissions) insurance covering claims arising out of the Architect’s Services. Minimum limits shall be $1,000,000 per claim and $1,000,000 annual aggregate (or equivalent). The Architect shall maintain such coverage through termination of this Agreement.'], 'text', true)
       ] }
     ]
+
+export type PhaseRow = { key: string; ab: string; name: string; p: PhaseDoc; x?: number }
+/** 2.11's phases in print order: the standard phases, each followed by the custom phases placed after it. */
+export function phaseRows(doc: Pick<DocState, 'ph' | 'xph'>): PhaseRow[] {
+  const xs = doc.xph ?? []
+  const after = (code: string) => xs.map((x, i) => ({ x, i })).filter(({ x }) => x.after === code)
+    .map(({ x, i }): PhaseRow => ({ key: 'x:' + x.id, ab: x.ab, name: x.name || 'Custom Phase', p: x, x: i }))
+  const known = new Set(['', ...PHN.map(([k]) => k)])
+  const rows: PhaseRow[] = after('')
+  PHN.forEach(([ab, name]) => { const p = doc.ph[ab]; if (p) rows.push({ key: ab, ab, name: p.name?.trim() || name, p }); rows.push(...after(ab)) })
+  xs.forEach((x, i) => { if (!known.has(x.after)) rows.push({ key: 'x:' + x.id, ab: x.ab, name: x.name || 'Custom Phase', p: x, x: i }) })
+  return rows
+}
 
 const PH = (on: boolean, meet: number, rev: number, scope: string, deliv: string): PhaseDoc => ({ on, meet, rev, scope, deliv })
 export const PHASE_DEFAULTS = (): Record<string, PhaseDoc> => ({

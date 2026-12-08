@@ -6,7 +6,7 @@ import { syncPctPhases, agreementCodes } from '../lib/fees'
 const HeldCtx = createContext<{ codes: string[]; titles: string[] }>({ codes: [], titles: [] })
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
-import { STANDARD, PHN, OPEN_CLAUSES, newDoc, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
+import { STANDARD, PHN, OPEN_CLAUSES, newDoc, phaseRows, FIRM_LEGAL_NAME, FIRM_NAME_BEFORE_2026_12, type DocState, type Clause } from '../lib/agreementTemplate'
 import LogoField, { loadFirmLogo } from './LogoField'
 import FillablePanel from './FillablePanel'
 import SignatureField from './SignatureField'
@@ -56,16 +56,16 @@ function diff(a: string, b: string): Run[] {
 }
 
 type SigRow = { signer_name: string; signer_title: string | null; signer_email: string; signature: string; initials_img: string; initials: Record<string, string>; signed_at: string; ip: string | null; user_agent: string | null; doc_hash: string; method: string }
-type UI = { fillable: boolean; pages: boolean; mode: 'draft' | 'final'; check: boolean; openSec: number; openCl: string; editing: string; draft: string; addFor: string; nTitle: string; nBody: string; newSecTitle: string; exNew: string }
-const UI0: UI = { fillable: false, pages: false, mode: 'draft', check: false, openSec: 0, openCl: '', editing: '', draft: '', addFor: '', nTitle: '', nBody: '', newSecTitle: '', exNew: '' }
+type UI = { fillable: boolean; pages: boolean; mode: 'draft' | 'final'; check: boolean; openSec: number; openCl: string; editing: string; draft: string; draftTitle: string; addFor: string; nTitle: string; nBody: string; newSecTitle: string; exNew: string }
+const UI0: UI = { fillable: false, pages: false, mode: 'draft', check: false, openSec: 0, openCl: '', editing: '', draft: '', draftTitle: '', addFor: '', nTitle: '', nBody: '', newSecTitle: '', exNew: '' }
 
-type CView = Clause & { num: string; sec: number; cur: string; added: boolean; customIdx?: number; off: boolean; modified: boolean; missing: string[]; locked?: boolean; unlocked?: boolean }
+type CView = Clause & { stdTitle: string; num: string; sec: number; cur: string; added: boolean; customIdx?: number; off: boolean; modified: boolean; missing: string[]; locked?: boolean; unlocked?: boolean }
 type SView = { n: number; title: string; initial?: boolean; clauses: CView[] }
 
 /** Builds the document model (sections with current text, issues, report) from the saved state. */
 export function build(doc: DocState) {
   const v = doc.v
-  const onCount = PHN.filter(([ab]) => doc.ph[ab]?.on).length
+  const onCount = phaseRows(doc).filter((r) => r.p.on).length
   const fee = +v.fee || 0
   const FP: Record<string, [string | null, string]> = {
     'Project name': ['projName', v.projName], 'Project address': ['projAddr', v.projAddr], 'Consultants': ['consultants', v.consultants],
@@ -80,7 +80,8 @@ export function build(doc: DocState) {
     const locked = standard && !unlocked
     const off = !locked && !!doc.off[c.id]
     const cur = !locked && doc.edits[c.id] !== undefined ? doc.edits[c.id] : c.std
-    secs[si].clauses.push({ ...c, locked, unlocked, num: c.num ?? c.id, sec: s.n, cur, added: false, off, modified: !locked && doc.edits[c.id] !== undefined && doc.edits[c.id] !== c.std, missing: off ? [] : missingIn(c.title + ' ' + cur) })
+    const t = !locked && doc.titles?.[c.id] !== undefined ? doc.titles[c.id] : c.title
+    secs[si].clauses.push({ ...c, title: t, stdTitle: c.title, locked, unlocked, num: c.num ?? c.id, sec: s.n, cur, added: false, off, modified: !locked && ((doc.edits[c.id] !== undefined && doc.edits[c.id] !== c.std) || t !== c.title), missing: off ? [] : missingIn(t + ' ' + cur) })
   }))
   doc.custom.forEach((c, i) => {
     let sec = secs.find((x) => String(x.n) === String(c.sec))
@@ -88,7 +89,7 @@ export function build(doc: DocState) {
     const top = sec.clauses.filter((x) => !x.sub).length
     const id = 'x' + i
     const off = !!doc.off[id]
-    sec.clauses.push({ id, title: c.title.replace(/\.?$/, '.'), std: '', kind: 'text', sub: false, num: `${sec.n}.${top + 1}`, sec: sec.n, cur: c.body, added: true, customIdx: i, off, modified: false, missing: off ? [] : missingIn(c.body) })
+    sec.clauses.push({ id, title: c.title.replace(/\.?$/, '.'), stdTitle: c.title, std: '', kind: 'text', sub: false, num: `${sec.n}.${top + 1}`, sec: sec.n, cur: c.body, added: true, customIdx: i, off, modified: false, missing: off ? [] : missingIn(c.body) })
   })
   const pctSum = doc.pay.reduce((a, p) => a + (+p.pct || 0), 0)
   const issues: { t: string; sec: number; cl: string }[] = []
@@ -497,8 +498,10 @@ function ClausePanel({ c, doc, model, ui, patchUi, up, setV }: OutlineProps & { 
   const tokens = Array.from(new Set((c.title + ' ' + c.cur).match(/\{[^}]+\}/g) || [])).map((x) => x.slice(1, -1)).filter((l) => model.FP[l])
   const setOff = (off: boolean) => up((d) => { if (off) d.off[c.id] = true; else delete d.off[c.id] })
   const saveEdit = () => up((d) => {
-    if (c.added && c.customIdx !== undefined) d.custom[c.customIdx].body = ui.draft
-    else if (ui.draft === c.std) delete d.edits[c.id]; else d.edits[c.id] = ui.draft
+    const title = ui.draftTitle.trim()
+    if (c.added && c.customIdx !== undefined) { d.custom[c.customIdx].body = ui.draft; if (title) d.custom[c.customIdx].title = title; return }
+    if (ui.draft === c.std) delete d.edits[c.id]; else d.edits[c.id] = ui.draft
+    if (!title || title === c.stdTitle) { if (d.titles) delete d.titles[c.id] } else d.titles = { ...(d.titles ?? {}), [c.id]: title }
   })
   const unlock = () => {
     if (!isAdmin) return
@@ -534,14 +537,15 @@ function ClausePanel({ c, doc, model, ui, patchUi, up, setV }: OutlineProps & { 
           : <p key={l} style={{ margin: 0, fontSize: 13 }}><strong>{l}:</strong> {model.FP[l][1] || '—'} <em className="muted">— set automatically</em></p>
       })}
       <KindEditor c={c} doc={doc} ui={ui} patchUi={patchUi} up={up} setV={setV} />
-      {(c.cur.trim() || c.added) && (ui.editing !== c.id ? (
+      {(ui.editing !== c.id ? (
         <div className="row">
-          <button type="button" className="btn small secondary" onClick={() => patchUi({ editing: c.id, draft: c.cur })}>Edit wording</button>
-          {c.modified && <button type="button" className="btn small secondary" onClick={() => up((d) => { delete d.edits[c.id] })}>Revert to standard</button>}
+          <button type="button" className="btn small secondary" onClick={() => patchUi({ editing: c.id, draft: c.cur, draftTitle: c.title })}>Edit wording</button>
+          {c.modified && <button type="button" className="btn small secondary" onClick={() => up((d) => { delete d.edits[c.id]; if (d.titles) delete d.titles[c.id] })}>Revert to standard</button>}
           {c.added && <RowMenu label="Clause actions" items={[{ label: 'Delete clause', danger: true, onSelect: () => { up((d) => { d.custom.splice(c.customIdx!, 1) }); patchUi({ openCl: '' }) } }]} />}
         </div>
       ) : (<>
-        <Field id={'ed-' + c.id} label="Wording" hint="Words in curly braces are fill points — keep them as they are. Changes read as normal text unless Revision marks are turned on.">
+        <Field id={'edt-' + c.id} label="Heading" hint="The clause's title line, after its number."><input id={'edt-' + c.id} className="input" value={ui.draftTitle} onChange={(e) => patchUi({ draftTitle: e.target.value })} /></Field>
+        <Field id={'ed-' + c.id} label="Wording" hint={'Words in curly braces are fill points — keep them as they are. Changes read as normal text unless Revision marks are turned on.' + (c.kind !== 'text' && c.kind !== 'program' ? ' This text prints under the heading, above the table.' : '')}>
           <textarea id={'ed-' + c.id} className="input" rows={9} value={ui.draft} onChange={(e) => patchUi({ draft: e.target.value })} /></Field>
         <div className="row"><button type="button" className="btn small" onClick={() => { saveEdit(); patchUi({ editing: '' }) }}>Save wording</button>
           <button type="button" className="btn small secondary" onClick={() => patchUi({ editing: '' })}>Cancel</button></div>
@@ -558,22 +562,45 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     <Field id="ag-pgi" label="Program description" hint="Each line becomes a paragraph."><textarea id="ag-pgi" className="input" rows={4} value={v.progIntro} onChange={setV('progIntro')} /></Field>
     <Field id="ag-pgl" label="“The Project shall include”" hint="One per line. Text before a colon is set in bold."><textarea id="ag-pgl" className="input" rows={5} value={v.progItems} onChange={setV('progItems')} /></Field>
   </>
-  if (c.kind === 'phases') return <>
-    <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>[meetings] and [revisions] are written out as words and numerals — “three (3)”. Phases you untick become “Intentionally omitted” in the final.</em></p>
-    {PHN.map(([ab, name]) => { const p = doc.ph[ab]; const set = (k: string, val: string | boolean) => up((d) => { (d.ph[ab] as unknown as Record<string, unknown>)[k] = val })
-      return (
-        <div key={ab} style={{ border: '1px solid #e4e0d8', borderRadius: 8, padding: '8px 10px', background: '#fff' }}>
-          <label className="row" style={{ gap: 8, fontWeight: 700, fontSize: 14 }}><input type="checkbox" checked={p.on} onChange={(e) => set('on', e.target.checked)} style={{ width: 18, height: 18 }} />{ab} · {name}</label>
-          {p.on && <div className="ag-f" style={{ marginTop: 8 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <Field id={'phm-' + ab} label="Meetings / visits"><input id={'phm-' + ab} type="number" min={0} className="input" value={p.meet} onChange={(e) => set('meet', e.target.value)} /></Field>
-              <Field id={'phr-' + ab} label="Revision rounds"><input id={'phr-' + ab} type="number" min={0} className="input" value={p.rev} onChange={(e) => set('rev', e.target.value)} /></Field>
+  if (c.kind === 'phases') {
+    const rows = phaseRows(doc)
+    const addCustom = () => up((d) => { d.xph = [...(d.xph ?? []), { id: Math.random().toString(36).slice(2, 9), ab: '', name: '', after: 'SD', on: true, meet: 0, rev: 0, scope: '', deliv: '', note: '' }] })
+    return <>
+      <p className="muted" style={{ margin: 0, fontSize: 12 }}><em>[meetings] and [revisions] are written out as words and numerals — “three (3)”. Phases you untick become “Intentionally omitted” in the final. Phases are numbered 2.11.1, 2.11.2 … in the order shown.</em></p>
+      {rows.map((r, idx) => {
+        const p = r.p
+        const set = (k: string, val: string | boolean) => up((d) => {
+          const tgt = r.x !== undefined ? d.xph![r.x] : d.ph[r.ab]
+          ;(tgt as unknown as Record<string, unknown>)[k] = val
+        })
+        const std = PHN.find(([k]) => k === r.ab && r.x === undefined)?.[1]
+        return (
+          <div key={r.key} style={{ border: '1px solid #e4e0d8', borderRadius: 8, padding: '8px 10px', background: r.x !== undefined ? '#f7f9fc' : '#fff' }}>
+            <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+              <label className="row" style={{ gap: 8, fontWeight: 700, fontSize: 14, flex: 1 }}><input type="checkbox" checked={p.on} onChange={(e) => set('on', e.target.checked)} style={{ width: 18, height: 18 }} />2.11.{idx + 1} · {r.ab ? r.ab + ' · ' : ''}{r.name}{r.x !== undefined && <span className="muted" style={{ fontWeight: 400 }}> (custom)</span>}</label>
+              {r.x !== undefined && <RowMenu label={`Actions for ${r.name}`} items={[{ label: 'Delete phase', danger: true, onSelect: () => up((d) => { d.xph!.splice(r.x!, 1) }) }]} />}
             </div>
-            <Field id={'phs-' + ab} label="Scope (one per line)"><textarea id={'phs-' + ab} className="input" rows={6} value={p.scope} onChange={(e) => set('scope', e.target.value)} /></Field>
-            <Field id={'phd-' + ab} label="Deliverables (one per line)"><textarea id={'phd-' + ab} className="input" rows={4} value={p.deliv} onChange={(e) => set('deliv', e.target.value)} /></Field>
-          </div>}
-        </div>) })}
-  </>
+            {p.on && <div className="ag-f" style={{ marginTop: 8 }}>
+              {r.x !== undefined ? <>
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
+                  <Field id={'phn-' + r.key} label="Phase name"><input id={'phn-' + r.key} className="input" placeholder="e.g. Zoning, Design Review & Site Approvals" value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>
+                  <Field id={'pha-' + r.key} label="Abbreviation"><input id={'pha-' + r.key} className="input" placeholder="e.g. ZDR" value={r.ab} onChange={(e) => set('ab', e.target.value.toUpperCase())} /></Field>
+                </div>
+                <Field id={'php-' + r.key} label="Place after" hint="Custom phases are text only. Carry their fee in a standard phase's share of the fee by phase (6.2)."><select id={'php-' + r.key} className="input" value={(p as { after?: string }).after ?? ''} onChange={(e) => set('after', e.target.value)}>
+                  <option value="">(first)</option>{PHN.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
+              </> : <Field id={'phn-' + r.key} label="Heading" hint={`Leave blank for “${std}”.`}><input id={'phn-' + r.key} className="input" placeholder={std} value={p.name ?? ''} onChange={(e) => set('name', e.target.value)} /></Field>}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <Field id={'phm-' + r.key} label="Meetings / visits"><input id={'phm-' + r.key} type="number" min={0} className="input" value={p.meet} onChange={(e) => set('meet', e.target.value)} /></Field>
+                <Field id={'phr-' + r.key} label="Revision rounds"><input id={'phr-' + r.key} type="number" min={0} className="input" value={p.rev} onChange={(e) => set('rev', e.target.value)} /></Field>
+              </div>
+              <Field id={'phs-' + r.key} label="Scope (one per line)"><textarea id={'phs-' + r.key} className="input" rows={6} value={p.scope} onChange={(e) => set('scope', e.target.value)} /></Field>
+              <Field id={'phd-' + r.key} label="Deliverables (one per line)"><textarea id={'phd-' + r.key} className="input" rows={4} value={p.deliv} onChange={(e) => set('deliv', e.target.value)} /></Field>
+              <Field id={'pht-' + r.key} label="Notes under the table" hint="Each line becomes a paragraph, e.g. conditions or assumptions for this phase."><textarea id={'pht-' + r.key} className="input" rows={3} value={p.note ?? ''} onChange={(e) => set('note', e.target.value)} /></Field>
+            </div>}
+          </div>) })}
+      <div><button type="button" className="btn small secondary" onClick={addCustom}>+ Add custom phase</button></div>
+    </>
+  }
   if (c.kind === 'excluded') return <>
     {doc.ex.map((x, i) => (
       <div key={i} className="row" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'nowrap' }}>
@@ -791,18 +818,19 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
         {lines(v.progItems).length > 0 && <><p>The Project shall include:</p>
           <ul>{lines(v.progItems).map((x, i) => { const k = x.indexOf(':'); return <li key={i}>{k > 0 ? <><strong>{x.slice(0, k + 1)}</strong>{x.slice(k + 1)}</> : x}</li> })}</ul></>}
       </div>)
-    if (c.kind === 'phases') return PHN.map(([ab, name], i) => {
-      const p = doc.ph[ab]
+    if (c.kind === 'phases') return phaseRows(doc).map((r, i) => {
+      const p = r.p
       const rep = (x: string) => x.replace(/\[meetings\]/g, words(p.meet)).replace(/\[revisions\]/g, words(p.rev))
       return (
-        <div key={ab} className="ag-keep" style={{ margin: '10px 0 0 24px', ...(p.on || !draft ? {} : struck(false)) }}>
-          <p className="ag-hd" style={{ fontWeight: 700 }}>2.11.{i + 1} {name.toUpperCase()} ({ab}){!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>
+        <div key={r.key} className="ag-keep" style={{ margin: '10px 0 0 24px', ...(p.on || !draft ? {} : struck(false)) }}>
+          <p className="ag-hd" style={{ fontWeight: 700 }}>2.11.{i + 1} {r.name.toUpperCase()}{r.ab && ` (${r.ab})`}{!p.on && (draft ? ' — not included' : <span className="ag-nb" style={{ fontWeight: 400 }}> Intentionally omitted.</span>)}</p>
           {p.on && <div style={{ display: 'grid', gridTemplateColumns: '2.1fr 1fr', border: '1px solid #000', marginBottom: 10 }}>
             <div className="ag-hd" style={{ padding: '4px 8px', borderRight: '1px solid #000', borderBottom: '1px solid #000', textAlign: 'center', fontWeight: 700 }}>SCOPE</div>
             <div className="ag-hd" style={{ padding: '4px 8px', borderBottom: '1px solid #000', textAlign: 'center', fontWeight: 700 }}>DELIVERABLES</div>
             <ul style={{ margin: 0, padding: '8px 10px 8px 26px', borderRight: '1px solid #000' }}>{lines(p.scope).map((x, k) => <li key={k}>{rep(x)}</li>)}</ul>
             <ul style={{ margin: 0, padding: '8px 10px 8px 26px' }}>{lines(p.deliv).map((x, k) => <li key={k}>{x}</li>)}</ul>
           </div>}
+          {p.on && lines(p.note ?? '').map((x, k) => <p key={'n' + k}>{rep(x)}</p>)}
         </div>)
     })
     if (c.kind === 'excluded') return <ul>{doc.ex.filter((x) => x.on || draft).map((x, i) => <li key={i} style={struck(x.on)}>{x.t}</li>)}</ul>
