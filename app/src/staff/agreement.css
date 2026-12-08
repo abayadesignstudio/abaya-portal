@@ -135,3 +135,7 @@
 .ag-ph-tag{margin-left:6px;padding:1px 6px;border-radius:999px;background:#e8f0e9;color:#2e7d4f;font-size:11px;font-weight:700}
 .ag-ph-chev{color:#8a8a8a;flex:none}
 .ag-ph-body{padding:4px 10px 12px;border-top:1px solid #efebe3}
+.ag-ex-text{flex:1;min-width:0;border:1px solid transparent;border-radius:6px;padding:5px 6px;font:14px Arial;color:var(--text);background:transparent;resize:none;overflow:hidden;line-height:1.35}
+.ag-ex-text:hover{border-color:#e4e0d8}
+.ag-ex-text:focus{border-color:#7aa2c2;background:#fff;outline:none}
+.ag-ph.is-off .ag-ex-text{color:#8a8a8a;text-decoration:line-through}

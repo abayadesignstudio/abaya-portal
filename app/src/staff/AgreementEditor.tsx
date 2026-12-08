@@ -39,12 +39,15 @@ const scrollDoc = (sec: number, cl?: string) => window.requestAnimationFrame(() 
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 })
 const lines = (t: string) => (t || '').split('\n').map((x) => x.trim()).filter(Boolean)
+/** paragraphs of a free-text field: one per line; a blank line between them prints as an empty line */
+const paras = (t: string) => { const a = (t || '').replace(/\r/g, '').split('\n').map((x) => x.trim()); while (a.length && !a[0]) a.shift(); while (a.length && !a[a.length - 1]) a.pop(); return a.map((x) => x || '\u00a0') }
 const RED = '#c4161c', BLUE = '#0b4f8a'
 
 type Run = { t: string; k: 'same' | 'add' | 'del' }
-const tok = (t: string) => t.split(/(\n|\s+)/).filter((x) => x !== '')
-function diff(a: string, b: string): Run[] {
-  const A = tok(a), B = tok(b), n = A.length, m = B.length
+/** br2: line breaks are kept exactly as typed (agreements edited from Dec 8, 2026). Older agreements keep their original layout. */
+const tok = (t: string, br2 = false) => (br2 ? t.replace(/\r/g, '').split(/(\n|[^\S\n]+)/) : t.split(/(\n|\s+)/)).filter((x) => x !== '')
+function diff(a: string, b: string, br2 = false): Run[] {
+  const A = tok(a, br2), B = tok(b, br2), n = A.length, m = B.length
   const L: number[][] = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0))
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1])
   const out: Run[] = []
@@ -255,7 +258,7 @@ export default function AgreementEditor() {
 
   const locked = row.status !== 'draft'
   const up = (f: (d: DocState) => void) => { if (locked) { setErr(row.status === 'sent' ? 'Published to the client, so it’s locked. Unpublish it to edit.' : 'This agreement is signed and can’t be changed.'); return }
-    setDoc((d) => { const c: DocState = JSON.parse(JSON.stringify(d)); f(c); return c }) }
+    setDoc((d) => { const c: DocState = JSON.parse(JSON.stringify(d)); f(c); c.br = 2; return c }) }
   const setV = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => { const val = e.target.value; up((d) => { d.v[k] = val }) }
   const draft = ui.mode === 'draft'
   const marks = doc.marks ?? 'none'
@@ -576,6 +579,43 @@ function OutlineResizer() {
   return <div className={'ag-out-resize' + (active ? ' is-active' : '')} role="separator" aria-orientation="vertical" aria-label="Resize outline" title="Drag to resize" onPointerDown={start} onDoubleClick={() => { setOutW(460); try { localStorage.removeItem(OUT_W) } catch { /* storage unavailable */ } }} />
 }
 
+/** 2.12 services not included: drag ⠿ to reorder, tick to include, edit each item's wording in place. */
+function ExcludedEditor({ doc, up, ui, patchUi }: { doc: DocState; up: OutlineProps['up']; ui: UI; patchUi: (p: Partial<UI>) => void }) {
+  const [drag, setDrag] = useState<{ from: number; over: number; below: boolean } | null>(null)
+  const grab = useRef(-1)
+  const move = (from: number, to: number) => up((d) => { const [x] = d.ex.splice(from, 1); d.ex.splice(to > from ? to - 1 : to, 0, x) })
+  const add = () => { const t = ui.exNew.trim(); if (!t) return; up((d) => { d.ex.push({ t, on: true }) }); patchUi({ exNew: '' }) }
+  return <>
+    <p className="muted" style={{ margin: 0, fontSize: 12 }}>Drag <span aria-hidden="true">⠿</span> to reorder. Untick to leave an item out; click its text to edit it.</p>
+    <ul className="ag-ph-list" onDragEnd={() => { setDrag(null); grab.current = -1 }}>
+      {doc.ex.map((x, i) => {
+        const cls = 'ag-ph' + (drag?.from === i ? ' is-drag' : '') + (drag && drag.over === i && drag.from !== i ? (drag.below ? ' drop-below' : ' drop-above') : '') + (x.on ? '' : ' is-off')
+        return (
+          <li key={i} className={cls} draggable
+            onDragStart={(e) => { if (grab.current !== i) { e.preventDefault(); return } e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); setDrag({ from: i, over: i, below: false }) }}
+            onDragOver={(e) => { if (!drag) return; e.preventDefault(); const b = e.currentTarget.getBoundingClientRect(); const below = e.clientY > b.top + b.height / 2; if (drag.over !== i || drag.below !== below) setDrag({ ...drag, over: i, below }) }}
+            onDrop={(e) => { e.preventDefault(); if (drag && drag.from !== i) move(drag.from, drag.below ? i + 1 : i); setDrag(null); grab.current = -1 }}>
+            <div className="ag-ph-head" style={{ alignItems: 'flex-start' }}>
+              <span className="ag-ph-grab" title="Drag to reorder" aria-hidden="true" style={{ marginTop: 6 }} onMouseDown={() => { grab.current = i }} onMouseUp={() => { grab.current = -1 }}>⠿</span>
+              <input type="checkbox" aria-label={`Include “${x.t}”`} checked={x.on} style={{ marginTop: 8 }} onChange={(e) => up((d) => { d.ex[i].on = e.target.checked })} />
+              <textarea className="ag-ex-text" aria-label={`Excluded service ${i + 1}`} rows={1} value={x.t}
+                ref={(el) => { if (el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px' } }}
+                onChange={(e) => { const t = e.target.value.replace(/\n/g, ' '); up((d) => { d.ex[i].t = t }) }} />
+              <RowMenu label={`Actions for ${x.t}`} items={[
+                { label: 'Move up', onSelect: () => { if (i > 0) move(i, i - 1) } },
+                { label: 'Move down', onSelect: () => { if (i < doc.ex.length - 1) move(i, i + 2) } },
+                { label: 'Remove', danger: true, onSelect: () => up((d) => { d.ex.splice(i, 1) }) },
+              ]} />
+            </div>
+          </li>)
+      })}
+    </ul>
+    <div className="row" style={{ flexWrap: 'nowrap' }}><label className="sr" htmlFor="ag-exn">New excluded service</label>
+      <input id="ag-exn" className="input" placeholder="Add an excluded service" value={ui.exNew} onChange={(e) => patchUi({ exNew: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+      <button type="button" className="btn small secondary" onClick={add}>Add</button></div>
+  </>
+}
+
 /** 2.11 phases: compact rows (grab handle to reorder, tick to include, click to open the details). */
 function PhasesEditor({ doc, up }: { doc: DocState; up: OutlineProps['up'] }) {
   const [open, setOpen] = useState('')
@@ -664,17 +704,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
     <Field id="ag-pgl" label="“The Project shall include”" hint="One per line. Text before a colon is set in bold."><textarea id="ag-pgl" className="input" rows={5} value={v.progItems} onChange={setV('progItems')} /></Field>
   </>
   if (c.kind === 'phases') return <PhasesEditor doc={doc} up={up} />
-  if (c.kind === 'excluded') return <>
-    {doc.ex.map((x, i) => (
-      <div key={i} className="row" style={{ alignItems: 'flex-start', gap: 8, flexWrap: 'nowrap' }}>
-        <input id={'ex-' + i} type="checkbox" checked={x.on} onChange={(e) => up((d) => { d.ex[i].on = e.target.checked })} style={{ marginTop: 2, width: 18, height: 18, flex: 'none' }} />
-        <label htmlFor={'ex-' + i} style={{ flex: 1, fontSize: 14 }}>{x.t}</label>
-        <RowMenu label={`Actions for ${x.t}`} items={[{ label: 'Remove', danger: true, onSelect: () => up((d) => { d.ex.splice(i, 1) }) }]} />
-      </div>))}
-    <div className="row" style={{ flexWrap: 'nowrap' }}><label className="sr" htmlFor="ag-exn">New excluded service</label>
-      <input id="ag-exn" className="input" placeholder="Add an excluded service" value={ui.exNew} onChange={(e) => patchUi({ exNew: e.target.value })} />
-      <button type="button" className="btn small secondary" onClick={() => { if (ui.exNew.trim()) { const t = ui.exNew.trim(); up((d) => { d.ex.push({ t, on: true }) }); patchUi({ exNew: '' }) } }}>Add</button></div>
-  </>
+  if (c.kind === 'excluded') return <ExcludedEditor doc={doc} up={up} ui={ui} patchUi={patchUi} />
   if (c.kind === 'fees') {
     const fee = +v.fee || 0
     const onCodes = PHN.map(([k]) => k).filter((k) => doc.ph[k]?.on)
@@ -831,6 +861,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
   const FP = model.FP
   const longDate = longDateOf(v.date)
 
+  const br2 = doc.br === 2
   const toParas = (runs: Run[], force = false) => {
     const sm = force || showMarks
     const paras: Seg[][] = [[]]
@@ -849,7 +880,11 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
         paras[paras.length - 1].push(m && FP[m[1]] ? { t: piece, k: r.k, fp: m[1] } : { t: piece, k: r.k })
       })
     })
-    return paras.filter((p) => p.length)
+    // a blank line between paragraphs prints as an empty line; leading/trailing blank lines are dropped
+    if (!br2) return paras.filter((p) => p.length)
+    while (paras.length && !paras[0].length) paras.shift()
+    while (paras.length && !paras[paras.length - 1].length) paras.pop()
+    return paras.map((p) => (p.length ? p : [{ t: '\u00a0', k: 'same' as const }]))
   }
   const Segs = ({ segs, force = false, onClick }: { segs: Seg[]; force?: boolean; onClick?: () => void }) => <>{segs.map((s, i) => {
     const sm = force || showMarks
@@ -861,7 +896,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
     }
     return <span key={i} onClick={onClick} style={{ textDecoration: deco, color, cursor: draft && onClick ? 'pointer' : undefined }}>{s.t}</span>
   })}</>
-  const runsOf = (c: CView): Run[] => c.added ? tok(c.cur).map((t) => ({ t, k: 'add' as const })) : c.modified ? diff(c.std, c.cur) : tok(c.cur).map((t) => ({ t, k: 'same' as const }))
+  const runsOf = (c: CView): Run[] => c.added ? tok(c.cur, br2).map((t) => ({ t, k: 'add' as const })) : c.modified ? diff(c.std, c.cur, br2) : tok(c.cur, br2).map((t) => ({ t, k: 'same' as const }))
   const pad = (segs: Seg[]) => /^\([a-z]\)/.test(segs.map((s) => s.t).join('').trim()) ? 28 : 0
   const fee = model.fee
   const struck = (on: boolean) => (on ? {} : { color: RED, textDecoration: 'line-through', textDecorationColor: RED })
@@ -877,7 +912,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
     if (c.kind === 'program') return (
       <div style={{ margin: '8px 0 8px 28px' }}>
         {v.progTitle && <p className="ag-hd" style={{ fontWeight: 700 }}>{v.progTitle}</p>}
-        {lines(v.progIntro).map((t, i) => <p key={i}>{t}</p>)}
+        {(br2 ? paras(v.progIntro) : lines(v.progIntro)).map((t, i) => <p key={i}>{t}</p>)}
         {lines(v.progItems).length > 0 && <><p>The Project shall include:</p>
           <ul>{lines(v.progItems).map((x, i) => { const k = x.indexOf(':'); return <li key={i}>{k > 0 ? <><strong>{x.slice(0, k + 1)}</strong>{x.slice(k + 1)}</> : x}</li> })}</ul></>}
       </div>)
@@ -893,7 +928,7 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
             <ul style={{ margin: 0, padding: '8px 10px 8px 26px', borderRight: '1px solid #000' }}>{lines(p.scope).map((x, k) => <li key={k}>{rep(x)}</li>)}</ul>
             <ul style={{ margin: 0, padding: '8px 10px 8px 26px' }}>{lines(p.deliv).map((x, k) => <li key={k}>{x}</li>)}</ul>
           </div>}
-          {p.on && lines(p.note ?? '').map((x, k) => <p key={'n' + k}>{rep(x)}</p>)}
+          {p.on && (br2 ? paras(p.note ?? '') : lines(p.note ?? '')).map((x, k) => <p key={'n' + k}>{rep(x)}</p>)}
         </div>)
     })
     if (c.kind === 'excluded') return <ul>{doc.ex.filter((x) => x.on || draft).map((x, i) => <li key={i} style={struck(x.on)}>{x.t}</li>)}</ul>

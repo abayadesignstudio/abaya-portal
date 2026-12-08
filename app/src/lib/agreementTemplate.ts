@@ -38,6 +38,8 @@ export type DocState = {
   phOff?: 'hide'
   /** 2.11 phase order by row key (standard code or "x:<id>"), set by dragging; phases not listed keep their default place */
   phOrder?: string[]
+  /** 2: line breaks and blank lines print as typed (set on every edit from Dec 8, 2026; older signed agreements keep their layout) */
+  br?: number
   /** clause headings changed for this agreement, by clause id */
   titles?: Record<string, string>
   /** 'standard' (default): general clauses use the firm's standard wording and can't be edited or omitted here.
