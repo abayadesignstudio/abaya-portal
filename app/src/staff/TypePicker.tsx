@@ -31,6 +31,18 @@ export const typeList = (v: string | undefined) => codesIn(v, allTypes())
 /** a project's types for display / pickers: its own type list, else its categories */
 export const projectTypeValue = (p: { types?: string[] | null; categories?: string[] | null; category?: string | null }) =>
   (p.types?.length ? p.types : p.categories?.length ? p.categories : p.category ? [p.category] : []).join(',')
+/** "Name (S, PFO)" → "Name": drops a trailing suffix made only of type codes or Shell / Finish-Out words */
+export function stripTypeSuffix(name: string) {
+  const known = new Set([...allTypes().map(([c]) => c.toLowerCase()), 'shell', 'finish-out', 'finish out', 'fo', 's'])
+  const m = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(name)
+  if (!m) return name.trim()
+  return m[2].split(/[,/+]/).map((x) => x.trim().toLowerCase()).every((x) => known.has(x)) ? m[1].trim() : name.trim()
+}
+/** the name a project shows (the database adds this suffix): base + " (S, PFO)"; Consultation adds none */
+export const nameWithTypes = (base: string, types: string) => {
+  const codes = typeList(types).filter((c) => c !== 'CON')
+  return base.trim() + (codes.length ? ` (${codes.join(', ')})` : '')
+}
 export const typeName = (c: string) => allTypes().find(([k]) => k === c)?.[1] ?? c
 export const typeNames = (v: string | undefined) => allTypes().filter(([c]) => codesIn(v, allTypes()).includes(c)).map(([, n]) => n).join(', ')
 

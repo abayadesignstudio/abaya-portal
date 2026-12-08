@@ -123,7 +123,7 @@ export function build(doc: DocState) {
   if (!onCount) issues.push({ t: '2.11 — no phase selected', sec: 2, cl: '2.11' })
   if (pctSum !== 100) issues.push({ t: `6.2 — payments add up to ${pctSum}%, not 100%`, sec: 6, cl: '6.2' })
   if (doc.split) {
-    const on = PHN.map(([k]) => k).filter((k) => doc.ph[k]?.on)
+    const on = phaseRows(doc).filter((r) => r.p.on).map((r) => r.key)
     const ss = Math.round(on.reduce((a, k) => a + (+(doc.split?.[k] ?? 0) || 0), 0) * 100) / 100
     if (Math.abs(ss - 100) >= 0.01) issues.push({ t: `6.2 — fee by phase adds up to ${ss}%, not 100%`, sec: 6, cl: '6.2' })
   }
@@ -144,7 +144,7 @@ export default function AgreementEditor() {
     if (!pid) { setHeld({ codes: [], titles: [] }); return }
     supabase.from('agreements').select('id, title, status, doc').eq('project_id', pid).in('status', ['sent', 'signed']).then(({ data }) => {
       const others = ((data ?? []) as { id: string; title: string; doc: DocState }[]).filter((x) => x.id !== me)
-      setHeld({ codes: [...new Set(others.flatMap((x) => agreementCodes({ split: x.doc.split ?? null, ph: x.doc.ph })))], titles: others.map((x) => x.title) })
+      setHeld({ codes: [...new Set(others.flatMap((x) => agreementCodes({ split: x.doc.split ?? null, ph: x.doc.ph, xph: x.doc.xph })))], titles: others.map((x) => x.title) })
     })
   }, [row?.project_id, row?.id])
   const [sig, setSig] = useState<SigRow | null>(null)
@@ -876,8 +876,11 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
   if (c.kind === 'excluded') return <ExcludedEditor doc={doc} up={up} ui={ui} patchUi={patchUi} />
   if (c.kind === 'fees') {
     const fee = +v.fee || 0
-    const onCodes = PHN.map(([k]) => k).filter((k) => doc.ph[k]?.on)
-    const nameOf = (k: string) => PHN.find(([x]) => x === k)?.[1] ?? k
+    // fee-by-phase keys: standard codes, and "x:<id>" for custom phases (they become custom phases on the project)
+    const rowsOn = phaseRows(doc).filter((r) => r.p.on)
+    const onCodes = rowsOn.map((r) => r.key)
+    const nameOf = (k: string) => rowsOn.find((r) => r.key === k)?.name ?? PHN.find(([x]) => x === k)?.[1] ?? k
+    const labelOf = (k: string) => k.startsWith('x:') ? (rowsOn.find((r) => r.key === k)?.ab || 'Custom') : k
     const split = doc.split
     const splitSum = split ? Math.round(onCodes.reduce((a, k) => a + (+split[k] || 0), 0) * 100) / 100 : 0
     const pctOf = (codes: string[]) => Math.round(codes.reduce((a, k) => a + (+(split?.[k] ?? 0) || 0), 0) * 100) / 100
@@ -926,7 +929,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
       const nt = Math.round(rest.reduce((a, c) => a + amts[c], 0) * 100) / 100
       d.v.fee = String(nt)
       d.split = Object.fromEntries(rest.map((c) => [c, String(nt ? Math.round(amts[c] / nt * 1e6) / 1e4 : 0)]))
-      d.ph[k].on = false
+      if (k.startsWith('x:')) { const x = d.xph?.find((y) => 'x:' + y.id === k); if (x) x.on = false } else d.ph[k].on = false
       d.pay = d.pay.map((p) => { const ps = (p.phases ?? []).filter((c) => c !== k); return { ...p, phases: ps, phase: ps.length ? ps.map(nameOf).join(', ') : p.phase,
         pct: ps.length ? String(Math.round(ps.reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 100) / 100) : p.pct } })
         .filter((p) => !(p.phases && p.phases.length === 0 && (p.phase === nameOf(k) || !p.phase)))
@@ -952,11 +955,11 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
         <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>What each phase is worth. This sets the project’s phase fees (Overview, Budget, client portal). The payments below only group phases for billing.</p>
         {!split ? <button type="button" className="btn small secondary" onClick={startSplit}>Split the fee by phase</button> : <>
           {onCodes.map((k) => <div key={k} className="ag-split-row">
-            <label htmlFor={'sp-' + k}><strong>{k}</strong> <span className="muted">{nameOf(k)}</span></label>
+            <label htmlFor={'sp-' + k}><strong>{labelOf(k)}</strong> <span className="muted">{nameOf(k)}</span></label>
             <input id={'sp-' + k} type="number" min={0} max={100} step={0.5} className="input num" value={split[k] ?? '0'} onChange={(e) => { const val = e.target.value; up((d) => { d.split = { ...(d.split ?? {}), [k]: val }
               d.pay.forEach((p) => { if ((p.phases?.length ?? 0) > 0) p.pct = String(Math.round((p.phases ?? []).reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 100) / 100) }) }) }} />
             <span className="num">{money(fee * (+split[k] || 0) / 100)}</span>
-            {onCodes.length > 1 && <button type="button" className="ag-x" onClick={() => leaveOut(k)} aria-label={`Leave ${nameOf(k)} out of this agreement`} title={`Leave ${k} out of this agreement (the total drops by its fee)`}>×</button>}</div>)}
+            {onCodes.length > 1 && <button type="button" className="ag-x" onClick={() => leaveOut(k)} aria-label={`Leave ${nameOf(k)} out of this agreement`} title={`Leave ${labelOf(k)} out of this agreement (the total drops by its fee)`}>×</button>}</div>)}
           <div className="ag-split-total"><span>Total</span><span className="num" style={{ color: Math.abs(splitSum - 100) < 0.01 ? undefined : RED }}>{splitSum}%</span><span className="num">{money(fee * splitSum / 100)}</span></div>
           {Math.abs(splitSum - 100) >= 0.01 && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>The phases add up to {splitSum}%, not 100%.</p>}
           {PHN.some(([k]) => !doc.ph[k]?.on) && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Not in this agreement: {PHN.filter(([k]) => !doc.ph[k]?.on).map(([k]) => k).join(', ')}. Turn a phase on in Section 2 to add it back. After this agreement is signed, add phases with Change fee on the project (the client signs it).</p>}
@@ -987,7 +990,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
             </div>
             <Field id={'pd-' + i} label="When due"><input id={'pd-' + i} className="input" value={p.due} onChange={set('due')} /></Field>
             <div className="ag-chips" role="group" aria-label={`Phases in ${p.label || 'this payment'}`}>
-              {onCodes.map((k) => <button key={k} type="button" aria-pressed={(p.phases ?? []).includes(k)} onClick={() => toggle(i, k)} title={nameOf(k)}>{k}</button>)}
+              {onCodes.map((k) => <button key={k} type="button" aria-pressed={(p.phases ?? []).includes(k)} onClick={() => toggle(i, k)} title={nameOf(k)}>{labelOf(k)}</button>)}
             </div>
             <Field id={'pp-' + i} label="Phases covered (as printed)"><input id={'pp-' + i} className="input" value={p.phase} onChange={set('phase')} /></Field>
             <div className="row between"><strong className="num" style={{ fontSize: 14 }}>{money(fee * (+p.pct || 0) / 100)}</strong>

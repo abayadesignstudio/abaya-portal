@@ -1,6 +1,6 @@
 import ConsultantFee from '../components/ConsultantFee'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import TypePicker, { typeCodes, typeList, projectTypeValue, typeName } from './TypePicker'
+import TypePicker, { typeCodes, typeList, projectTypeValue, typeName, stripTypeSuffix, nameWithTypes } from './TypePicker'
 import Avatar from '../components/Avatar'
 import RowMenu from '../components/RowMenu'
 import ContactForm from '../components/ContactForm'
@@ -26,7 +26,7 @@ import { sortPhases, fmtDate, signedPhotoUrls, uid, extOf,
 
 export type Phase = { id: string; code: string; sort?: number | null; name?: string | null; billing?: string; parent_phase_id?: string | null; service_id?: string | null; fee: number; fee_pct: number | null; status: string; start_date: string | null; end_date: string | null; meetings_included: number | null }
 type Entry = { phase_id: string | null; profile_id: string; minutes: number; profiles: { full_name: string | null; bill_rate: number | null } | null }
-export type Project = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; types?: string[] | null; sector: string | null; address: string | null; next_milestone: string | null; client_id: string | null; clients: { name: string } | null; outside_firm?: boolean }
+export type Project = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; types?: string[] | null; base_name?: string | null; sector: string | null; address: string | null; next_milestone: string | null; client_id: string | null; clients: { name: string } | null; outside_firm?: boolean }
 export type Inv = { id: string; number: string; status: string; total: number; amount_paid: number | null; issue_date: string | null; due_date: string | null }
 
 // Project sub-menu, Monograph-style: core pages, then client-facing content
@@ -54,7 +54,7 @@ export default function ProjectDetail() {
   const [feeTab, setFeeTab] = useState<'arch' | 'cons' | 'exp'>('arch')
   useEffect(() => { setTab(startTab) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
   const { data, error, reload } = useLoad(async () => {
-    const p = must(await supabase.from('projects').select('id, number, name, status, category, categories, types, sector, address, next_milestone, client_id, clients(name), outside_firm').eq('id', id!).single()) as unknown as Project
+    const p = must(await supabase.from('projects').select('id, number, name, base_name, status, category, categories, types, sector, address, next_milestone, client_id, clients(name), outside_firm').eq('id', id!).single()) as unknown as Project
     const phases = sortPhases(must(await supabase.from('phases').select('id, code, sort, name, parent_phase_id, service_id, billing, fee, fee_pct, status, start_date, end_date, meetings_included').eq('project_id', id!)) as Phase[])
     const billed = must(await supabase.from('phase_billing').select('phase_id, billed').eq('project_id', id!)) as { phase_id: string; billed: number }[]
     const time = must(await supabase.from('time_entries').select('phase_id, profile_id, minutes, profiles(full_name, bill_rate)').eq('project_id', id!)) as unknown as Entry[]
@@ -282,12 +282,12 @@ export default function ProjectDetail() {
 /* ---------------- Settings ---------------- */
 function SettingsTab({ project, onSaved }: { project: Project; onSaved: () => void }) {
   const clients = useLoad(async () => must(await supabase.from('clients').select('id, name').order('name')) as { id: string; name: string }[])
-  const [f, setF] = useState({ number: project.number, name: project.name, client_id: project.client_id ?? '', category: projectTypeValue(project), sector: project.sector ?? '', status: project.status, address: project.address ?? '', next_milestone: project.next_milestone ?? '' })
+  const [f, setF] = useState({ number: project.number, name: project.base_name ?? stripTypeSuffix(project.name), client_id: project.client_id ?? '', category: projectTypeValue(project), sector: project.sector ?? '', status: project.status, address: project.address ?? '', next_milestone: project.next_milestone ?? '' })
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('')
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => { setF({ ...f, [k]: e.target.value }); setMsg('') }
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('')
-    const { error } = await supabase.from('projects').update({ number: f.number.trim(), name: f.name.trim(), client_id: f.client_id || null, categories: typeCodes(f.category), types: typeList(f.category), sector: f.sector || null,
+    const { error } = await supabase.from('projects').update({ number: f.number.trim(), name: nameWithTypes(f.name, f.category), base_name: f.name.trim(), client_id: f.client_id || null, categories: typeCodes(f.category), types: typeList(f.category), sector: f.sector || null,
       status: f.status, address: f.address || null, next_milestone: f.next_milestone || null }).eq('id', project.id)
     if (error) setErr(error.message); else { setMsg('Saved.'); onSaved() }
   }
@@ -296,7 +296,7 @@ function SettingsTab({ project, onSaved }: { project: Project; onSaved: () => vo
       <h2>Project settings</h2>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
         <div><label className="l" htmlFor="s-num">Number</label><input id="s-num" className="input" required value={f.number} onChange={set('number')} /></div>
-        <div><label className="l" htmlFor="s-name">Name</label><input id="s-name" className="input" required value={f.name} onChange={set('name')} /></div>
+        <div><label className="l" htmlFor="s-name">Name</label><input id="s-name" className="input" required value={f.name} onChange={set('name')} /><span className="muted" style={{ fontSize: 12 }}>Shows as {nameWithTypes(f.name, f.category)}</span></div>
         <div><label className="l" htmlFor="s-cl">Client</label><select id="s-cl" className="input" value={f.client_id} onChange={set('client_id')}><option value="">—</option>{clients.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
         <div><label className="l" htmlFor="s-cat">Type <span className="muted" style={{ fontWeight: 400 }}>(pick all that apply)</span></label><TypePicker id="s-cat" value={f.category} onChange={(v) => { setF({ ...f, category: v }); setMsg('') }} /></div>
         <div><label className="l" htmlFor="s-sec">Building type</label><select id="s-sec" className="input" value={f.sector} onChange={set('sector')}><option value="">—</option><option value="commercial">Commercial / Retail</option><option value="residential">Residential</option><option value="medical">Medical</option><option value="consultation">Consultation</option><option value="civic">Civic</option><option value="internal">Internal</option></select></div>

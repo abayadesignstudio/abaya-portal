@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import TypePicker, { typeCodes, typeList, projectTypeValue, typeName } from './TypePicker'
+import TypePicker, { typeCodes, typeList, projectTypeValue, typeName, stripTypeSuffix, nameWithTypes } from './TypePicker'
 import { Link } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, CATEGORY_NAME, PHASES } from '../lib/supabase'
 import { useLoad, must } from '../lib/useQuery'
@@ -230,7 +230,7 @@ function NewProject({ onDone }: { onDone: () => void }) {
     try {
       let clientId = f.client || null
       if (f.client === 'new') clientId = (must(await supabase.from('clients').insert({ name: f.newClient.trim() }).select('id').single()) as { id: string }).id
-      const p = must(await supabase.from('projects').insert({ number: f.number.trim(), name: f.name.trim(), client_id: clientId, categories: typeCodes(f.category), types: typeList(f.category), sector: f.sector }).select('id').single()) as { id: string }
+      const p = must(await supabase.from('projects').insert({ number: f.number.trim(), name: nameWithTypes(stripTypeSuffix(f.name), f.category), base_name: stripTypeSuffix(f.name), client_id: clientId, categories: typeCodes(f.category), types: typeList(f.category), sector: f.sector }).select('id').single()) as { id: string }
       const ph = PHASES.filter(([c]) => fees[c] !== undefined && fees[c] !== '').map(([c]) => ({ project_id: p.id, code: c, fee: Number(fees[c]) || 0 }))
       if (ph.length) must(await supabase.from('phases').insert(ph))
       onDone()
@@ -242,7 +242,7 @@ function NewProject({ onDone }: { onDone: () => void }) {
       <h2>New project</h2>
       <div style={{ display: 'grid', gridTemplateColumns: '140px minmax(0,2fr) minmax(0,1.4fr) 180px 180px', gap: 10 }}>
         <div><label className="l" htmlFor="np-n">Number</label><input id="np-n" className="input" required placeholder="2611" value={f.number} onChange={set('number')} /></div>
-        <div><label className="l" htmlFor="np-name">Name</label><input id="np-name" className="input" required value={f.name} onChange={set('name')} /></div>
+        <div><label className="l" htmlFor="np-name">Name</label><input id="np-name" className="input" required placeholder="Name only; the type is added" value={f.name} onChange={set('name')} />{f.name.trim() && <span className="muted" style={{ fontSize: 12 }}>Shows as {nameWithTypes(stripTypeSuffix(f.name), f.category)}</span>}</div>
         <div><label className="l" htmlFor="np-c">Client</label><select id="np-c" className="input" value={f.client} onChange={set('client')}>
           <option value="">—</option>{clients.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="new">+ New client…</option></select></div>
         <div><label className="l" htmlFor="np-cat">Type</label><TypePicker id="np-cat" value={f.category} onChange={(v) => setF({ ...f, category: v })} /></div>

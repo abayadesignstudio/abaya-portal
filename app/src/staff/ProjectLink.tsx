@@ -4,7 +4,7 @@ import { syncPctPhases } from '../lib/fees'
 import { supabase } from '../lib/supabase'
 import { must } from '../lib/useQuery'
 import Combobox, { sectorColor } from '../components/Combobox'
-import { typeCodes, typeList, projectTypeValue, typeNames } from './TypePicker'
+import { typeCodes, typeList, projectTypeValue, typeNames, stripTypeSuffix, nameWithTypes } from './TypePicker'
 
 // Links a proposal to a project (and that project's client), so the Proposals list shows them and the
 // cover can be filled from the project's records. A brand-new project can be created right here.
@@ -79,7 +79,7 @@ export default function ProjectLink({ projectId, clientId, agreementId, cover, o
       let cid: string | null = f.client || null
       if (f.client === 'new') cid = (must(await supabase.from('clients').insert({ name: f.newClient.trim() }).select('id').single()) as { id: string }).id
       const cat = typeCodes(cover.projType)[0] ?? 'S'
-      const p = must(await supabase.from('projects').insert({ number: f.number.trim(), name: f.name.trim(), client_id: cid, categories: typeCodes(cover.projType).length ? typeCodes(cover.projType) : [cat], types: typeList(cover.projType), sector: f.sector, address: cover.projAddr?.trim() || null }).select('id').single()) as { id: string }
+      const p = must(await supabase.from('projects').insert({ number: f.number.trim(), name: nameWithTypes(stripTypeSuffix(f.name), cover.projType ?? ''), base_name: stripTypeSuffix(f.name), client_id: cid, categories: typeCodes(cover.projType).length ? typeCodes(cover.projType) : [cat], types: typeList(cover.projType), sector: f.sector, address: cover.projAddr?.trim() || null }).select('id').single()) as { id: string }
       await load()
       await save(p.id, cid)
       setAdding(false); setF({ number: '', name: '', client: '', newClient: '', sector: 'commercial' })

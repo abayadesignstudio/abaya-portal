@@ -38,7 +38,8 @@ export const perPhaseSchedule = (g: LinkedAgreement) => hasFeeSplit(g) || (!!g.p
 
 const STD_CODES = ['CE', 'SD', 'DD', 'CD', 'BN', 'PM', 'CA']
 /** The phases an agreement covers: its fee-by-phase split (phases with a %), else the phases switched on in it (database: private.agreement_codes). */
-export const agreementCodes = (g: Pick<LinkedAgreement, 'split' | 'ph'>) => {
-  const fromSplit = Object.entries(g.split ?? {}).filter(([k, v]) => STD_CODES.includes(k) && g.ph?.[k]?.on && (parseFloat(v) || 0) > 0).map(([k]) => k)
+export const agreementCodes = (g: Pick<LinkedAgreement, 'split' | 'ph'> & { xph?: { id: string; on?: boolean }[] | null }) => {
+  const isOn = (k: string) => k.startsWith('x:') ? !!g.xph?.some((x) => 'x:' + x.id === k && x.on) : STD_CODES.includes(k) && !!g.ph?.[k]?.on
+  const fromSplit = Object.entries(g.split ?? {}).filter(([k, v]) => isOn(k) && (parseFloat(v) || 0) > 0).map(([k]) => k)
   return fromSplit.length ? fromSplit : Object.entries(g.ph ?? {}).filter(([, x]) => x?.on).map(([k]) => k)
 }
