@@ -79,6 +79,7 @@ jobs:
             <key>signingCertificate</key><string>Apple Distribution</string>
             <key>provisioningProfiles</key><dict>
               <key>me.jabaya.health</key><string>Health CI App</string>
+              <key>me.jabaya.health.widgets</key><string>Health CI Widgets</string>
             </dict>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>

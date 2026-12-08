@@ -40,6 +40,15 @@ final class HealthUITests: XCTestCase {
         [web.links[label], web.buttons[label], web.staticTexts[label]]
     }
 
+    func testWidgetPreview() {
+        app.terminate()
+        app.launchArguments = ["-widgetPreview", "YES"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Widget preview"].waitForExistence(timeout: 20))
+        sleep(1); shot("Widget preview - large and medium")
+        app.swipeUp(); sleep(1); shot("Widget preview - empty state")
+    }
+
     func testWalkThrough() {
         XCTAssertTrue(web.waitForExistence(timeout: 40), "web view never appeared")
         XCTAssertTrue(web.staticTexts["TODAY"].waitForExistence(timeout: 40), "home screen never loaded")

@@ -3,6 +3,7 @@ import Security
 import SwiftUI
 import UIKit
 import WebKit
+import WidgetKit
 
 /// The health app, full screen, in a native shell. Everything on screen is the web app at jabaya.me/health;
 /// the shell keeps the sign-in between launches, opens outside links in Safari, and offers a retry when offline.
@@ -10,7 +11,11 @@ import WebKit
 struct HealthApp: App {
     var body: some Scene {
         WindowGroup {
-            HealthView().ignoresSafeArea().background(Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255))
+            if UserDefaults.standard.bool(forKey: "widgetPreview") {
+                WidgetPreviewScreen()      // simulator test only: shows the widget layouts
+            } else {
+                HealthView().ignoresSafeArea().background(Color(red: 11 / 255, green: 13 / 255, blue: 16 / 255))
+            }
         }
     }
 }
@@ -45,6 +50,8 @@ final class HealthController: UIViewController, WKNavigationDelegate, WKUIDelega
         config.userContentController.addUserScript(WKUserScript(source: lock, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         // Garmin refuses token requests from the sync server's cloud host, so the phone asks for the token itself.
         config.userContentController.addScriptMessageHandler(GarminBridge(), contentWorld: .page, name: "garmin")
+        // The page hands over today's summary for the home-screen widget.
+        config.userContentController.add(WidgetBridge(), name: "widget")
         web = WKWebView(frame: view.bounds, configuration: config)
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         web.navigationDelegate = self
@@ -266,4 +273,16 @@ enum GarminKey {
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
     static func delete() { SecItemDelete(base as CFDictionary) }
+}
+
+// MARK: Widget bridge
+/// Keeps the page's summary (JSON) for the home-screen widget and asks iOS to redraw it. App pages only.
+final class WidgetBridge: NSObject, WKScriptMessageHandler {
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        let origin = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, origin.protocol == "https", insideHosts.contains(origin.host.lowercased()),
+              let text = message.body as? String, text.utf8.count < 16_000, let data = text.data(using: .utf8) else { return }
+        WidgetStore.save(data)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 }

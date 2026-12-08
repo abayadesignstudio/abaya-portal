@@ -14,7 +14,8 @@ import jwt  # PyJWT
 
 API = 'https://api.appstoreconnect.apple.com/v1'
 APP_ID = 'me.jabaya.health'
-PROFILES = {APP_ID: 'Health CI App'}
+WIDGETS_ID = 'me.jabaya.health.widgets'
+PROFILES = {APP_ID: 'Health CI App', WIDGETS_ID: 'Health CI Widgets'}
 CERT_CN = 'Health CI'
 WORK = os.environ['WORK']
 
@@ -47,7 +48,7 @@ def sh(*args, **kw):
 
 # 1. Bundle IDs
 ids = {}
-for ident, name in ((APP_ID, 'Health'),):
+for ident, name in ((APP_ID, 'Health'), (WIDGETS_ID, 'Health Widgets')):
     found = [b for b in call('GET', f'/bundleIds?filter[identifier]={ident}&limit=200')['data'] if b['attributes']['identifier'] == ident]
     if found:
         ids[ident] = found[0]['id']

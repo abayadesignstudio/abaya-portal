@@ -17,9 +17,15 @@ targets:
   Health:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
     scheme:
       testTargets: [HealthUITests]
+    dependencies:
+      - target: HealthWidgets
+    entitlements:
+      path: App/Health.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)me.jabaya.health.shared]
     info:
       path: App/Info.plist
       properties:
@@ -27,6 +33,7 @@ targets:
         CFBundleName: Abaya Health
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppIdentifierPrefix: $(AppIdentifierPrefix)
         UILaunchScreen:
           UIColorName: LaunchDark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -57,3 +64,30 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: me.jabaya.health.uitests
+  # Home-screen widget (large and medium): rings, steps and key numbers from the app's last summary.
+  HealthWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Abaya Health
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppIdentifierPrefix: $(AppIdentifierPrefix)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widgets/HealthWidgets.entitlements
+      properties:
+        keychain-access-groups: [$(AppIdentifierPrefix)me.jabaya.health.shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: me.jabaya.health.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: Health CI Widgets
