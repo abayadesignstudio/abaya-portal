@@ -133,19 +133,40 @@ struct BPBars: View {
     }
 }
 
-struct LatestBP: View {
+/// The big number: the estimate for right now when there is one, otherwise the latest cuff reading.
+struct HeroBP: View {
     let bp: HealthSnapshot.BP, size: CGFloat
+    static func category(_ v: String) -> (String, Color)? {
+        let p = v.split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard p.count == 2 else { return nil }
+        let (s, d) = (p[0], p[1])
+        let name = s >= 140 || d >= 90 ? "Stage 2 range" : s >= 130 || d >= 80 ? "Stage 1 range" : s >= 120 ? "Elevated range" : "Normal range"
+        return (name, BPBars.color(s, d))
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(bp.latest?.value ?? "—").font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
-            if let l = bp.latest {
+            if let e = bp.estimate {
+                Text("ESTIMATE NOW").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted)
+                Text(e.value).font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
+                if let c = HeroBP.category(e.value) { Text(c.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(c.1) }
+                Text(e.sub).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.8)
+            } else if let l = bp.latest {
+                Text("LATEST READING").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted)
+                Text(l.value).font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
                 Text(l.cat).font(.system(size: 12, weight: .semibold)).foregroundStyle(HP.tone(l.color))
                 Text(l.sub).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.8)
             } else {
+                Text("—").font(HP.mono(size)).foregroundStyle(HP.ink)
                 Text("Log a reading in the app").font(.system(size: 11)).foregroundStyle(HP.muted)
             }
         }
     }
+}
+
+/// The latest cuff reading as a small cell (shown when the estimate takes the big number).
+func latestStat(_ bp: HealthSnapshot.BP) -> HealthSnapshot.Stat? {
+    guard bp.estimate != nil, let l = bp.latest else { return nil }
+    return HealthSnapshot.Stat(label: "Latest reading", value: l.value, sub: l.sub.components(separatedBy: " · ").prefix(2).joined(separator: " "))
 }
 
 struct AvgCell: View {
@@ -167,11 +188,11 @@ struct HealthLargeView: View {
         VStack(alignment: .leading, spacing: 12) {
             WidgetHeader(snap: snap, now: now)
             HStack(alignment: .top) {
-                LatestBP(bp: bp, size: 40)
+                HeroBP(bp: bp, size: 40)
                 Spacer()
                 VStack(alignment: .trailing, spacing: 6) {
+                    if let l = latestStat(bp) { AvgCell(label: "Latest reading", stat: l) }
                     AvgCell(label: "7-day morning", stat: bp.avg7); AvgCell(label: "30-day morning", stat: bp.avg30)
-                    if let e = bp.estimate { AvgCell(label: "Estimate now", stat: e) }
                 }
             }
             if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(7))).frame(height: 104) } else { Spacer(minLength: 0) }
@@ -193,9 +214,9 @@ struct HealthMediumView: View {
         VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(snap: snap, now: now)
             HStack(alignment: .top, spacing: 12) {
-                LatestBP(bp: bp, size: 32)
+                HeroBP(bp: bp, size: 32)
                 if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(5)), numbers: false).frame(height: 70) } else { Spacer() }
-                VStack(alignment: .trailing, spacing: 6) { AvgCell(label: "7-day AM", stat: bp.avg7); AvgCell(label: "Estimate now", stat: bp.estimate ?? bp.avg30) }
+                VStack(alignment: .trailing, spacing: 6) { AvgCell(label: "Latest", stat: latestStat(bp) ?? bp.avg30); AvgCell(label: "7-day AM", stat: bp.avg7) }
             }
         }
     }
