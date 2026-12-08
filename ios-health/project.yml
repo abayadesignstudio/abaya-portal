@@ -45,6 +45,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: Photograph a lab report to log it.
         NSHealthShareUsageDescription: Reads your blood-pressure readings from Apple Health so you only log them once.
+        NSHealthUpdateUsageDescription: Abaya Health does not write to Apple Health; it only reads blood pressure.
         NSPhotoLibraryUsageDescription: Choose a lab report photo to log it.
     settings:
       base:
