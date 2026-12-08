@@ -38,7 +38,7 @@ struct HealthOverviewWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HealthOverview", provider: HealthProvider()) { HealthWidgetView(entry: $0) }
             .configurationDisplayName("Blood pressure")
-            .description("Where your 7-day morning average sits from normal to crisis, the estimate now, your latest reading, and the week.")
+            .description("The estimate now and your latest cuff reading on a scale from normal to crisis, with your recent readings.")
             .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

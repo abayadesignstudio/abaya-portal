@@ -288,6 +288,64 @@ struct AvgCell: View {
     }
 }
 
+enum PillColor {
+    static let est = Color(red: 185 / 255, green: 168 / 255, blue: 1)
+    static let estInk = Color(red: 34 / 255, green: 26 / 255, blue: 61 / 255)
+    static let cuff = Color(red: 1, green: 176 / 255, blue: 138 / 255)
+    static let cuffInk = Color(red: 58 / 255, green: 30 / 255, blue: 16 / 255)
+}
+
+/// A filled pill for one number: the estimate (purple) or the latest cuff reading (orange), matching its dot on the scale.
+struct BPPill: View {
+    let title: String, value: (s: Int, d: Int)?, empty: String, fill: Color, ink: Color
+    var size: CGFloat = 24
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: 10)).foregroundStyle(ink.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(value.map { "\($0.s)/\($0.d)" } ?? "—").font(HP.mono(size)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.6)
+            Text(value.map { Gauge.label($0.s, $0.d) } ?? empty).font(.system(size: 10, weight: .semibold)).foregroundStyle(ink).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(fill))
+    }
+}
+
+func estPill(_ bp: HealthSnapshot.BP, size: CGFloat = 24) -> BPPill {
+    let pm = bp.estimate?.sub.components(separatedBy: " · ").first ?? ""
+    return BPPill(title: "Estimate now \(pm)", value: parseBP(bp.estimate?.value), empty: "Needs Garmin HR", fill: PillColor.est, ink: PillColor.estInk, size: size)
+}
+func cuffPill(_ bp: HealthSnapshot.BP, size: CGFloat = 24) -> BPPill {
+    let t = bp.latest?.sub.components(separatedBy: " · ").dropFirst().first ?? ""
+    return BPPill(title: t.isEmpty ? "Cuff" : "Cuff · \(t)", value: parseBP(bp.latest?.value), empty: "Log a reading", fill: PillColor.cuff, ink: PillColor.cuffInk, size: size)
+}
+
+/// Flat scale, spaced like the app's: a dot for the cuff reading and one for the estimate.
+struct FlatScale: View {
+    let bp: HealthSnapshot.BP
+    var body: some View {
+        VStack(spacing: 2) {
+            GeometryReader { g in
+                let w = g.size.width, mid = g.size.height / 2
+                ZStack(alignment: .leading) {
+                    HStack(spacing: 0) {
+                        ForEach(0..<Gauge.segs.count, id: \.self) { i in Rectangle().fill(Gauge.segs[i].2).frame(width: w * (Gauge.segs[i].1 - Gauge.segs[i].0)) }
+                    }
+                    .frame(height: 9).clipShape(Capsule())
+                    ForEach(Array([(parseBP(bp.latest?.value), PillColor.cuff), (parseBP(bp.estimate?.value), PillColor.est)].enumerated()), id: \.offset) { pair in
+                        if let v = pair.element.0 {
+                            Circle().fill(pair.element.1).overlay(Circle().stroke(HP.bg, lineWidth: 2.5)).frame(width: 15, height: 15)
+                                .position(x: w * Gauge.frac(v.s, v.d), y: mid)
+                        }
+                    }
+                }
+            }
+            .frame(height: 15)
+            HStack { Text("Normal"); Spacer(); Text("Crisis") }.font(.system(size: 8)).foregroundStyle(HP.muted)
+        }
+    }
+}
+
 struct HealthLargeView: View {
     let snap: HealthSnapshot
     var now = Date()
@@ -295,10 +353,9 @@ struct HealthLargeView: View {
         let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [], week: nil)
         VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(snap: snap, now: now)
-            GaugeHero(gd: GaugeData(bp), size: 36).frame(height: 128).padding(.horizontal, 18)
-            HStack(spacing: 8) { estimateTile(bp); latestTile(bp) }
-            if let w = bp.week, !w.isEmpty { Rectangle().fill(HP.track).frame(height: 1); WeekRow(week: w) }
-            Spacer(minLength: 0)
+            HStack(spacing: 8) { estPill(bp, size: 26); cuffPill(bp, size: 26) }
+            FlatScale(bp: bp)
+            if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(7))).frame(maxHeight: .infinity) } else { Spacer(minLength: 0) }
             Rectangle().fill(HP.track).frame(height: 1)
             HStack(spacing: 10) {
                 Text("LAST NIGHT").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted).fixedSize()
@@ -318,13 +375,10 @@ struct HealthMediumView: View {
     var now = Date()
     var body: some View {
         let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [], week: nil)
-        HStack(spacing: 12) {
-            GaugeHero(gd: GaugeData(bp), size: 26, labels: false).frame(maxWidth: .infinity)
-            VStack(spacing: 6) {
-                estimateTile(bp); latestTile(bp)
-                Text(snap.synced.isEmpty ? "Open the app" : "Updated \(snap.synced)").font(.system(size: 9)).foregroundStyle(HP.muted)
-            }
-            .frame(width: 128)
+        VStack(alignment: .leading, spacing: 8) {
+            WidgetHeader(snap: snap, now: now)
+            HStack(spacing: 8) { estPill(bp, size: 24); cuffPill(bp, size: 24) }
+            FlatScale(bp: bp)
         }
     }
 }
@@ -333,9 +387,10 @@ struct HealthSmallView: View {
     let snap: HealthSnapshot
     var body: some View {
         let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [], week: nil)
-        VStack(spacing: 4) {
-            GaugeHero(gd: GaugeData(bp), size: 22, labels: false).frame(maxHeight: .infinity)
-            if let e = bp.estimate { Text("Now ≈ \(e.value)").font(HP.mono(11)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.7) }
+        VStack(spacing: 8) {
+            if bp.estimate != nil { estPill(bp, size: 24) } else { cuffPill(bp, size: 24) }
+            FlatScale(bp: bp)
+            if bp.estimate != nil, let l = bp.latest { Text("Cuff \(l.value)").font(HP.mono(11)).foregroundStyle(PillColor.cuff).lineLimit(1) }
         }
     }
 }
