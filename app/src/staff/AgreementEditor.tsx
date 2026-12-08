@@ -121,7 +121,7 @@ export function build(doc: DocState) {
   if (!v.ownerName) issues.push({ t: 'Cover — Owner name', sec: 0, cl: '' })
   secs.forEach((s) => s.clauses.forEach((c) => c.missing.forEach((l) => issues.push({ t: `${c.num} — fill in “${l}”`, sec: s.n, cl: c.id }))))
   if (!onCount) issues.push({ t: '2.11 — no phase selected', sec: 2, cl: '2.11' })
-  if (pctSum !== 100) issues.push({ t: `6.2 — payments add up to ${pctSum}%, not 100%`, sec: 6, cl: '6.2' })
+  if (Math.abs(pctSum - 100) >= 0.01) issues.push({ t: `6.2 — payments add up to ${Math.round(pctSum * 100) / 100}%, not 100%`, sec: 6, cl: '6.2' })
   if (doc.split) {
     const on = phaseRows(doc).filter((r) => r.p.on).map((r) => r.key)
     const ss = Math.round(on.reduce((a, k) => a + (+(doc.split?.[k] ?? 0) || 0), 0) * 100) / 100
@@ -1111,6 +1111,10 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
   const runsOf = (c: CView): Run[] => c.added ? tok(c.cur, br2).map((t) => ({ t, k: 'add' as const })) : c.modified ? diff(c.std, c.cur, br2) : tok(c.cur, br2).map((t) => ({ t, k: 'same' as const }))
   const pad = (segs: Seg[]) => /^\([a-z]\)/.test(segs.map((s) => s.t).join('').trim()) ? 28 : 0
   const fee = model.fee
+  /** a payment's dollars: the sum of its phases' shares of the fee (exact), else its % of the fee */
+  const payAmount = (p: { pct: string; phases?: string[] }) => p.phases?.length && doc.split
+    ? Math.round(p.phases.reduce((a, k) => a + fee * (+(doc.split?.[k] ?? 0) || 0) / 100, 0) * 100) / 100
+    : fee * (+p.pct || 0) / 100
   const struck = (on: boolean) => (on ? {} : { color: RED, textDecoration: 'line-through', textDecorationColor: RED })
 
   const Initial = ({ n }: { n: number }) => {
@@ -1149,12 +1153,12 @@ export function Document({ tocPages, logo, doc, model, draft, showMarks, changes
         {doc.pay.map((p, i) => (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 60px 110px', borderBottom: '1px solid #000' }}>
             <div style={{ padding: '5px 8px' }}><strong>{p.label}{p.due && <> - <em>{p.due}</em></>}</strong>{p.phase && <><br />Phase: {p.phase}</>}</div>
-            <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right', fontWeight: 700 }}>{+p.pct || 0}%</div>
-            <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right' }}>{money(fee * (+p.pct || 0) / 100)}</div>
+            <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right', fontWeight: 700 }}>{Math.round((+p.pct || 0) * 100) / 100}%</div>
+            <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right' }}>{money(payAmount(p))}</div>
           </div>))}
         <div className="ag-hd" style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 60px 110px', borderBottom: '1px solid #000', fontWeight: 700 }}>
           <div style={{ padding: '5px 8px', textAlign: 'right' }}>Total Fee:</div>
-          <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right', color: model.pctSum === 100 ? undefined : RED }}>{model.pctSum}%</div>
+          <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right', color: Math.abs(model.pctSum - 100) < 0.01 ? undefined : RED }}>{Math.round(model.pctSum * 100) / 100}%</div>
           <div className="num" style={{ padding: '5px 8px', borderLeft: '1px solid #000', textAlign: 'right' }}>{money(fee)}</div>
         </div>
         {(() => { const its = (doc.cfee?.show ? doc.cfee.items : []).filter((x) => x.label.trim() && +x.amount > 0); if (!its.length) return null
