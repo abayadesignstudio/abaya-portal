@@ -802,21 +802,17 @@ function ExcludedEditor({ doc, up, ui, patchUi }: { doc: DocState; up: OutlinePr
   </>
 }
 
-/** Take a phase out of the agreement: switch it off, drop its dollars from the total, and re-spread the fee by phase
- *  over the phases that stay (their dollars don't change). Used by × in 6.2 and by unticking a phase in 2.11. */
+/** Take a phase out of the agreement: switch it off and drop its share. The total fee doesn't change, so the
+ *  fee is left under-allocated until another phase takes that share. Used by × in 6.2 and by unticking a phase in 2.11. */
 function leaveOutKey(d: DocState, k: string) {
   const rows = phaseRows(d).filter((r) => r.p.on)
   const nameOf = (c: string) => rows.find((r) => r.key === c)?.name ?? PHN.find(([x]) => x === c)?.[1] ?? c
   if (k.startsWith('x:')) { const x = d.xph?.find((y) => 'x:' + y.id === k); if (x) x.on = false } else if (d.ph[k]) d.ph[k].on = false
   if (!d.split || !(+(d.split[k] ?? 0) > 0)) return
   const onCodes = rows.map((r) => r.key)
-  const T = +d.v.fee || 0
-  const amts = Object.fromEntries(onCodes.map((c) => [c, T * (+(d.split?.[c] ?? 0) || 0) / 100]))
   const rest = onCodes.filter((c) => c !== k)
-  const nt = Math.round(rest.reduce((a, c) => a + amts[c], 0) * 100) / 100
-  d.v.fee = String(nt)
-  d.split = Object.fromEntries(rest.map((c) => [c, String(nt ? Math.round(amts[c] / nt * 1e8) / 1e6 : 0)]))
-  if (d.cfee?.linked) d.cfee.arch = String(Math.round((nt - d.cfee.items.reduce((a, x) => a + (+x.amount || 0), 0)) * 100) / 100)
+  // the total fee stays as set; the phases that stay keep their %, so the fee is now under-allocated by this phase's share
+  d.split = Object.fromEntries(rest.map((c) => [c, d.split![c] ?? '0']))
   d.pay = d.pay.map((p) => { const ps = (p.phases ?? []).filter((c) => c !== k); return { ...p, phases: ps, phase: ps.length ? ps.map(nameOf).join(', ') : p.phase,
     pct: ps.length ? String(Math.round(ps.reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 10000) / 10000) : p.pct } })
     .filter((p) => !(p.phases && p.phases.length === 0 && (p.phase === nameOf(k) || !p.phase)))
@@ -971,15 +967,14 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
       d.pay[i].phases = codes; d.pay[i].phase = codes.map(nameOf).join(', ')
       if (d.split && codes.length) d.pay[i].pct = String(pctOf(codes))
     })
-    // leave a phase out of this agreement: the total drops by that phase's dollars; the other phases keep theirs
+    // leave a phase out of this agreement: the total stays; that phase's share becomes unallocated
     const leaveOut = (k: string) => up((d) => { leaveOutKey(d, k) })
     const clash = onCodes.filter((k) => heldCtx.codes.includes(k))
     const covered = new Set(doc.pay.flatMap((p) => p.phases ?? []))
     const uncovered = split ? onCodes.filter((k) => (+split[k] || 0) > 0 && !covered.has(k)) : []
     return <>
       <Field id="ag-fee" label="Total fee ($)" hint={doc.cfee?.linked ? 'Architecture + consultants. Changing it changes the architecture fee.' : undefined}><input id="ag-fee" type="number" min={0} step={50} className="input" value={v.fee} onChange={(e) => { const val = e.target.value; up((d) => { d.v.fee = val; if (d.cfee?.linked) d.cfee.arch = String(r2((+val || 0) - d.cfee.items.reduce((a, x) => a + (+x.amount || 0), 0))) }) }} /></Field>
-      <label className="row" style={{ gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!doc.lockTotal} onChange={(e) => up((d) => { d.lockTotal = e.target.checked || undefined })} style={{ width: 18, height: 18 }} />
-        <span><strong>Lock the total</strong> <span className="muted">· changes on the project’s Budget re-share this total instead of changing it</span></span></label>
+      <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>The total is set only here. Phase changes here or on the project’s Budget divide it and never change it; any part not allocated (or allocated twice) shows as under or over.</p>
       <ConsultantFees doc={doc} up={up} fee={fee} />
 
       {(doc.source || doc.detached) && <div className={'ag-source' + (doc.detached ? ' off' : '')}>
@@ -1005,7 +1000,7 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
             <span className="num">{money(fee * (+split[k] || 0) / 100)}</span>
             {onCodes.length > 1 && <button type="button" className="ag-x" onClick={() => leaveOut(k)} aria-label={`Leave ${nameOf(k)} out of this agreement`} title={`Leave ${labelOf(k)} out of this agreement (the total drops by its fee)`}>×</button>}</div>)}
           <div className="ag-split-total"><span>Total</span><span className="num" style={{ color: Math.abs(splitSum - 100) < 0.01 ? undefined : RED }}>{splitSum}%</span><span className="num">{money(fee * splitSum / 100)}</span></div>
-          {Math.abs(splitSum - 100) >= 0.01 && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>The phases add up to {splitSum}%, not 100%.</p>}
+          {Math.abs(splitSum - 100) >= 0.01 && <p className="err" style={{ margin: 0, fontSize: 12.5 }}>{splitSum < 100 ? `Under-allocated: ${Math.round((100 - splitSum) * 100) / 100}% (${money(fee * (100 - splitSum) / 100)}) of the fee isn’t in any phase.` : `Over-allocated: the phases add up to ${splitSum}% of the fee.`} The total stays {money(fee)} until you change it.</p>}
           {PHN.some(([k]) => !doc.ph[k]?.on) && <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>Not in this agreement: {PHN.filter(([k]) => !doc.ph[k]?.on).map(([k]) => k).join(', ')}. Turn a phase on in Section 2 to add it back. After this agreement is signed, add phases with Change fee on the project (the client signs it).</p>}
         </>}
       </div>
