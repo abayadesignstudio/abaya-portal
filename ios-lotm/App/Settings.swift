@@ -506,7 +506,8 @@ private struct GuestsSheet: View {
     struct Guest: Identifiable { let id: Int, name: String, email: String, tickets: Int, reserved: Date, member: String? }
     let auth: () async -> SupaAuth?
     @State private var rows: [Guest]?
-    @State private var title = "Concert tickets", when: Date?
+    @State private var title = "Concert tickets"
+    @State private var when: Date?
     @State private var err: String?
     @State private var copied = false
     var body: some View {
