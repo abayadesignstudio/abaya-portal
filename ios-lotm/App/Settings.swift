@@ -501,7 +501,7 @@ private struct BinSheet: View {
     }
 }
 
-/// Administrators: who has reserved concert tickets, with name and email (the server's concert_guests()).
+/// Administrators: who has reserved concert tickets, with name and email (the server's concert_guests(), administrators only).
 private struct GuestsSheet: View {
     struct Guest: Identifiable { let id: Int, name: String, email: String, tickets: Int, reserved: Date, member: String? }
     let auth: () async -> SupaAuth?
