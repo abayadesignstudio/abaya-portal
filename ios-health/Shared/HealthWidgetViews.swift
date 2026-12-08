@@ -90,26 +90,43 @@ struct WidgetHeader: View {
     }
 }
 
-/// Systolic (green) and diastolic (blue) over the last readings, with dashed 130 and 80 guide lines.
-struct BPSpark: View {
+/// Each reading as a bar from diastolic to systolic, coloured by AHA category and labelled at both ends;
+/// the latest is bright and earlier ones dimmed. Dashed lines mark the 130/80 goal.
+struct BPBars: View {
     let series: [[Int]]
+    var numbers = true
+    static func color(_ s: Int, _ d: Int) -> Color {
+        if s >= 140 || d >= 90 { return HP.tone("red") }
+        if s >= 130 || d >= 80 { return Color(red: 244 / 255, green: 114 / 255, blue: 48 / 255) }
+        if s >= 120 { return HP.tone("amber") }
+        return HP.tone("green")
+    }
     var body: some View {
         GeometryReader { g in
-            let vals = series.flatMap { $0 } + [130, 80]
+            let rows = series.filter { $0.count == 2 }
+            let vals = rows.flatMap { $0 } + [130, 80]
             let lo = Double((vals.min() ?? 70) - 6), hi = Double((vals.max() ?? 140) + 6)
-            let y = { (v: Int) -> CGFloat in g.size.height * (1 - CGFloat((Double(v) - lo) / max(1, hi - lo))) }
-            let x = { (i: Int) -> CGFloat in series.count < 2 ? g.size.width / 2 : g.size.width * CGFloat(i) / CGFloat(series.count - 1) }
-            ZStack {
+            let top: CGFloat = 14, bot: CGFloat = 14
+            let y = { (v: Int) -> CGFloat in top + (g.size.height - top - bot) * (1 - CGFloat((Double(v) - lo) / max(1, hi - lo))) }
+            let step = g.size.width / CGFloat(max(1, rows.count)), bw = min(22, step * 0.6)
+            ZStack(alignment: .topLeading) {
                 ForEach([130, 80], id: \.self) { gv in
                     Path { p in p.move(to: CGPoint(x: 0, y: y(gv))); p.addLine(to: CGPoint(x: g.size.width, y: y(gv))) }
-                        .stroke(HP.track, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .stroke(HP.muted.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                 }
-                ForEach(0..<2, id: \.self) { k in
-                    Path { p in for (i, r) in series.enumerated() where r.count == 2 { let pt = CGPoint(x: x(i), y: y(r[k])); i == 0 ? p.move(to: pt) : p.addLine(to: pt) } }
-                        .stroke(HP.tone(k == 0 ? "green" : "blue"), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    if let last = series.last, last.count == 2 {
-                        Circle().fill(HP.tone(k == 0 ? "green" : "blue")).frame(width: 6, height: 6).position(x: x(series.count - 1), y: y(last[k]))
+                ForEach(Array(rows.enumerated()), id: \.offset) { pair in
+                    let i = pair.offset, r = pair.element
+                    let last = i == rows.count - 1, cx = step * (CGFloat(i) + 0.5)
+                    let ys = y(r[0]), yd = y(r[1])
+                    Group {
+                        RoundedRectangle(cornerRadius: min(6, bw / 3)).fill(BPBars.color(r[0], r[1]))
+                            .frame(width: bw, height: max(3, yd - ys)).position(x: cx, y: (ys + yd) / 2)
+                        if numbers || last {
+                            Text("\(r[0])").font(HP.mono(last ? 11 : 9)).foregroundStyle(HP.ink).fixedSize().position(x: cx, y: ys - 7)
+                            Text("\(r[1])").font(HP.mono(last ? 11 : 9)).foregroundStyle(HP.ink).fixedSize().position(x: cx, y: yd + 7)
+                        }
                     }
+                    .opacity(last ? 1 : 0.38)
                 }
             }
         }
@@ -157,7 +174,7 @@ struct HealthLargeView: View {
                     if let e = bp.estimate { AvgCell(label: "Estimate now", stat: e) }
                 }
             }
-            if bp.series.count >= 2 { BPSpark(series: bp.series).frame(height: 78) } else { Spacer(minLength: 0) }
+            if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(7))).frame(height: 104) } else { Spacer(minLength: 0) }
             Rectangle().fill(HP.track).frame(height: 1)
             HStack(spacing: 10) {
                 Text("LAST NIGHT").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted).fixedSize()
@@ -177,7 +194,7 @@ struct HealthMediumView: View {
             WidgetHeader(snap: snap, now: now)
             HStack(alignment: .top, spacing: 12) {
                 LatestBP(bp: bp, size: 32)
-                if bp.series.count >= 2 { BPSpark(series: bp.series).frame(height: 62) } else { Spacer() }
+                if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(5)), numbers: false).frame(height: 70) } else { Spacer() }
                 VStack(alignment: .trailing, spacing: 6) { AvgCell(label: "7-day AM", stat: bp.avg7); AvgCell(label: "Estimate now", stat: bp.estimate ?? bp.avg30) }
             }
         }
