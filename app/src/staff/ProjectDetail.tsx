@@ -1,5 +1,5 @@
 import ConsultantFee from '../components/ConsultantFee'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import TypePicker, { typeCodes, typeList, projectTypeValue, typeName, stripTypeSuffix, nameWithTypes } from './TypePicker'
 import Avatar from '../components/Avatar'
 import RowMenu from '../components/RowMenu'
@@ -123,6 +123,13 @@ export default function ProjectDetail() {
   const used = (phaseId: string) => time.filter((t) => t.phase_id === phaseId).reduce((a, t) => ({ hrs: a.hrs + t.minutes / 60, cost: a.cost + (t.minutes / 60) * Number(t.profiles?.bill_rate ?? 0) }), { hrs: 0, cost: 0 })
   // contract phases vs additional services (AS lines are billed on top of the agreement)
   const phaseSum = round2(phases.filter((x) => x.code !== 'AS').reduce((a, x) => a + Number(x.fee), 0))
+  // unsaved fees typed into phase rows, so the allocation figure updates as you type
+  const [drafts, setDrafts] = useState<Record<string, number>>({})
+  const setDraft = useCallback((id: string, v: number | null) => setDrafts((d) => {
+    if (v === null) { if (!(id in d)) return d; const n = { ...d }; delete n[id]; return n }
+    return d[id] === v ? d : { ...d, [id]: v } }), [])
+  const liveSum = round2(phases.filter((x) => x.code !== 'AS').reduce((a, x) => a + (drafts[x.id] ?? Number(x.fee)), 0))
+  const unsaved = phases.some((x) => x.code !== 'AS' && x.id in drafts)
   const asSum = round2(phases.filter((x) => x.code === 'AS').reduce((a, x) => a + Number(x.fee), 0))
   const phasesCons = round2(phases.filter((x) => x.code !== 'AS').reduce((a, x) => a + consOn(x.id), 0))
   const cf = contractFee(agreements) // null when no agreement is linked
@@ -240,7 +247,7 @@ export default function ProjectDetail() {
         <div style={{ overflowX: 'auto' }}><table className="table" style={{ minWidth: 1150 }}>
           <thead><tr><th>Phase</th><th>Status</th><th>Start</th><th>End</th><th className="r">Fee</th><th>Team</th><th className="r">Billed</th><th className="r">Hours</th><th>Fee used (labor at rates)</th><th></th></tr></thead>
           <tbody>{phases.map((ph) => <Fragment key={ph.id}>
-            <PhaseRow key={ph.id + ph.fee + (ph.fee_pct ?? '') + consOn(ph.id)} others={ph.code === 'AS' ? null : round2(phaseSum - Number(ph.fee))} lockTotal={!!draftAg?.lock} cons={consOn(ph.id)} drag={dragFor(ph)} ph={ph} total={cf} feeLock={lockFor(ph.code)} team={teamOf(ph)} teamOpen={teamOpen === ph.id} onTeam={() => setTeamOpen(teamOpen === ph.id ? null : ph.id)} billed={billedBy[ph.id] ?? 0} ahead={aheadOf(ph)} used={used(ph.id)} onSaved={reload} />
+            <PhaseRow key={ph.id + ph.fee + (ph.fee_pct ?? '') + consOn(ph.id)} onDraft={ph.code === 'AS' ? undefined : setDraft} others={ph.code === 'AS' ? null : round2(phaseSum - Number(ph.fee))} lockTotal={!!draftAg?.lock} cons={consOn(ph.id)} drag={dragFor(ph)} ph={ph} total={cf} feeLock={lockFor(ph.code)} team={teamOf(ph)} teamOpen={teamOpen === ph.id} onTeam={() => setTeamOpen(teamOpen === ph.id ? null : ph.id)} billed={billedBy[ph.id] ?? 0} ahead={aheadOf(ph)} used={used(ph.id)} onSaved={reload} />
             {teamOpen === ph.id && <tr className="ph-team-row"><td colSpan={10}>
               <div className="ph-team-edit">
                 <div className="row between"><strong>{ph.code} team</strong><button type="button" className="linkbtn" onClick={() => setTeamOpen(null)}>Done</button></div>
@@ -252,6 +259,11 @@ export default function ProjectDetail() {
           </Fragment>)}</tbody>
           {phases.length > 0 && <tfoot><tr><td colSpan={4} style={{ fontWeight: 700 }}>Architecture total</td>
             <td className="r num" style={{ fontWeight: 700, color: cf !== null && Math.abs(phaseSum - cf) >= 0.005 ? 'var(--amber)' : undefined }}>{money(round2(phaseSum - phasesCons))}{(phasesCons > 0 || cf !== null) && <div className="muted" style={{ fontWeight: 400, fontSize: 12 }}>{phasesCons > 0 ? `+ ${money(phasesCons)} consultants = ${money(phaseSum)}` : ''}{cf !== null ? `${phasesCons > 0 ? ' ' : ''}of ${money(cf)}` : ''}</div>}</td><td colSpan={5} /></tr>
+            {cf ? (() => { const pc = Math.round(liveSum / cf * 10000) / 100; const gap = round2(cf - liveSum); const ok = Math.abs(gap) < 0.005
+              return <tr className="ph-alloc"><td colSpan={4} style={{ fontWeight: 700 }}>Allocated{unsaved && <span className="muted" style={{ fontWeight: 400, fontSize: 12 }}> · includes unsaved changes</span>}</td>
+                <td className="r num" style={{ fontWeight: 700, color: ok ? 'var(--green, #067647)' : 'var(--amber)' }}>{pc}%
+                  <div className="muted" style={{ fontWeight: 400, fontSize: 12 }}>{ok ? 'of the fee — fully allocated' : gap > 0 ? `${Math.round(gap / cf * 10000) / 100}% unassigned · ${money(gap)}` : `${Math.round(-gap / cf * 10000) / 100}% over · ${money(-gap)}`}</div></td>
+                <td colSpan={5} className="muted" style={{ fontSize: 12.5 }}>{phases.filter((x) => x.code !== 'AS').map((x) => `${x.code === 'CU' ? (x.name ?? 'Custom') : x.code} ${Math.round((drafts[x.id] ?? Number(x.fee)) / cf * 1000) / 10}%`).join(' · ')}</td></tr> })() : null}
             {asSum > 0 && <tr><td colSpan={4} className="muted">Additional services (on top of the contract)</td><td className="r num">{money(asSum)}</td><td colSpan={5} /></tr>}</tfoot>}
         </table></div>
         {fromAgreement.length > 0 && !signedAg && !sentAg && !fromSchedule && <div className="row" style={{ gap: 8 }}>
@@ -707,7 +719,7 @@ function FeeInput({ id, mode, amt, pct, total, onMode, onAmt, onPct }: { id: str
         <option value="amt">$</option><option value="pct" disabled={total === null}>%</option></select>
       <label className="sr" htmlFor={'fe' + id}>{mode === 'pct' ? 'Percent of total fee' : 'Fee'}</label>
       <input id={'fe' + id} className="input num" style={{ width: 110, textAlign: 'right' }} inputMode="decimal" value={mode === 'pct' ? pct : amt}
-        onChange={(e) => (mode === 'pct' ? onPct : onAmt)(e.target.value)} placeholder={mode === 'pct' ? '%' : '$'} />
+        onChange={(e) => mode === 'pct' ? onPct(e.target.value.replace(/\D/g, '')) : onAmt(e.target.value)} placeholder={mode === 'pct' ? '%' : '$'} />
     </div>
     {mode === 'pct' && total !== null && <div className="muted num" style={{ fontSize: 12, marginTop: 2, textAlign: 'right' }}>= {money(round2(total * (Number(pct) || 0) / 100))}</div>}
     {mode === 'amt' && total ? <div className="muted num" style={{ fontSize: 12, marginTop: 2, textAlign: 'right' }}>{Math.round((Number(amt) || 0) / total * 1000) / 10}% of fee</div> : null}
@@ -716,7 +728,7 @@ function FeeInput({ id, mode, amt, pct, total, onMode, onAmt, onPct }: { id: str
 
 type TeamMember = { id: string; name: string; initials: string; avatar: string | null; hours: number; pct: number }
 type PhaseDrag = { handle: React.ReactNode; row: React.HTMLAttributes<HTMLTableRowElement> & { draggable?: boolean } }
-function PhaseRow({ ph, cons = 0, total, others = null, lockTotal = false, feeLock, team, teamOpen, onTeam, billed, ahead, used, onSaved, drag }: { ph: Phase; cons?: number; total: number | null; others?: number | null; lockTotal?: boolean; feeLock: string | null; team: TeamMember[]; teamOpen: boolean; onTeam: () => void; billed: number; ahead: number; used: { hrs: number; cost: number }; onSaved: () => void; drag?: PhaseDrag }) {
+function PhaseRow({ ph, onDraft, cons = 0, total, others = null, lockTotal = false, feeLock, team, teamOpen, onTeam, billed, ahead, used, onSaved, drag }: { ph: Phase; onDraft?: (id: string, fee: number | null) => void; cons?: number; total: number | null; others?: number | null; lockTotal?: boolean; feeLock: string | null; team: TeamMember[]; teamOpen: boolean; onTeam: () => void; billed: number; ahead: number; used: { hrs: number; cost: number }; onSaved: () => void; drag?: PhaseDrag }) {
   const startMode = ph.fee_pct != null && total !== null ? 'pct' : 'amt'
   const fromPh = () => ({ mode: startMode as 'amt' | 'pct', fee: String(round2(Number(ph.fee) - cons)), pct: ph.fee_pct != null ? String(Number(ph.fee_pct)) : total ? String(Math.round(Number(ph.fee) / total * 10000) / 100) : '',
     status: ph.status, start_date: ph.start_date ?? '', end_date: ph.end_date ?? '' })
@@ -726,10 +738,17 @@ function PhaseRow({ ph, cons = 0, total, others = null, lockTotal = false, feeLo
   const [msg, setMsg] = useState('')
   const dirty = (!feeLock && (f.mode !== startMode || (f.mode === 'amt' ? f.fee !== String(round2(Number(ph.fee) - cons)) : f.pct !== String(Number(ph.fee_pct ?? NaN))))) || f.status !== ph.status || f.start_date !== (ph.start_date ?? '') || f.end_date !== (ph.end_date ?? '')
   const arch = round2(Number(ph.fee) - cons) // our architecture fee for this phase
+  // tell the table what this row's fee would be if saved (null = same as saved)
+  const typed = f.mode === 'pct' ? (f.pct.trim() === '' ? NaN : round2((total ?? 0) * Number(f.pct) / 100)) : (f.fee.trim() === '' ? NaN : round2((Number(f.fee) || 0) + cons))
+  useEffect(() => {
+    if (!onDraft) return
+    onDraft(ph.id, feeLock || !Number.isFinite(typed) || Math.abs(typed - Number(ph.fee)) < 0.005 ? null : typed)
+  }, [typed, ph.fee, feeLock]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDraft?.(ph.id, null), []) // eslint-disable-line react-hooks/exhaustive-deps
   const pct = arch > 0 ? used.cost / arch * 100 : 0
   const save = async () => {
     const p = Number(f.pct)
-    if (f.mode === 'pct' && !(p >= 0 && p <= 100)) return setMsg('Percent must be between 0 and 100.')
+    if (f.mode === 'pct' && !(Number.isInteger(p) && p >= 0 && p <= 100)) return setMsg('Percent must be a whole number from 0 to 100.')
     const fee = f.mode === 'pct' ? round2((total ?? 0) * p / 100) : round2((Number(f.fee) || 0) + cons) // the phase fee the client pays = ours + consultants
     const over = feeLock ? null : overTotal(fee, f.mode, others, total, lockTotal)
     if (over) return setMsg(over)

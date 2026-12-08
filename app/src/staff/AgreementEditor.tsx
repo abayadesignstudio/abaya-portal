@@ -995,10 +995,11 @@ function KindEditor({ c, doc, ui, patchUi, up, setV }: Omit<OutlineProps, 'model
         {!split ? <button type="button" className="btn small secondary" onClick={startSplit}>Split the fee by phase</button> : <>
           {onCodes.map((k) => <div key={k} className="ag-split-row">
             <label htmlFor={'sp-' + k}><strong>{labelOf(k)}</strong> <span className="muted">{nameOf(k)}</span></label>
-            <input id={'sp-' + k} type="number" min={0} max={100} step={0.5} className="input num" value={split[k] ?? '0'} onChange={(e) => {
+            <input id={'sp-' + k} type="number" min={0} max={100} step={1} className="input num" value={split[k] ?? '0'} onChange={(e) => {
               // phases can't add up to more than 100%: the most this one can take is what the others leave
               const room = Math.max(0, Math.round((100 - onCodes.filter((c) => c !== k).reduce((a, c) => a + (+(split[c] ?? 0) || 0), 0)) * 1e6) / 1e6)
-              const val = +e.target.value > room ? String(room) : e.target.value
+              const typedWhole = e.target.value.replace(/\..*$/, '') // whole percentages only
+              const val = +typedWhole > room ? String(Math.floor(room)) : typedWhole
               up((d) => { d.split = { ...(d.split ?? {}), [k]: val }
               d.pay.forEach((p) => { if ((p.phases?.length ?? 0) > 0) p.pct = String(Math.round((p.phases ?? []).reduce((a, c) => a + (+(d.split?.[c] ?? 0) || 0), 0) * 100) / 100) }) }) }} />
             <span className="num">{money(fee * (+split[k] || 0) / 100)}</span>
