@@ -82,10 +82,62 @@ struct WidgetHeader: View {
     }
     var body: some View {
         HStack {
-            Text("HEALTH").font(.system(size: 11, weight: .semibold)).tracking(1.4).foregroundStyle(HP.muted)
+            Text("BLOOD PRESSURE").font(.system(size: 11, weight: .semibold)).tracking(1.4).foregroundStyle(HP.muted)
             Spacer()
-            Text(snap.day.isEmpty && snap.synced.isEmpty ? "Open the app to fill this" : stale ? "Open the app to update" : "Synced \(snap.synced)")
+            Text(snap.day.isEmpty && snap.synced.isEmpty ? "Open the app to fill this" : stale ? "Open the app to update" : "Updated \(snap.synced)")
                 .font(.system(size: 11)).foregroundStyle(stale ? HP.tone("amber") : HP.muted)
+        }
+    }
+}
+
+/// Systolic (green) and diastolic (blue) over the last readings, with dashed 130 and 80 guide lines.
+struct BPSpark: View {
+    let series: [[Int]]
+    var body: some View {
+        GeometryReader { g in
+            let vals = series.flatMap { $0 } + [130, 80]
+            let lo = Double((vals.min() ?? 70) - 6), hi = Double((vals.max() ?? 140) + 6)
+            let y = { (v: Int) -> CGFloat in g.size.height * (1 - CGFloat((Double(v) - lo) / max(1, hi - lo))) }
+            let x = { (i: Int) -> CGFloat in series.count < 2 ? g.size.width / 2 : g.size.width * CGFloat(i) / CGFloat(series.count - 1) }
+            ZStack {
+                ForEach([130, 80], id: \.self) { gv in
+                    Path { p in p.move(to: CGPoint(x: 0, y: y(gv))); p.addLine(to: CGPoint(x: g.size.width, y: y(gv))) }
+                        .stroke(HP.track, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+                ForEach(0..<2, id: \.self) { k in
+                    Path { p in for (i, r) in series.enumerated() where r.count == 2 { let pt = CGPoint(x: x(i), y: y(r[k])); i == 0 ? p.move(to: pt) : p.addLine(to: pt) } }
+                        .stroke(HP.tone(k == 0 ? "green" : "blue"), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    if let last = series.last, last.count == 2 {
+                        Circle().fill(HP.tone(k == 0 ? "green" : "blue")).frame(width: 6, height: 6).position(x: x(series.count - 1), y: y(last[k]))
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct LatestBP: View {
+    let bp: HealthSnapshot.BP, size: CGFloat
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(bp.latest?.value ?? "—").font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
+            if let l = bp.latest {
+                Text(l.cat).font(.system(size: 12, weight: .semibold)).foregroundStyle(HP.tone(l.color))
+                Text(l.sub).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.8)
+            } else {
+                Text("Log a reading in the app").font(.system(size: 11)).foregroundStyle(HP.muted)
+            }
+        }
+    }
+}
+
+struct AvgCell: View {
+    let label: String, stat: HealthSnapshot.Stat?
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 1) {
+            Text(label).font(.system(size: 10)).foregroundStyle(HP.muted)
+            Text(stat?.value ?? "—").font(HP.mono(16)).foregroundStyle(HP.ink)
+            Text(stat?.sub ?? " ").font(.system(size: 9)).foregroundStyle(HP.muted)
         }
     }
 }
@@ -94,20 +146,19 @@ struct HealthLargeView: View {
     let snap: HealthSnapshot
     var now = Date()
     var body: some View {
+        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, series: [])
         VStack(alignment: .leading, spacing: 12) {
             WidgetHeader(snap: snap, now: now)
-            HStack(spacing: 4) { ForEach(Array(snap.rings.prefix(3).enumerated()), id: \.offset) { RingView(ring: $0.element, size: 70) } }
-            StepsBar(steps: snap.steps, goal: snap.stepsGoal)
+            HStack(alignment: .top) {
+                LatestBP(bp: bp, size: 40)
+                Spacer()
+                VStack(alignment: .trailing, spacing: 8) { AvgCell(label: "7-day morning", stat: bp.avg7); AvgCell(label: "30-day morning", stat: bp.avg30) }
+            }
+            if bp.series.count >= 2 { BPSpark(series: bp.series).frame(height: 78) } else { Spacer(minLength: 0) }
             Rectangle().fill(HP.track).frame(height: 1)
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
-                ForEach(0..<2, id: \.self) { r in
-                    GridRow {
-                        ForEach(0..<3, id: \.self) { c in
-                            let i = r * 3 + c
-                            if i < snap.stats.count { StatCell(stat: snap.stats[i]) } else { Color.clear }
-                        }
-                    }
-                }
+            HStack(spacing: 10) {
+                Text("LAST NIGHT").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted).fixedSize()
+                ForEach(Array((snap.night ?? []).prefix(3).enumerated()), id: \.offset) { StatCell(stat: $0.element) }
             }
             Spacer(minLength: 0)
         }
@@ -118,10 +169,14 @@ struct HealthMediumView: View {
     let snap: HealthSnapshot
     var now = Date()
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, series: [])
+        VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(snap: snap, now: now)
-            HStack(spacing: 4) { ForEach(Array(snap.rings.prefix(3).enumerated()), id: \.offset) { RingView(ring: $0.element, size: 58) } }
-            StepsBar(steps: snap.steps, goal: snap.stepsGoal)
+            HStack(alignment: .top, spacing: 12) {
+                LatestBP(bp: bp, size: 32)
+                if bp.series.count >= 2 { BPSpark(series: bp.series).frame(height: 62) } else { Spacer() }
+                VStack(alignment: .trailing, spacing: 6) { AvgCell(label: "7-day AM", stat: bp.avg7); AvgCell(label: "30-day AM", stat: bp.avg30) }
+            }
         }
     }
 }

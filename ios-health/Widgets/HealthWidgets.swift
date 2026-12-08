@@ -36,8 +36,8 @@ struct HealthWidgetView: View {
 struct HealthOverviewWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HealthOverview", provider: HealthProvider()) { HealthWidgetView(entry: $0) }
-            .configurationDisplayName("Health")
-            .description("Sleep, Body Battery, strain, steps and today's key numbers.")
+            .configurationDisplayName("Blood pressure")
+            .description("Latest reading, morning averages, the last two weeks, and last night from Garmin.")
             .supportedFamilies([.systemLarge, .systemMedium])
     }
 }
