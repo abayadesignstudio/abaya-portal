@@ -133,40 +133,148 @@ struct BPBars: View {
     }
 }
 
-/// The big number: the estimate for right now when there is one, otherwise the latest cuff reading.
-struct HeroBP: View {
-    let bp: HealthSnapshot.BP, size: CGFloat
-    static func category(_ v: String) -> (String, Color)? {
-        let p = v.split(separator: "/").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-        guard p.count == 2 else { return nil }
-        let (s, d) = (p[0], p[1])
-        let name = s >= 140 || d >= 90 ? "Stage 2 range" : s >= 130 || d >= 80 ? "Stage 1 range" : s >= 120 ? "Elevated range" : "Normal range"
-        return (name, BPBars.color(s, d))
+func parseBP(_ v: String?) -> (s: Int, d: Int)? {
+    guard let p = v?.split(separator: "/").compactMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), p.count == 2 else { return nil }
+    return (p[0], p[1])
+}
+
+/// Same scale as the app: systolic 90→190 along the arc, diastolic mapped onto it (80↔130, 90↔140, 120↔180);
+/// whichever number is worse places the marker.
+enum Gauge {
+    static let segs: [(Double, Double, Color)] = [(0, 0.3, HP.tone("green")), (0.3, 0.4, HP.tone("amber")),
+        (0.4, 0.5, Color(red: 244 / 255, green: 114 / 255, blue: 48 / 255)), (0.5, 0.9, HP.tone("red")), (0.9, 1, Color(red: 142 / 255, green: 27 / 255, blue: 31 / 255))]
+    static func eq(_ s: Int, _ d: Int) -> Double {
+        let dd = Double(d)
+        let de = d < 80 ? min(119, 90 + (dd - 50)) : d < 90 ? 130 + (dd - 80) : 140 + (dd - 90) * 4 / 3
+        return max(Double(s), de)
     }
+    static func frac(_ s: Int, _ d: Int) -> Double { min(1, max(0, (eq(s, d) - 90) / 100)) }
+    static func cat(_ s: Int, _ d: Int) -> String {
+        if s >= 180 || d >= 120 { return "Crisis range" }
+        if s >= 140 || d >= 90 { return "Stage 2" }
+        if s >= 130 || d >= 80 { return "Stage 1" }
+        return s >= 120 ? "Elevated" : "Normal"
+    }
+    static func color(_ s: Int, _ d: Int) -> Color {
+        if s >= 180 || d >= 120 { return segs[4].2 }
+        return BPBars.color(s, d)
+    }
+    /// "Stage 1 · diastolic": the range, and which number puts you there.
+    static func label(_ s: Int, _ d: Int) -> String {
+        let c = cat(s, d)
+        if c == "Normal" { return c }
+        let sc = cat(s, 0), dc = cat(0, d)
+        return "\(c) · " + (sc == c && dc == c ? "both numbers" : dc == c ? "diastolic" : "systolic")
+    }
+}
+
+struct GaugeArc: View {
+    var main: (s: Int, d: Int)?
+    var est: (s: Int, d: Int)?
+    var labels = true
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            if let e = bp.estimate {
-                Text("ESTIMATE NOW").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted)
-                Text(e.value).font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
-                if let c = HeroBP.category(e.value) { Text(c.0).font(.system(size: 12, weight: .semibold)).foregroundStyle(c.1) }
-                Text(e.sub).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.8)
-            } else if let l = bp.latest {
-                Text("LATEST READING").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted)
-                Text(l.value).font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
-                Text(l.cat).font(.system(size: 12, weight: .semibold)).foregroundStyle(HP.tone(l.color))
-                Text(l.sub).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.8)
-            } else {
-                Text("—").font(HP.mono(size)).foregroundStyle(HP.ink)
-                Text("Log a reading in the app").font(.system(size: 11)).foregroundStyle(HP.muted)
+        GeometryReader { g in
+            let w = g.size.width, lw = max(5, w * 0.045)
+            let r = min(w / 2, g.size.height) - lw / 2 - 2
+            let c = CGPoint(x: w / 2, y: g.size.height - (labels ? 12 : 2))
+            let pt = { (f: Double) -> CGPoint in CGPoint(x: c.x + r * cos(.pi * (1 + f)), y: c.y + r * sin(.pi * (1 + f))) }
+            ZStack {
+                ForEach(0..<Gauge.segs.count, id: \.self) { i in
+                    let sg = Gauge.segs[i]
+                    Path { p in p.addArc(center: c, radius: r, startAngle: .radians(.pi * (1 + sg.0)), endAngle: .radians(.pi * (1 + sg.1)), clockwise: false) }
+                        .stroke(sg.2, lineWidth: lw)
+                }
+                if let e = est {
+                    Circle().fill(HP.bg).overlay(Circle().stroke(.white, lineWidth: 2)).frame(width: lw * 1.1, height: lw * 1.1).position(pt(Gauge.frac(e.s, e.d)))
+                }
+                if let m = main {
+                    Circle().fill(.white).overlay(Circle().stroke(HP.bg, lineWidth: 2.5)).frame(width: lw * 1.7, height: lw * 1.7).position(pt(Gauge.frac(m.s, m.d)))
+                }
+                if labels {
+                    Text("Normal").font(.system(size: 9)).foregroundStyle(HP.muted).position(x: c.x - r, y: c.y + 9)
+                    Text("Crisis").font(.system(size: 9)).foregroundStyle(HP.muted).position(x: c.x + r, y: c.y + 9)
+                }
             }
         }
     }
 }
 
-/// The latest cuff reading as a small cell (shown when the estimate takes the big number).
-func latestStat(_ bp: HealthSnapshot.BP) -> HealthSnapshot.Stat? {
-    guard bp.estimate != nil, let l = bp.latest else { return nil }
-    return HealthSnapshot.Stat(label: "Latest reading", value: l.value, sub: l.sub.components(separatedBy: " · ").prefix(2).joined(separator: " "))
+/// What the gauge marks: the 7-day morning average, or the latest cuff reading when there is no morning average yet.
+struct GaugeData {
+    let title: String, main: (s: Int, d: Int)?, est: (s: Int, d: Int)?, sub: String
+    init(_ bp: HealthSnapshot.BP) {
+        if let a = parseBP(bp.avg7?.value) { title = "7-day morning avg"; main = a; sub = bp.avg7?.sub ?? "" }
+        else if let l = parseBP(bp.latest?.value) { title = "Latest reading"; main = l; sub = "" }
+        else { title = "Blood pressure"; main = nil; sub = "" }
+        est = parseBP(bp.estimate?.value)
+    }
+}
+
+/// Gauge with the number and its range inside the arc.
+struct GaugeHero: View {
+    let gd: GaugeData
+    var size: CGFloat = 34
+    var labels = true
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            GaugeArc(main: gd.main, est: gd.est, labels: labels)
+            VStack(spacing: 1) {
+                Text(gd.title).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1)
+                Text(gd.main.map { "\($0.s)/\($0.d)" } ?? "—").font(HP.mono(size)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.6)
+                if let m = gd.main {
+                    Text(Gauge.label(m.s, m.d)).font(.system(size: 11, weight: .semibold)).foregroundStyle(Gauge.color(m.s, m.d)).lineLimit(1).minimumScaleFactor(0.8)
+                } else {
+                    Text("Log a reading in the app").font(.system(size: 10)).foregroundStyle(HP.muted)
+                }
+            }
+            .padding(.bottom, labels ? 6 : 0)
+        }
+    }
+}
+
+struct Tile: View {
+    let label: String, value: String, hollow: Bool
+    var body: some View {
+        VStack(spacing: 1) {
+            HStack(spacing: 4) {
+                if hollow { Circle().stroke(.white, lineWidth: 1.5).frame(width: 7, height: 7) }
+                Text(label).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            Text(value).font(HP.mono(15)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 9).fill(HP.card))
+    }
+}
+
+struct WeekRow: View {
+    let week: [HealthSnapshot.BP.Day]
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(week.enumerated()), id: \.offset) { pair in
+                let w = pair.element
+                VStack(spacing: 2) {
+                    Text(w.d).font(.system(size: 9)).foregroundStyle(w.d == "Today" ? HP.ink : HP.muted).lineLimit(1)
+                    if let s = w.s, let d = w.di {
+                        Circle().fill(Gauge.color(s, d)).frame(width: 13, height: 13)
+                        Text("\(s)\n\(d)").font(HP.mono(9)).foregroundStyle(HP.ink).multilineTextAlignment(.center).lineSpacing(-1)
+                    } else {
+                        Circle().stroke(HP.track, style: StrokeStyle(lineWidth: 1.5, dash: [2.5, 2.5])).frame(width: 13, height: 13)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+func estimateTile(_ bp: HealthSnapshot.BP) -> Tile {
+    let pm = bp.estimate?.sub.components(separatedBy: " · ").first ?? ""
+    return Tile(label: "Estimate now \(pm)", value: bp.estimate?.value ?? "—", hollow: bp.estimate != nil)
+}
+func latestTile(_ bp: HealthSnapshot.BP) -> Tile {
+    let t = bp.latest?.sub.components(separatedBy: " · ").dropFirst().first ?? ""
+    return Tile(label: t.isEmpty ? "Latest cuff" : "Latest cuff · \(t)", value: bp.latest?.value ?? "—", hollow: false)
 }
 
 struct AvgCell: View {
@@ -184,24 +292,23 @@ struct HealthLargeView: View {
     let snap: HealthSnapshot
     var now = Date()
     var body: some View {
-        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [])
-        VStack(alignment: .leading, spacing: 12) {
+        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [], week: nil)
+        VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(snap: snap, now: now)
-            HStack(alignment: .top) {
-                HeroBP(bp: bp, size: 40)
-                Spacer()
-                VStack(alignment: .trailing, spacing: 6) {
-                    if let l = latestStat(bp) { AvgCell(label: "Latest reading", stat: l) }
-                    AvgCell(label: "7-day morning", stat: bp.avg7); AvgCell(label: "30-day morning", stat: bp.avg30)
-                }
-            }
-            if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(7))).frame(height: 104) } else { Spacer(minLength: 0) }
+            GaugeHero(gd: GaugeData(bp), size: 36).frame(height: 128).padding(.horizontal, 18)
+            HStack(spacing: 8) { estimateTile(bp); latestTile(bp) }
+            if let w = bp.week, !w.isEmpty { Rectangle().fill(HP.track).frame(height: 1); WeekRow(week: w) }
+            Spacer(minLength: 0)
             Rectangle().fill(HP.track).frame(height: 1)
             HStack(spacing: 10) {
                 Text("LAST NIGHT").font(.system(size: 9, weight: .semibold)).tracking(1).foregroundStyle(HP.muted).fixedSize()
-                ForEach(Array((snap.night ?? []).prefix(3).enumerated()), id: \.offset) { StatCell(stat: $0.element) }
+                ForEach(Array((snap.night ?? []).prefix(3).enumerated()), id: \.offset) { pair in
+                    HStack(spacing: 4) {
+                        Text(pair.element.label).font(.system(size: 10)).foregroundStyle(HP.muted).lineLimit(1)
+                        Text(pair.element.value).font(HP.mono(12)).foregroundStyle(HP.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            Spacer(minLength: 0)
         }
     }
 }
@@ -210,14 +317,25 @@ struct HealthMediumView: View {
     let snap: HealthSnapshot
     var now = Date()
     var body: some View {
-        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [])
-        VStack(alignment: .leading, spacing: 8) {
-            WidgetHeader(snap: snap, now: now)
-            HStack(alignment: .top, spacing: 12) {
-                HeroBP(bp: bp, size: 32)
-                if !bp.series.isEmpty { BPBars(series: Array(bp.series.suffix(5)), numbers: false).frame(height: 70) } else { Spacer() }
-                VStack(alignment: .trailing, spacing: 6) { AvgCell(label: "Latest", stat: latestStat(bp) ?? bp.avg30); AvgCell(label: "7-day AM", stat: bp.avg7) }
+        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [], week: nil)
+        HStack(spacing: 12) {
+            GaugeHero(gd: GaugeData(bp), size: 26, labels: false).frame(maxWidth: .infinity)
+            VStack(spacing: 6) {
+                estimateTile(bp); latestTile(bp)
+                Text(snap.synced.isEmpty ? "Open the app" : "Updated \(snap.synced)").font(.system(size: 9)).foregroundStyle(HP.muted)
             }
+            .frame(width: 128)
+        }
+    }
+}
+
+struct HealthSmallView: View {
+    let snap: HealthSnapshot
+    var body: some View {
+        let bp = snap.bp ?? HealthSnapshot.BP(latest: nil, avg7: nil, avg30: nil, estimate: nil, series: [], week: nil)
+        VStack(spacing: 4) {
+            GaugeHero(gd: GaugeData(bp), size: 22, labels: false).frame(maxHeight: .infinity)
+            if let e = bp.estimate { Text("Now ≈ \(e.value)").font(HP.mono(11)).foregroundStyle(HP.muted).lineLimit(1).minimumScaleFactor(0.7) }
         }
     }
 }
@@ -232,6 +350,8 @@ struct WidgetPreviewScreen: View {
                 HealthLargeView(snap: snap).padding(16).frame(width: 364, height: 382).background(HP.bg)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 HealthMediumView(snap: snap).padding(16).frame(width: 364, height: 170).background(HP.bg)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                HealthSmallView(snap: snap).padding(16).frame(width: 170, height: 170).background(HP.bg)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                 HealthLargeView(snap: .empty).padding(16).frame(width: 364, height: 382).background(HP.bg)
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

@@ -26,7 +26,8 @@ struct HealthWidgetView: View {
     let entry: HealthEntry
     var body: some View {
         Group {
-            if family == .systemMedium { HealthMediumView(snap: entry.snap, now: entry.date) }
+            if family == .systemSmall { HealthSmallView(snap: entry.snap) }
+            else if family == .systemMedium { HealthMediumView(snap: entry.snap, now: entry.date) }
             else { HealthLargeView(snap: entry.snap, now: entry.date) }
         }
         .containerBackground(for: .widget) { HP.bg }
@@ -37,8 +38,8 @@ struct HealthOverviewWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HealthOverview", provider: HealthProvider()) { HealthWidgetView(entry: $0) }
             .configurationDisplayName("Blood pressure")
-            .description("Latest reading, morning averages, the last two weeks, and last night from Garmin.")
-            .supportedFamilies([.systemLarge, .systemMedium])
+            .description("Where your 7-day morning average sits from normal to crisis, the estimate now, your latest reading, and the week.")
+            .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 

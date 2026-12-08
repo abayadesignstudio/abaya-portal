@@ -32,6 +32,9 @@ struct HealthSnapshot: Codable {
         var avg30: Stat?
         var estimate: Stat?
         var series: [[Int]]
+        /// The last 7 days, each day's average reading (nil when nothing was logged). Absent in older summaries.
+        struct Day: Codable { var d: String; var s: Int?; var di: Int? }
+        var week: [Day]?
     }
     var bp: BP?
     var night: [Stat]?
@@ -46,7 +49,9 @@ struct HealthSnapshot: Codable {
         bp: BP(latest: BP.Reading(value: "128/80", sub: "Dec 7 · 7:30 AM · pulse 60", cat: "Stage 1", color: "amber"),
                avg7: Stat(label: "7-day AM", value: "124/81", sub: "6 readings"), avg30: Stat(label: "30-day AM", value: "126/82", sub: "22 readings"),
                estimate: Stat(label: "Estimate now", value: "127/83", sub: "±8 · 7:45 PM"),
-               series: [[131, 86], [128, 84], [126, 83], [129, 82], [124, 80], [127, 82], [122, 79], [125, 81], [121, 78], [124, 80], [128, 80], [123, 79], [126, 81], [128, 80]]),
+               series: [[131, 86], [128, 84], [126, 83], [129, 82], [124, 80], [127, 82], [122, 79], [125, 81], [121, 78], [124, 80], [128, 80], [123, 79], [126, 81], [128, 80]],
+               week: [.init(d: "Tue", s: nil, di: nil), .init(d: "Wed", s: 124, di: 82), .init(d: "Thu", s: nil, di: nil), .init(d: "Fri", s: 137, di: 106),
+                      .init(d: "Sat", s: 122, di: 88), .init(d: "Sun", s: nil, di: nil), .init(d: "Today", s: 128, di: 94)]),
         night: [Stat(label: "Sleep", value: "6:03", sub: "score 71"), Stat(label: "HRV", value: "48 ms", sub: "avg 52"), Stat(label: "Resting HR", value: "55 bpm", sub: "")])
     static let empty = HealthSnapshot(v: 1, at: "", day: "", synced: "",
         rings: ["Sleep", "Battery", "Strain"].map { Ring(label: $0, value: "—", frac: nil, color: "gray") }, stats: [], steps: nil, stepsGoal: nil, bp: nil, night: nil)
