@@ -28,7 +28,7 @@ final class LOTMUITests: XCTestCase {
     /// What is on screen, in words, written to the build log (the pictures are kept with the run).
     func tree(_ why: String) {
         let lines = app.debugDescription.components(separatedBy: "\n").filter { $0.contains("label:") || $0.contains("identifier:") || $0.contains("value:") }
-        print("TREE[\(why)] " + lines.prefix(70).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\nTREE  "))
+        print("TREE[\(why)] " + lines.prefix(140).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\nTREE  "))
     }
     override func record(_ issue: XCTIssue) { tree("failure: \(issue.compactDescription.prefix(80))"); super.record(issue) }
     var dock: XCUIElement { app.buttons["Write a post"] }
@@ -72,8 +72,10 @@ final class LOTMUITests: XCTestCase {
     /// Writes and sends a post (or, `note`, a notebook entry) from the dock's pen.
     func write(_ text: String, note: Bool = false) {
         dock.tap()
-        let field = app.textViews.firstMatch
-        XCTAssert(field.waitForExistence(timeout: 10), "The writer didn't open")
+        XCTAssert(app.buttons["compose-send"].waitForExistence(timeout: 10), "The writer didn't open")
+        // the writing box: a multi-line text view or a growing text field, whichever the writer uses
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5), "The writer has no box to type in")
         if note { app.buttons["compose-kind-note"].tap(); pause(0.5) }
         field.tap(); field.typeText(text); shot(note ? "note-written" : "post-written")
         let send = app.buttons["compose-send"]
