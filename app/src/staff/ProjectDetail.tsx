@@ -17,7 +17,7 @@ import { useAuth } from '../lib/auth'
 import UpdateCard from '../client/UpdateCard'
 import BudgetTab, { TeamTable, ProjectConsultants, ProjectExpenses, type Person as TeamPerson } from './budget/BudgetTab'
 import './budget.css'
-import { linkedAgreements, contractFee, syncPctPhases, round2, perPhaseSchedule, hasFeeSplit, agreementCodes as codesOf } from '../lib/fees'
+import { linkedAgreements, contractFee, syncPctPhases, round2, perPhaseSchedule, agreementCodes as codesOf } from '../lib/fees'
 import FeeChanges from './FeeChanges'
 import { ProjectSignedAgreements } from '../components/SignedCopy'
 import { projectEstimates, estimateAvg } from '../lib/feeSeed'
@@ -151,7 +151,7 @@ export default function ProjectDetail() {
     const extra = !STD.includes(code)
     if (extra ? !!signedAg : signedCodes.includes(code)) return 'Locked by a signed agreement. Use Change fee.'
     if (extra ? !!sentAg : sentCodes.includes(code)) return 'Locked while the agreement is out for signature.'
-    if (!extra && draftCodes.includes(code)) return 'Set by the agreement’s fee by phase.'
+    // a draft agreement is linked both ways (database 0074): its phases are edited here or there
     return null
   }
   const signedSum = round2(agreements.filter((g) => g.status === 'signed').reduce((a, g) => a + Number(g.total_fee ?? 0), 0))
@@ -227,7 +227,7 @@ export default function ProjectDetail() {
       {(signedAg || sentAg || draftAg) && <div className={'fee-src' + (signedAg || sentAg ? ' locked' : '')} role="note">
         {signedAg ? <><strong>🔒 Signed: {signedCodes.join(', ')}.</strong> <span>The client signed <Link to={`/proposals/${signedAg.id}`}>{signedAg.title}</Link>{agreements.filter((g) => g.status === 'signed').length > 1 ? ' and earlier agreements' : ''}. Those phase fees, hourly not-to-exceed amounts and additional services change only through a fee change the client signs.{draftAg ? <> Next agreement in draft: <Link to={`/proposals/${draftAg.id}`}>{draftAg.title}</Link>{draftCodes.length ? ` sets ${draftCodes.join(', ')}` : ''}.</> : sentAg ? <> <Link to={`/proposals/${sentAg.id}`}>{sentAg.title}</Link> is out for signature.</> : ''}</span></>
           : sentAg ? <><strong>🔒 Out for signature.</strong> <span><Link to={`/proposals/${sentAg.id}`}>{sentAg.title}</Link> is with the client, so its fees are locked. To change them, unpublish it on the agreement page.</span></>
-          : fromSchedule ? <><strong>Fees come from the agreement.</strong> <span>{hasFeeSplit(draftAg!) ? <>The <em>Fee by phase</em> split</> : <>The payment schedule (one payment per phase)</>} of <Link to={`/proposals/${draftAg!.id}`}>{draftAg!.title}</Link> sets each phase’s fee; its payments only group phases for billing. Change fees there.</span></>
+          : fromSchedule ? <><strong>Linked to the agreement.</strong> <span>These phases and <Link to={`/proposals/${draftAg!.id}`}>{draftAg!.title}</Link> are one set: adding, removing, renaming or re-pricing a phase here changes the agreement, and changes there show here.</span></>
           : <><strong>Fees follow the agreement total.</strong> <span>The payment schedule of <Link to={`/proposals/${draftAg!.id}`}>{draftAg!.title}</Link> combines phases, so split its {money(Number(draftAg!.total_fee ?? 0))} into phases here (percentages follow the total). The phases must add up to the fee before it can be published.</span></>}
       </div>}
       <FeeChanges projectId={p.id} signed={!!signedAg} onChanged={reload}
