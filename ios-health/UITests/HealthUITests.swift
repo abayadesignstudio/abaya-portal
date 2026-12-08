@@ -82,9 +82,12 @@ final class HealthUITests: XCTestCase {
         }
         tap("Close sheet", [web.buttons["Close"]]); shot("Sheet closed")
 
+        for _ in 0..<4 { web.swipeDown() }   // the gear sits in the header, which scrolls away
+        sleep(1)
         tap("Settings gear", [web.links["Settings"], web.buttons["Settings"]]); sleep(1); shot("Settings")
         web.swipeUp(); sleep(1); shot("Settings scrolled")
         web.swipeUp(); web.swipeUp(); sleep(1); shot("Settings bottom")
+        for _ in 0..<4 { web.swipeDown() }
         tap("Settings › Done", [web.links["Done"], web.buttons["Done"]]); shot("Back home")
 
         // Pinch should not zoom the page.
