@@ -190,15 +190,30 @@ final class PostModel: ObservableObject {
         return true
     }
 
+    /// What went wrong with the last change, shown to the member (nothing fails silently any more).
+    @Published var oops: String?
+    /// Sends a change; on failure runs `back` and says what failed. Returns whether it went through.
+    @discardableResult @MainActor private func attempt(_ what: String, back: () -> Void = {}, _ run: (Supa) async throws -> Void) async -> Bool {
+        do {
+            guard let a = await auth() else { throw NSError(domain: "LOTM", code: 2, userInfo: [NSLocalizedDescriptionKey: "You’re signed out."]) }
+            try await run(Supa(a: a)); return true
+        } catch { back(); oops = "Couldn’t \(what): \(error.localizedDescription)"; return false }
+    }
+
     @MainActor func like(_ pid: String) async {
         let flip = { (p: inout NPost) in p.liked.toggle(); p.likes += p.liked ? 1 : -1 }
         var nowLiked = false
         if post?.id == pid { flip(&post!); nowLiked = post!.liked }
         if let k = parts.firstIndex(where: { $0.id == pid }) { flip(&parts[k]); nowLiked = parts[k].liked }
         if nowLiked { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        if nowLiked { _ = try? await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": pid, "user_id": a.me]) }
-        else { _ = try? await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(pid)&user_id=eq.\(a.me)") }
+        let on = nowLiked
+        await attempt(on ? "like it" : "take the like back", back: {
+            if post?.id == pid { flip(&post!) }
+            if let k = parts.firstIndex(where: { $0.id == pid }) { flip(&parts[k]) }
+        }) { db in
+            if on { try await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": pid, "user_id": db.a.me]) }
+            else { try await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(pid)&user_id=eq.\(db.a.me)") }
+        }
         notifyWeb()
     }
     @MainActor func save(_ pid: String) async {
@@ -206,49 +221,66 @@ final class PostModel: ObservableObject {
         if post?.id == pid { post!.saved.toggle(); on = post!.saved }
         if let k = parts.firstIndex(where: { $0.id == pid }) { parts[k].saved.toggle(); on = parts[k].saved }
         Haptic.tap()
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        if on { _ = try? await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": pid, "user_id": a.me]) }
-        else { _ = try? await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(pid)&user_id=eq.\(a.me)") }
+        let now = on
+        await attempt(now ? "save it" : "unsave it", back: {
+            if post?.id == pid { post!.saved = !now }
+            if let k = parts.firstIndex(where: { $0.id == pid }) { parts[k].saved = !now }
+        }) { db in
+            if now { try await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": pid, "user_id": db.a.me]) }
+            else { try await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(pid)&user_id=eq.\(db.a.me)") }
+        }
         notifyWeb()
     }
     @MainActor func likeReply(_ r: NReply) async {
         guard let k = replies.firstIndex(where: { $0.id == r.id }) else { return }
         replies[k].liked.toggle(); replies[k].likes += replies[k].liked ? 1 : -1
         let on = replies[k].liked; if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        if on { _ = try? await db.req("POST", "/rest/v1/comment_likes", json: ["comment_id": r.id, "user_id": a.me]) }
-        else { _ = try? await db.req("DELETE", "/rest/v1/comment_likes?comment_id=eq.\(r.id)&user_id=eq.\(a.me)") }
+        await attempt(on ? "like the reply" : "take the like back", back: {
+            if let j = replies.firstIndex(where: { $0.id == r.id }) { replies[j].liked = !on; replies[j].likes += on ? -1 : 1 }
+        }) { db in
+            if on { try await db.req("POST", "/rest/v1/comment_likes", json: ["comment_id": r.id, "user_id": db.a.me]) }
+            else { try await db.req("DELETE", "/rest/v1/comment_likes?comment_id=eq.\(r.id)&user_id=eq.\(db.a.me)") }
+        }
     }
     @MainActor func saveReply(_ r: NReply) async {
         guard let k = replies.firstIndex(where: { $0.id == r.id }) else { return }
         replies[k].saved.toggle(); let on = replies[k].saved; UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        if on { _ = try? await db.req("POST", "/rest/v1/saved_comments", json: ["comment_id": r.id, "user_id": a.me]) }
-        else { _ = try? await db.req("DELETE", "/rest/v1/saved_comments?comment_id=eq.\(r.id)&user_id=eq.\(a.me)") }
+        await attempt(on ? "save the reply" : "unsave the reply", back: {
+            if let j = replies.firstIndex(where: { $0.id == r.id }) { replies[j].saved = !on }
+        }) { db in
+            if on { try await db.req("POST", "/rest/v1/saved_comments", json: ["comment_id": r.id, "user_id": db.a.me]) }
+            else { try await db.req("DELETE", "/rest/v1/saved_comments?comment_id=eq.\(r.id)&user_id=eq.\(db.a.me)") }
+        }
     }
     /// A report goes to the administrators, who review it within a day.
     @MainActor func reportReply(_ r: NReply, _ reason: String) async {
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("POST", "/rest/v1/reports", json: ["reporter_id": a.me, "comment_id": r.id, "reason": reason])
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        if await attempt("send the report", { db in try await db.req("POST", "/rest/v1/reports", json: ["reporter_id": db.a.me, "comment_id": r.id, "reason": reason]) }) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
     }
     /// Blocking a member hides everything of theirs from you.
     @MainActor func block(_ userId: String) async {
         ChatSession.shared.blocked.insert(userId); objectWillChange.send()
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("POST", "/rest/v1/member_mutes", json: ["user_id": a.me, "muted_user_id": userId])
+        await attempt("block them", back: { ChatSession.shared.blocked.remove(userId); objectWillChange.send() }) { db in
+            try await db.req("POST", "/rest/v1/member_mutes", json: ["user_id": db.a.me, "muted_user_id": userId])
+        }
         notifyWeb()
     }
     @MainActor func delete(_ r: NReply) async {
+        let before = replies
         replies.removeAll { $0.id == r.id }; replyCount = replies.count
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("DELETE", "/rest/v1/comments?id=eq.\(r.id)"); notifyWeb()
+        await attempt("delete the reply", back: { replies = before; replyCount = before.count }) { db in
+            let d = try await db.req("DELETE", "/rest/v1/comments?id=eq.\(r.id)", prefer: "return=representation")
+            if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty { throw db.err("the server kept it.") }
+        }
+        notifyWeb()
     }
     @MainActor func hide(_ r: NReply) async {
         guard let k = replies.firstIndex(where: { $0.id == r.id }) else { return }
         replies[k].hidden.toggle(); let h = replies[k].hidden
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("PATCH", "/rest/v1/comments?id=eq.\(r.id)", json: ["hidden_by_author": h])
+        await attempt(h ? "hide the reply" : "show the reply", back: { if let j = replies.firstIndex(where: { $0.id == r.id }) { replies[j].hidden = !h } }) { db in
+            try await db.req("PATCH", "/rest/v1/comments?id=eq.\(r.id)", json: ["hidden_by_author": h])
+        }
     }
     /// Publishes a reply (with a photo, and to a reply if one was chosen); returns an error message or nil.
     @MainActor func send(_ text: String, image: UIImage?) async -> String? {
@@ -346,6 +378,7 @@ struct PostScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { if m.post != nil && m.canReply { replyBar } }
         .tint(T.ink)
         .preferredColorScheme(.dark)
+        .alert("Something went wrong", isPresented: Binding(get: { m.oops != nil }, set: { if !$0 { m.oops = nil } })) { Button("OK", role: .cancel) {} } message: { Text(m.oops ?? "") }
         .environment(\.openURL, OpenURLAction { url in openInApp(url); return .handled })
         .alert("Couldn’t send", isPresented: Binding(get: { sendError != nil }, set: { if !$0 { sendError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(sendError ?? "") }
     }

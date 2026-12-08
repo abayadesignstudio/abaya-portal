@@ -422,9 +422,11 @@ struct FeedScreen: View {
             Button("Cancel", role: .cancel) {}
             Button("Report") { if let p = reporting { Task { await m.report(p, reason) } } }
         }
-        .confirmationDialog("Delete this post? This cannot be undone.", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let p = deleting { Task { await m.delete(p) } } }
-        }
+        .confirmationDialog(deleting.map { "\($0.userId == m.me ? "Delete" : "Remove") \(m.author($0)) post \(m.opening($0))?" } ?? "Delete this post?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button(deleting?.userId == m.me ? "Delete" : "Remove for everyone", role: .destructive) { if let p = deleting { Task { await m.delete(p) } } }
+        } message: { Text("You can undo for a few seconds, and restore it from Settings › Recently deleted for 30 days.") }
+        .modifier(FeedToast(m: m))
         .environment(\.openURL, OpenURLAction { url in openInApp(url); return .handled })
         .preferredColorScheme(.dark)
     }
@@ -983,6 +985,7 @@ struct PostActions: View {
                 Card14 {
                     GroupRow(icon: "x", label: "Block \(m.people[p.userId]?.name.split(separator: " ").first.map(String.init) ?? "")", action: { Task { await m.mute(p) }; close() }) { EmptyView() }; GroupLine()
                     GroupRow(icon: "flag", label: "Report to an admin", danger: true, action: report) { EmptyView() }
+                    if m.admin { GroupLine(); GroupRow(icon: "trash", label: "Remove post", danger: true, action: delete) { EmptyView() } }
                 }
                 .padding(.top, 10)
             }

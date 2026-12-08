@@ -230,9 +230,11 @@ struct MemberScreen: View {
             Button("Report") { Task { await reportMember() } }
         } message: { Text("Sent to the administrators, who review reports within 24 hours.") }
         .alert("Thank you", isPresented: $thanks) { Button("OK", role: .cancel) {} } message: { Text("Reported to the administrators. They review reports within 24 hours.") }
-        .confirmationDialog("Delete this post? This cannot be undone.", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { if let p = deleting { Task { await mine.delete(p) } } }
-        }
+        .confirmationDialog(deleting.map { "\($0.userId == mine.me ? "Delete" : "Remove") \(mine.author($0)) post \(mine.opening($0))?" } ?? "Delete this post?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button(deleting?.userId == mine.me ? "Delete" : "Remove for everyone", role: .destructive) { if let p = deleting { Task { await mine.delete(p) } } }
+        } message: { Text("You can undo for a few seconds, and restore it from Settings › Recently deleted for 30 days.") }
+        .modifier(FeedToast(m: mine))
         .confirmationDialog("Block \(person?.name ?? "this member")?", isPresented: $confirmBlock, titleVisibility: .visible) {
             Button("Block", role: .destructive) { Task { await chat.block(id) } }
         } message: { Text("Their posts, replies and chat messages will be hidden from you. You can unblock them in Settings.") }

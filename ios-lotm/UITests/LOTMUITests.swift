@@ -128,15 +128,66 @@ final class LOTMUITests: XCTestCase {
         if !dock.isHittable { app.swipeDown(velocity: .fast); pause(1) }
         XCTAssert(dock.waitForExistence(timeout: 10), "Couldn't get back to the feed from the editor")
 
+        deletePost(words)
+        XCTAssert(card(words).waitForNonExistence(timeout: 15), "The post was still in the feed after Delete")
+        settle()
+        refreshFeed()
+        XCTAssertFalse(card(words).exists, "The deleted post came back after a refresh"); shot("deleted")
+    }
+
+    /// Opens a post's menu, taps Delete, checks the confirmation names the post, and confirms.
+    func deletePost(_ words: String) {
         card(words).buttons["More for this post"].tap()
         let del = app.buttons["Delete"]
         XCTAssert(del.waitForExistence(timeout: 5), "No Delete in my own post's menu")
         del.tap(); pause(0.8); shot("delete-asks")
+        let named = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'Delete your post'", words)).firstMatch
+        XCTAssert(named.waitForExistence(timeout: 5), "The delete confirmation doesn't name the post")
         let sure = app.sheets.buttons["Delete"].exists ? app.sheets.buttons["Delete"] : app.buttons.matching(identifier: "Delete").element(boundBy: max(0, app.buttons.matching(identifier: "Delete").count - 1))
         sure.tap()
-        XCTAssert(card(words).waitForNonExistence(timeout: 15), "The post was still in the feed after Delete")
-        refreshFeed()
-        XCTAssertFalse(card(words).exists, "The deleted post came back after a refresh"); shot("deleted")
+    }
+    /// Waits out the Undo window, so the delete reaches the server.
+    func settle() {
+        let toast = app.descendants(matching: .any).matching(identifier: "feed-toast").firstMatch
+        _ = toast.waitForNonExistence(timeout: 12); pause(2)
+        XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Couldn'")).firstMatch.exists, "An error showed after deleting")
+    }
+
+    /// Deleting can be undone at once, and restored later from Settings › Recently deleted.
+    func testDeleteUndoRestore() throws {
+        try signedIn()
+        let words = mark("restore")
+        write(words)
+        XCTAssert(card(words).waitForExistence(timeout: 30), "The new post never appeared"); shot("posted")
+
+        deletePost(words)
+        XCTAssert(card(words).waitForNonExistence(timeout: 10), "Delete didn't take the post off the feed")
+        let undo = app.buttons["Undo"]
+        XCTAssert(undo.waitForExistence(timeout: 3), "No Undo after deleting"); shot("undo-offered")
+        undo.tap()
+        XCTAssert(card(words).waitForExistence(timeout: 5), "Undo didn't bring the post back")
+        pause(7); refreshFeed()
+        XCTAssert(card(words).waitForExistence(timeout: 20), "After Undo the post was deleted anyway"); shot("undone")
+
+        deletePost(words)
+        settle(); refreshFeed()
+        XCTAssertFalse(card(words).exists, "The deleted post came back after a refresh")
+
+        app.buttons["Settings"].firstMatch.tap(); pause(2)
+        let bin = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Recently deleted'")).firstMatch
+        scrollTo(bin)
+        XCTAssert(bin.waitForExistence(timeout: 10), "No Recently deleted in Settings")
+        bin.tap()
+        let row = app.descendants(matching: .any).matching(identifier: "binned").containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 20), "The deleted post isn't in Recently deleted"); shot("bin")
+        row.buttons["Restore"].tap()
+        XCTAssert(row.waitForNonExistence(timeout: 20), "Restore didn't take it out of Recently deleted")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "Restoring showed an error: \(app.alerts.firstMatch.label)")
+        app.swipeDown(velocity: .fast); pause(1)
+        app.buttons["Feed"].firstMatch.tap(); pause(1); refreshFeed()
+        XCTAssert(card(words).waitForExistence(timeout: 25), "The restored post isn't back in the feed"); shot("restored")
+
+        deletePost(words); settle()   // leave nothing behind
     }
 
     /// A note saves to the notebook, opens, and can be deleted.

@@ -44,6 +44,12 @@ final class FeedModel: ObservableObject {
     @Published var failed: String?
     @Published var scrollTop = 0
     @Published var detail: FPin?
+    /// A short message along the bottom of the feed (an error, or "Post deleted" with Undo).
+    @Published var toast: String?
+    var undo: (@MainActor () -> Void)?
+    @Published var admin = false
+    /// Posts deleted in the app but not yet on the server (the Undo window).
+    private var doomed: [String: Task<Void, Never>] = [:]
     weak var web: WKWebView?
     var open: (String, Bool) -> Void = { _, _ in }
     private(set) var me = ""
@@ -75,22 +81,28 @@ final class FeedModel: ObservableObject {
     }
 
     @MainActor func load(quiet: Bool = false) async {
-        guard let a = await auth() else { if posts.isEmpty { failed = "Couldn’t reach the club. Pull to try again." }; return }
+        guard let a = await auth() else {
+            if posts.isEmpty { failed = "Couldn’t reach the club. Pull to try again." } else if !quiet { say("Couldn’t reach the club. Showing what was loaded before.") }
+            return
+        }
         me = a.me; UserDefaults.standard.set(a.me, forKey: "lotm.me")
         let db = Supa(a: a)
         Task { await Seasons.shared.load(db) }      // the seasonal header's calendar (on its own, so it can't hold the feed up)
         do {
-            async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status")
+            async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status,role")
             async let feed = loadPosts(db)
             async let pinList = loadPins(db)
             async let notes = db.rows("/rest/v1/notifications?user_id=eq.\(a.me)&read_at=is.null&select=id&limit=99")
             let (Pr, Fe, Pi, Nn) = try await (profiles, feed, pinList, notes)
             var map: [String: [String: String]] = [:]
             for p in Pr { if let id = p["id"] as? String { map[id] = ["name": p["display_name"] as? String ?? "", "avatar": p["avatar_url"] as? String ?? ""] } }
+            admin = Pr.first { $0["id"] as? String == a.me }?["role"] as? String == "administrator"
             people = Self.people(map); UserDefaults.standard.set(map, forKey: "lotm.people"); Roster.names = map.values.compactMap { $0["name"] }.filter { !$0.isEmpty }; Roster.ids = Dictionary(map.compactMap { k, v in v["name"].flatMap { $0.isEmpty ? nil : ($0, k) } }, uniquingKeysWith: { a, _ in a })
-            posts = Fe; pins = Pi; unread = Nn.count; loaded = true; failed = nil
+            posts = Fe.filter { doomed[$0.id] == nil }; pins = Pi; unread = Nn.count; loaded = true; failed = nil
             if only == nil, let d = try? JSONEncoder().encode(Array(Fe.prefix(25))) { UserDefaults.standard.set(d, forKey: cacheKey) }
-        } catch { if posts.isEmpty { failed = error.localizedDescription } }
+        } catch {
+            if posts.isEmpty { failed = error.localizedDescription } else if !quiet { say("Couldn’t refresh: \(error.localizedDescription)") }
+        }
     }
 
     private static let cols = "id,user_id,title,subtitle,body,body_html,aside_type,link_url,thumbnail_url,image_urls,created_at,edited_at,allow_comments,reply_policy,thread_parent_id,quote_of_id,post_format,selected_edition_id,related_edition_id,audio_url,publish_at"
@@ -180,21 +192,35 @@ final class FeedModel: ObservableObject {
         return out
     }
 
-    // MARK: actions (each flips at once; the server catches up)
+    // MARK: actions (each flips at once; if the server refuses, it is put back and the member is told)
+    func say(_ t: String, undo u: (@MainActor () -> Void)? = nil) {
+        toast = t; undo = u
+        Task { @MainActor in try? await Task.sleep(nanoseconds: 5_000_000_000); if toast == t { toast = nil; undo = nil } }
+    }
+    private static func signedOut() -> NSError { NSError(domain: "LOTM", code: 2, userInfo: [NSLocalizedDescriptionKey: "You’re signed out."]) }
+    /// Sends a change; on failure runs `back` and says what failed.
+    @MainActor private func send(_ what: String, back: @escaping @MainActor () -> Void, _ run: (Supa) async throws -> Void) async {
+        do { guard let a = await auth() else { throw Self.signedOut() }; try await run(Supa(a: a)) }
+        catch { back(); say("Couldn’t \(what): \(error.localizedDescription)") }
+    }
+    @MainActor private func flip(_ id: String, _ f: (inout FPost) -> Void) { if let k = posts.firstIndex(where: { $0.id == id }) { f(&posts[k]) } }
+
     @MainActor func like(_ p: FPost) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
         posts[k].liked.toggle(); posts[k].likes += posts[k].liked ? 1 : -1
         let on = posts[k].liked; if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        if on { _ = try? await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": p.id, "user_id": a.me]) }
-        else { _ = try? await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(p.id)&user_id=eq.\(a.me)") }
+        await send(on ? "like it" : "take the like back", back: { [weak self] in self?.flip(p.id) { $0.liked = !on; $0.likes += on ? -1 : 1 } }) { db in
+            if on { try await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": p.id, "user_id": db.a.me]) }
+            else { try await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
+        }
     }
     @MainActor func save(_ p: FPost) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
         posts[k].saved.toggle(); let on = posts[k].saved; UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        if on { _ = try? await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": p.id, "user_id": a.me]) }
-        else { _ = try? await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(p.id)&user_id=eq.\(a.me)") }
+        await send(on ? "save it" : "unsave it", back: { [weak self] in self?.flip(p.id) { $0.saved = !on } }) { db in
+            if on { try await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": p.id, "user_id": db.a.me]) }
+            else { try await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
+        }
     }
     @MainActor func vote(_ p: FPost, _ i: Int) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }), var poll = posts[k].poll else { return }
@@ -202,35 +228,95 @@ final class FeedModel: ObservableObject {
         let mine = poll.votes[me]
         if mine == i { poll.votes[me] = nil } else { poll.votes[me] = i }
         posts[k].poll = poll; UISelectionFeedbackGenerator().selectionChanged()
-        guard let a = await auth() else { return }; let db = Supa(a: a)
-        // The choice shows at once; if the server refuses it, it is put back as it was.
-        do {
-            if mine != nil { _ = try await db.req("DELETE", "/rest/v1/poll_votes?poll_id=eq.\(poll.id)&user_id=eq.\(a.me)") }
-            if mine != i { _ = try await db.req("POST", "/rest/v1/poll_votes", json: ["poll_id": poll.id, "user_id": a.me, "option_index": i]) }
-        } catch {
-            if let k2 = posts.firstIndex(where: { $0.id == p.id }), var back = posts[k2].poll { back.votes[me] = mine; posts[k2].poll = back }
+        let me = self.me
+        await send("record your vote", back: { [weak self] in self?.flip(p.id) { $0.poll?.votes[me] = mine } }) { db in
+            if mine != nil { try await db.req("DELETE", "/rest/v1/poll_votes?poll_id=eq.\(poll.id)&user_id=eq.\(db.a.me)") }
+            if mine != i { try await db.req("POST", "/rest/v1/poll_votes", json: ["poll_id": poll.id, "user_id": db.a.me, "option_index": i]) }
         }
     }
+
+    /// The post's opening words, for a confirmation that says which post it is about.
+    func opening(_ p: FPost) -> String {
+        let src = p.showTitle ? p.title : p.body.replacingOccurrences(of: quoteMark, with: "")
+        let words = src.split(whereSeparator: \.isWhitespace)
+        let s = words.prefix(9).joined(separator: " ")
+        return s.isEmpty ? (p.photos.isEmpty ? "this post" : "a photo post") : "“\(s)\(words.count > 9 ? "…" : "")”"
+    }
+    func author(_ p: FPost) -> String { p.userId == me ? "your" : ((people[p.userId]?.name).flatMap { $0.isEmpty ? nil : $0 + "’s" } ?? "this member’s") }
+
+    /// The post leaves the feed at once and is deleted on the server only after the Undo window (5 seconds).
+    /// The server keeps a copy for 30 days (Settings › Recently deleted). If the server refuses, the post comes back.
     @MainActor func delete(_ p: FPost) async {
-        posts.removeAll { $0.id == p.id }
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("DELETE", "/rest/v1/asides?id=eq.\(p.id)")
+        let at = posts.firstIndex { $0.id == p.id } ?? 0, mine = p.userId == me
+        withAnimation(.snappy) { posts.removeAll { $0.id == p.id } }
+        let putBack: @MainActor () -> Void = { [weak self] in
+            guard let self, !self.posts.contains(where: { $0.id == p.id }) else { return }
+            withAnimation(.snappy) { self.posts.insert(p, at: min(at, self.posts.count)) }
+        }
+        doomed[p.id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            do {
+                guard let a = await self.auth() else { throw Self.signedOut() }
+                let d = try await Supa(a: a).req("DELETE", "/rest/v1/asides?id=eq.\(p.id)", prefer: "return=representation")
+                // A delete the database doesn't allow removes nothing and reports no error: check that a row went.
+                if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty {
+                    throw NSError(domain: "LOTM", code: 3, userInfo: [NSLocalizedDescriptionKey: mine ? "the server kept it." : "the server doesn’t allow removing others’ posts yet."])
+                }
+                self.doomed[p.id] = nil
+                NotificationCenter.default.post(name: .lotmFeedChanged, object: nil)
+            } catch {
+                self.doomed[p.id] = nil; putBack()
+                self.say("Couldn’t delete it: \(error.localizedDescription)")
+            }
+        }
+        say(mine ? "Post deleted" : "Post removed") { [weak self] in
+            guard let self else { return }
+            self.doomed[p.id]?.cancel(); self.doomed[p.id] = nil; putBack(); self.toast = nil; self.undo = nil
+        }
     }
     @MainActor func mute(_ p: FPost) async {
+        let before = posts
         posts.removeAll { $0.userId == p.userId }
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("POST", "/rest/v1/member_mutes", json: ["user_id": a.me, "muted_user_id": p.userId])
-        ChatSession.shared.blocked.insert(p.userId)
+        var ok = false
+        await send("block them", back: { [weak self] in self?.posts = before }) { db in
+            try await db.req("POST", "/rest/v1/member_mutes", json: ["user_id": db.a.me, "muted_user_id": p.userId]); ok = true
+        }
+        if ok { ChatSession.shared.blocked.insert(p.userId) }
     }
     @MainActor func report(_ p: FPost, _ reason: String) async {
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("POST", "/rest/v1/reports", json: ["reporter_id": a.me, "aside_id": p.id, "reason": reason])
+        var ok = false
+        await send("send the report", back: {}) { db in
+            try await db.req("POST", "/rest/v1/reports", json: ["reporter_id": db.a.me, "aside_id": p.id, "reason": reason]); ok = true
+        }
+        if ok { say("Reported to the administrators") }
     }
     @MainActor func setReplies(_ p: FPost, on: Bool) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
+        let was = posts[k].canReply
         posts[k].canReply = on
-        guard let a = await auth() else { return }
-        _ = try? await Supa(a: a).req("PATCH", "/rest/v1/asides?id=eq.\(p.id)", json: ["reply_policy": on ? "everyone" : "none", "allow_comments": on])
+        await send("change who can reply", back: { [weak self] in self?.flip(p.id) { $0.canReply = was } }) { db in
+            try await db.req("PATCH", "/rest/v1/asides?id=eq.\(p.id)", json: ["reply_policy": on ? "everyone" : "none", "allow_comments": on])
+        }
+    }
+}
+
+/// The feed's message along the bottom, with Undo when there is something to undo.
+struct FeedToast: ViewModifier {
+    @ObservedObject var m: FeedModel
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let t = m.toast {
+                    HStack(spacing: 14) {
+                        Text(t).font(.sans(14, .semibold)).foregroundStyle(T.paper).lineLimit(3)
+                        if let u = m.undo { Button("Undo") { u() }.font(.sans(14, .bold)).foregroundStyle(T.paper).underline() }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10).background(Capsule().fill(T.ink)).padding(.horizontal, 20).padding(.bottom, 110)
+                    .transition(.opacity).accessibilityElement(children: .contain).accessibilityIdentifier("feed-toast")
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: m.toast)
     }
 }
 

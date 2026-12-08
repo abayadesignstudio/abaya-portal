@@ -11,7 +11,10 @@ struct Reminders: Equatable { var morning = false, noon = false, evening = false
 private struct Draft: Identifiable { let id: String, title: String, when: Date, scheduled: Bool }
 private struct Report: Identifiable { let id: String, reporter: String, reason: String, post: String?, created: Date }
 
-private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons; var id: String { rawValue } }
+/// A post or note the server is keeping for 30 days after it was deleted.
+struct Binned: Identifiable { let id: String, note: Bool, user: String, by: String?, text: String, deleted: Date, kind: String }
+
+private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin; var id: String { rawValue } }
 
 final class SettingsModel: ObservableObject {
     @Published var me = Me()
@@ -22,6 +25,8 @@ final class SettingsModel: ObservableObject {
     @Published var members: [(String, Person, String)] = []      // id, person, role
     @Published var pending: [(String, Person)] = []
     @Published fileprivate var reports: [Report] = []
+    @Published var bin: [Binned] = []
+    @Published var binError: String?
     @Published var loaded = false
     var admin: Bool { me.role == "administrator" }
     weak var feed: FeedModel?
@@ -61,6 +66,7 @@ final class SettingsModel: ObservableObject {
             reports = rep.map { Report(id: $0["id"] as? String ?? "", reporter: $0["reporter_id"] as? String ?? "", reason: $0["reason"] as? String ?? "", post: $0["aside_id"] as? String, created: parseDate($0["created_at"])) }
         }
         loaded = true
+        await loadBin()
     }
     @MainActor func savePrefs() async {
         guard let a = await feed?.auth() else { return }
@@ -99,17 +105,59 @@ final class SettingsModel: ObservableObject {
         _ = try? await Supa(a: a).req("DELETE", "/rest/v1/member_mutes?user_id=eq.\(a.me)&muted_user_id=eq.\(id)")
         await feed?.load(quiet: true)
     }
+    /// Deletes rows and throws unless at least one actually went (a refused delete reports no error by itself).
+    private func deleteChecked(_ db: Supa, _ path: String) async throws {
+        let d = try await db.req("DELETE", path, prefer: "return=representation")
+        if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty { throw db.err("The server didn’t allow it.") }
+    }
     @MainActor fileprivate func deleteScheduled(_ d: Draft) async {
-        drafts.removeAll { $0.id == d.id }
-        guard let a = await feed?.auth() else { return }
-        _ = try? await Supa(a: a).req("DELETE", "/rest/v1/asides?id=eq.\(d.id)")
+        guard let a = await feed?.auth() else { binError = "You’re signed out."; return }
+        do { try await deleteChecked(Supa(a: a), "/rest/v1/asides?id=eq.\(d.id)"); drafts.removeAll { $0.id == d.id }; await loadBin() }
+        catch { binError = "Couldn’t delete it: \(error.localizedDescription)" }
     }
     @MainActor fileprivate func resolve(_ r: Report, removePost: Bool) async {
-        reports.removeAll { $0.id == r.id }
+        guard let a = await feed?.auth() else { binError = "You’re signed out."; return }; let db = Supa(a: a)
+        do {
+            if removePost, let p = r.post { try await deleteChecked(db, "/rest/v1/asides?id=eq.\(p)") }
+            try await db.req("PATCH", "/rest/v1/reports?id=eq.\(r.id)", json: ["status": removePost ? "resolved" : "dismissed"])
+            reports.removeAll { $0.id == r.id }
+            if removePost { await feed?.load(quiet: true); await loadBin() }
+        } catch { binError = "Couldn’t \(removePost ? "remove the post" : "dismiss the report"): \(error.localizedDescription)" }
+    }
+
+    // MARK: Recently deleted
+    @MainActor func loadBin() async {
         guard let a = await feed?.auth() else { return }; let db = Supa(a: a)
-        if removePost, let p = r.post { _ = try? await db.req("DELETE", "/rest/v1/asides?id=eq.\(p)") }
-        _ = try? await db.req("PATCH", "/rest/v1/reports?id=eq.\(r.id)", json: ["status": removePost ? "resolved" : "dismissed"])
-        if removePost { await feed?.load(quiet: true) }
+        do {
+            // members see their own; administrators see every member's deleted posts (row-level policy)
+            async let P = db.rows("/rest/v1/deleted_asides?select=id,user_id,deleted_by,deleted_at,post&order=deleted_at.desc&limit=80")
+            async let N = db.rows("/rest/v1/deleted_notes?user_id=eq.\(a.me)&select=id,user_id,deleted_at,note&order=deleted_at.desc&limit=80")
+            let (ps, ns) = try await (P, N)
+            let ids = Set(ps.compactMap { $0["id"] as? String })
+            func clip(_ t: String) -> String { let w = t.split(whereSeparator: \.isWhitespace); return w.prefix(16).joined(separator: " ") + (w.count > 16 ? "…" : "") }
+            let posts = ps.compactMap { x -> Binned? in
+                let post = x["post"] as? [String: Any] ?? [:]
+                if let root = post["thread_root_id"] as? String, ids.contains(root) { return nil }   // a thread's later parts come back with its first
+                let t = ((post["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? post["body"] as? String ?? "")
+                return (x["id"] as? String).map { Binned(id: $0, note: false, user: x["user_id"] as? String ?? "", by: x["deleted_by"] as? String,
+                                                         text: clip(t.isEmpty ? (((post["thumbnail_url"] as? String) != nil || !((post["image_urls"] as? [String]) ?? []).isEmpty) ? "(photo post)" : "(no text)") : t), deleted: parseDate(x["deleted_at"]), kind: "Post") }
+            }
+            let notes = ns.compactMap { x -> Binned? in
+                let n = x["note"] as? [String: Any] ?? [:]
+                let t = ((n["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? n["body"] as? String ?? "")
+                return (x["id"] as? String).map { Binned(id: $0, note: true, user: a.me, by: a.me, text: clip(t.isEmpty ? "(empty note)" : t), deleted: parseDate(x["deleted_at"]), kind: (n["kind"] as? String).map { $0.capitalized } ?? "Note") }
+            }
+            bin = (posts + notes).sorted { $0.deleted > $1.deleted }
+        } catch { binError = "Couldn’t load Recently deleted: \(error.localizedDescription)" }
+    }
+    @MainActor func restore(_ b: Binned) async -> Bool {
+        guard let a = await feed?.auth() else { binError = "You’re signed out."; return false }
+        do {
+            try await Supa(a: a).req("POST", "/rest/v1/rpc/\(b.note ? "restore_note" : "restore_aside")", json: ["p_id": b.id])
+            bin.removeAll { $0.id == b.id }
+            if b.note { await NotesModel.shared.load() } else { NotificationCenter.default.post(name: .lotmFeedChanged, object: nil) }
+            return true
+        } catch { binError = "Couldn’t restore it: \(error.localizedDescription)"; return false }
     }
 }
 
@@ -147,7 +195,8 @@ struct SettingsScreen: View {
                         GroupRow(icon: "members", label: "Members", action: { sheet = .members }) { HStack(spacing: 8) { CountText(n: m.members.count); LikeBadge(n: m.admin ? m.pending.count : 0); Chevron() } }; GroupLine()
                         GroupRow(icon: "bell", label: "Notifications", action: { sheet = .notifications }) { Chevron() }; GroupLine()
                         GroupRow(icon: "pencil", label: "Drafts and scheduled", action: { sheet = .drafts }) { HStack(spacing: 8) { CountText(n: m.drafts.count); Chevron() } }; GroupLine()
-                        GroupRow(icon: "bookmark", label: "Saved posts", action: { presentSlide(SavedScreen(feed: feed)) }) { Chevron() }
+                        GroupRow(icon: "bookmark", label: "Saved posts", action: { presentSlide(SavedScreen(feed: feed)) }) { Chevron() }; GroupLine()
+                        GroupRow(icon: "trash", label: "Recently deleted", action: { sheet = .bin }) { HStack(spacing: 8) { CountText(n: m.bin.count); Chevron() } }
                     }
                     .padding(.top, 12)
                     Card14 {
@@ -184,6 +233,7 @@ struct SettingsScreen: View {
         .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete my account", role: .destructive) { Task { await deleteAccount() } }
         } message: { Text("This permanently removes your profile, posts, replies, notes and chat keys. It cannot be undone.") }
+        .alert("Something went wrong", isPresented: Binding(get: { m.binError != nil && sheet == nil }, set: { if !$0 { m.binError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(m.binError ?? "") }
         .alert("Couldn’t delete the account", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(deleteError ?? "") }
         .confirmationDialog("Sign out of Life of the Mind?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
@@ -214,6 +264,7 @@ struct SettingsScreen: View {
         case .mutes: MutesSheet(m: m, people: feed.people)
         case .reports: ReportsSheet(m: m, people: feed.people) { id in sheet = nil; feed.open(id, false) }
         case .seasons: SeasonsSheet(auth: { await feed.auth() })
+        case .bin: BinSheet(m: m, people: feed.people)
         }
     }
 }
@@ -401,12 +452,50 @@ private struct DraftsSheet: View {
         .confirmationDialog("Delete this scheduled post?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
             Button("Delete", role: .destructive) { if let d = deleting { Task { await m.deleteScheduled(d) } } }
         }
+        .alert("Something went wrong", isPresented: Binding(get: { m.binError != nil }, set: { if !$0 { m.binError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(m.binError ?? "") }
     }
     private func row(_ d: Draft, _ sub: String, _ run: @escaping () -> Void) -> some View {
         Button { Haptic.tap(); run() } label: {
             HStack { Text(d.title).font(.serif(16)).foregroundStyle(T.ink).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading); Text(sub).font(.sans(13)).foregroundStyle(T.muted) }
                 .padding(.horizontal, 16).frame(minHeight: 50).contentShape(Rectangle())
         }.buttonStyle(.plain)
+    }
+}
+
+/// Posts and notes deleted in the last 30 days, each with Restore. Administrators also see members' deleted posts.
+private struct BinSheet: View {
+    @ObservedObject var m: SettingsModel
+    let people: [String: Person]
+    @State private var busy: String?
+    var body: some View {
+        SheetBody {
+            Text(m.admin ? "Deleted posts and notes are kept for 30 days. As an administrator you also see members’ deleted posts." : "Deleted posts and notes are kept for 30 days, then removed for good.")
+                .font(.sans(13)).foregroundStyle(T.muted).padding(.horizontal, 4).padding(.bottom, 8)
+            Card14 {
+                if m.bin.isEmpty { Text("Nothing deleted in the last 30 days.").font(.sans(15)).foregroundStyle(T.muted).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
+                ForEach(Array(m.bin.enumerated()), id: \.element.id) { k, b in
+                    if k > 0 { GroupLine() }
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(b.text).font(.serif(15)).foregroundStyle(T.ink).lineLimit(3)
+                            Text(line(b)).font(.sans(12)).foregroundStyle(T.muted)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        Button(busy == b.id ? "…" : "Restore") { Haptic.tap(); busy = b.id; Task { _ = await m.restore(b); busy = nil } }
+                            .buttonStyle(SolidButton(h: 32)).disabled(busy != nil).accessibilityIdentifier("restore-\(b.id)")
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .accessibilityElement(children: .contain).accessibilityIdentifier("binned")
+                }
+            }
+        }
+        .task { await m.loadBin() }
+        .alert("Something went wrong", isPresented: Binding(get: { m.binError != nil }, set: { if !$0 { m.binError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(m.binError ?? "") }
+    }
+    private func line(_ b: Binned) -> String {
+        var s = "\(b.kind) · deleted \(ago(b.deleted))"
+        if !b.note, b.user != m.feed?.me { s += " · by \(people[b.user]?.name ?? "a member")" }
+        if let by = b.by, by != b.user { s += " · removed by \(people[by]?.name ?? "an administrator")" }
+        return s
     }
 }
 
@@ -504,6 +593,7 @@ private struct ReportsSheet: View {
         .confirmationDialog("Delete the reported post for everyone?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button("Delete post", role: .destructive) { if let r = removing { Task { await m.resolve(r, removePost: true) } } }
         }
+        .alert("Something went wrong", isPresented: Binding(get: { m.binError != nil }, set: { if !$0 { m.binError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(m.binError ?? "") }
     }
 }
 
