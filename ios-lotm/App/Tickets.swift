@@ -105,7 +105,7 @@ struct ReserveTickets: View {
         .padding(.horizontal, 20).padding(.top, 24).preferredColorScheme(.dark)
     }
     private func step(_ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(T.ink).frame(width: 40, height: 40).overlay(Circle().stroke(T.rule)).contentShape(Circle()) }
+        Button(action: act) { Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(T.ink).frame(width: 40, height: 40).hit44(40, 40).overlay(Circle().stroke(T.rule)).contentShape(Circle()) }
             .buttonStyle(.plain).disabled(!on).opacity(on ? 1 : 0.35)
     }
 }

@@ -665,7 +665,7 @@ struct ChatListScreen: View {
             if !embedded {
                 PageBar(title: "Chat", onBack: { close() }) {
                     if s.stage == .ready {
-                        Button { composing = true } label: { GlyphView(n: "pencil", s: 20).foregroundStyle(T.ink).frame(width: 40, height: 36) }
+                        Button { composing = true } label: { GlyphView(n: "pencil", s: 20).foregroundStyle(T.ink).frame(width: 40, height: 36).hit44(40, 36) }
                             .accessibilityLabel("New message")
                     }
                 }
@@ -692,7 +692,7 @@ struct ChatListScreen: View {
             Text("Chat").font(.serif(20, .semibold)).foregroundStyle(T.ink)
             Spacer()
             if s.stage == .ready {
-                Button { composing = true } label: { GlyphView(n: "pencil", s: 20).foregroundStyle(T.ink).frame(width: 40, height: 36) }
+                Button { composing = true } label: { GlyphView(n: "pencil", s: 20).foregroundStyle(T.ink).frame(width: 40, height: 36).hit44(40, 36) }
                     .buttonStyle(.plain).accessibilityLabel("New message")
             }
         }
@@ -975,7 +975,7 @@ struct ChatScreen: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            Button { close() } label: { GlyphView(n: "back", s: 24).foregroundStyle(T.ink).frame(width: 40, height: 40) }
+            Button { close() } label: { GlyphView(n: "back", s: 24).foregroundStyle(T.ink).frame(width: 40, height: 40).hit44(40, 40) }
             Button { info = true } label: {
                 VStack(spacing: 3) {
                     ConvoFace(s: m.s, c: m.c, size: 46)
@@ -1242,7 +1242,7 @@ struct ChatScreen: View {
                         Text(ByteCountFormatter.string(fromByteCount: Int64(a.data.count), countStyle: .file)).font(.sans(12)).foregroundStyle(T.muted)
                     }
                     Spacer(minLength: 0)
-                    Button { attach = nil } label: { Text("✕").font(.sans(14)).foregroundStyle(T.muted).frame(width: 32, height: 32) }
+                    Button { attach = nil } label: { Text("✕").font(.sans(14)).foregroundStyle(T.muted).frame(width: 32, height: 32).hit44(32, 32) }
                 }
                 .padding(8).background(RoundedRectangle(cornerRadius: 14).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 14).stroke(T.rule))
             }
@@ -1330,14 +1330,14 @@ private struct ZoomImageView: View {
                 .onTapGesture(count: 2) { withAnimation(.snappy) { if scale > 1 { reset() } else { scale = 2.5; held = 2.5 } } }
                 .gesture(MagnifyGesture().onChanged { scale = max(1, min(6, held * $0.magnification)) }
                     .onEnded { _ in held = scale; if scale <= 1.02 { withAnimation(.snappy) { reset() } } })
-            Button(action: done) { GlyphView(n: "x", s: 20).foregroundStyle(.white).frame(width: 40, height: 40).background(Circle().fill(.white.opacity(0.15))) }.padding(16)
+            Button(action: done) { GlyphView(n: "x", s: 20).foregroundStyle(.white).frame(width: 40, height: 40).hit44(40, 40).background(Circle().fill(.white.opacity(0.15))) }.padding(16)
         }
         .offset(y: drop).opacity(Double(1 - min(0.5, abs(drop) / 500)))
         .simultaneousGesture(DragGesture(minimumDistance: 10)
             .onChanged { g in if scale > 1 { pan = CGSize(width: panHeld.width + g.translation.width, height: panHeld.height + g.translation.height) } else { drop = g.translation.height } }
             .onEnded { g in
                 if scale > 1 { panHeld = pan; return }
-                if abs(g.translation.height) > 90 || abs(g.predictedEndTranslation.height) > 320 { done() } else { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { drop = 0 } }
+                if abs(g.translation.height) > 90 || abs(g.predictedEndTranslation.height) > 320 { done() } else { withAnimation(Motion.spring) { drop = 0 } }
             })
     }
 }

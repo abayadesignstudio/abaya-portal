@@ -413,7 +413,7 @@ struct DevotionScreen: View {
     }
     private func begin() { Haptic.tap(); throughDark { stage = "read"; chrome = false; armed = false; hint = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { armed = true }; DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) { hint = false } } }
-    private func toMenu() { Haptic.tap(); TunePlayer.shared.stop(); m.playing = ""; intro = 5; withAnimation(.easeInOut(duration: 0.45)) { stage = "pick" } }
+    private func toMenu() { Haptic.tap(); TunePlayer.shared.stop(); m.playing = ""; intro = 5; withAnimation(Motion.base) { stage = "pick" } }
 
     // MARK: the painted opening
 
@@ -438,9 +438,9 @@ struct DevotionScreen: View {
                     }
                     .padding(24).opacity(intro >= 4 ? 0 : 1).animation(.easeInOut(duration: 1.5), value: intro)
                 }
-                if day != nil { picker.opacity(intro >= 5 ? 1 : 0).allowsHitTesting(intro >= 5).animation(.easeOut(duration: 0.5), value: intro >= 5) }
+                if day != nil { picker.opacity(intro >= 5 ? 1 : 0).allowsHitTesting(intro >= 5).animation(Motion.base, value: intro >= 5) }
                 if intro >= 5 {
-                    Button { close(nil) } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(rgb: 0xf4f1e2)).frame(width: 38, height: 38).background(Circle().fill(Color(rgb: 0xf4f1e2, 0.16))) }
+                    Button { close(nil) } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(rgb: 0xf4f1e2)).frame(width: 38, height: 38).hit44(38, 38).background(Circle().fill(Color(rgb: 0xf4f1e2, 0.16))) }
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(.trailing, 14).padding(.top, 6).accessibilityLabel("Close the devotion").transition(.opacity)
                 }
             }

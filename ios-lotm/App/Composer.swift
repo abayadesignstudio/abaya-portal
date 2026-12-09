@@ -119,7 +119,7 @@ final class ComposeModel: ObservableObject {
                 self.send(json) { result in
                     self.busy = false
                     if result == "ok" { UINotificationFeedbackGenerator().notificationOccurred(.success); self.clearDraft(); self.close(); NotificationCenter.default.post(name: .lotmFeedChanged, object: nil) }
-                    else { self.error = result }
+                    else { UINotificationFeedbackGenerator().notificationOccurred(.error); self.error = result }
                 }
             }
         }
@@ -315,7 +315,7 @@ private struct PostRow: View {
                 HStack {
                     Text(name).font(.sans(17, .semibold)).foregroundStyle(C.ink)
                     Spacer()
-                    if let remove { Button(action: remove) { Text("×").font(.sans(20)).foregroundStyle(C.muted).frame(width: 28, height: 28) } }
+                    if let remove { Button(action: remove) { Text("×").font(.sans(20)).foregroundStyle(C.muted).frame(width: 28, height: 28).hit44(28, 28) } }
                 }
                 // Apple's own text view: as the writing grows, the page keeps the cursor's line above the keyboard.
                 WriteField(text: $post.text, hint: index == 0 ? "What’s on your mind?" : "Say more…", size: 20, active: focus == post.id,
@@ -374,7 +374,7 @@ private struct PostRow: View {
                     Text([b.author, "tagged book"].compactMap { $0 }.joined(separator: " · ")).font(.sans(12)).foregroundStyle(C.muted)
                 }
                 Spacer(minLength: 0)
-                Button { m.book = nil } label: { Text("×").font(.sans(16)).foregroundStyle(C.ink).frame(width: 28, height: 28).background(Circle().fill(Color(rgb: 0x0c0e08, 0.08))) }
+                Button { m.book = nil } label: { Text("×").font(.sans(16)).foregroundStyle(C.ink).frame(width: 28, height: 28).hit44(28, 28).background(Circle().fill(Color(rgb: 0x0c0e08, 0.08))) }
             }
             .padding(.horizontal, 12).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 12).fill(Color(rgb: 0x444530))).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(rgb: 0x54563c)))
             .padding(.top, 8)
@@ -385,7 +385,7 @@ private struct PostRow: View {
         }
         if let u = URL(string: m.link.trimmingCharacters(in: .whitespaces)), !m.link.isEmpty {
             LinkCard(url: u).overlay(alignment: .topTrailing) {
-                Button { m.link = "" } label: { Text("×").font(.sans(15)).foregroundStyle(.white).frame(width: 26, height: 26).background(Circle().fill(Color(rgb: 0x0a0c06, 0.72))) }.padding(8)
+                Button { m.link = "" } label: { Text("×").font(.sans(15)).foregroundStyle(.white).frame(width: 26, height: 26).hit44(26, 26).background(Circle().fill(Color(rgb: 0x0a0c06, 0.72))) }.padding(8)
             }
             .padding(.top, 8)
         }

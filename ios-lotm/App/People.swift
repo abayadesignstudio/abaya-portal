@@ -292,7 +292,7 @@ struct MemberScreen: View {
         }
         .overlay(alignment: .top) {
             HStack {
-                Button { close() } label: { GlyphView(n: "back", s: 22).foregroundStyle(.white).frame(width: 36, height: 36).background(Circle().fill(Color(rgb: 0x0a0c06, 0.45))) }
+                Button { close() } label: { GlyphView(n: "back", s: 22).foregroundStyle(.white).frame(width: 36, height: 36).hit44(36, 36).background(Circle().fill(Color(rgb: 0x0a0c06, 0.45))) }
                     .accessibilityLabel("Back")
                 Spacer()
                 if !isMe {

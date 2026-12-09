@@ -399,7 +399,7 @@ struct PostScreen: View {
             }
             if let image {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: 96, height: 96).clipShape(RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.35), radius: 9, y: 6)
-                    .overlay(alignment: .topTrailing) { Button { self.image = nil } label: { Text("×").font(.sans(15)).foregroundStyle(.white).frame(width: 24, height: 24).background(Circle().fill(.black.opacity(0.65))) }.padding(5) }
+                    .overlay(alignment: .topTrailing) { Button { self.image = nil } label: { Text("×").font(.sans(15)).foregroundStyle(.white).frame(width: 24, height: 24).hit44(24, 24).background(Circle().fill(.black.opacity(0.65))) }.padding(5) }
                     .padding(.leading, 8)
             }
             HStack(alignment: .bottom, spacing: 4) {
@@ -422,7 +422,7 @@ struct PostScreen: View {
                     }
                     .disabled(!ok).padding(1)
                 } else {
-                    Button { if let p = m.post { m.close(); m.webGo("/reply/\(p.id)") } } label: { GlyphView(n: "expand", s: 21, w: 1.9).foregroundStyle(T.ink).frame(width: 38, height: 38).contentShape(Rectangle()) }
+                    Button { if let p = m.post { m.close(); m.webGo("/reply/\(p.id)") } } label: { GlyphView(n: "expand", s: 21, w: 1.9).foregroundStyle(T.ink).frame(width: 38, height: 38).hit44(38, 38).contentShape(Rectangle()) }
                 }
             }
             .padding(.leading, 9).padding(.trailing, 8).padding(.vertical, 7)

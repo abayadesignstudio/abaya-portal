@@ -216,7 +216,7 @@ struct SearchScreen: View {
                     GlyphView(n: "search", s: 18).foregroundStyle(T.muted)
                     TextField("", text: $q, prompt: Text("Posts, #topics, members, quotes").foregroundColor(T.muted)).focused($typing).submitLabel(.search)
                         .font(.sans(16)).foregroundStyle(T.ink).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    if !q.isEmpty { Button { q = "" } label: { Text("×").font(.sans(12)).foregroundStyle(.white).frame(width: 18, height: 18).background(Circle().fill(Color(rgb: 0x5e6043))) } }
+                    if !q.isEmpty { Button { q = "" } label: { Text("×").font(.sans(12)).foregroundStyle(.white).frame(width: 18, height: 18).hit44(18, 18).background(Circle().fill(Color(rgb: 0x5e6043))) } }
                 }
                 .padding(.horizontal, 12).frame(height: 40).background(RoundedRectangle(cornerRadius: 12).fill(Color(rgb: 0x0c0e08, 0.07)))
                 Button("Cancel") { typing = false; close() }.font(.sans(15)).foregroundStyle(T.ink)

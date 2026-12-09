@@ -33,12 +33,37 @@ extension Color {
     init(rgb: UInt32, _ a: Double = 1) { self.init(.sRGB, red: Double((rgb >> 16) & 0xff) / 255, green: Double((rgb >> 8) & 0xff) / 255, blue: Double(rgb & 0xff) / 255, opacity: a) }
 }
 
+/// Motion, by the house standard: transitions run 150-300 ms and ease in or out; only a full-screen or hero reveal
+/// may take 400 ms. Things done all day (menus, tabs, typing) get little or none.
+enum Motion {
+    static let fast = Animation.easeOut(duration: 0.2)
+    static let pill = Animation.easeInOut(duration: 0.25)
+    static let base = Animation.easeOut(duration: 0.3)
+    static let hero = Animation.easeOut(duration: 0.4)
+    static let spring = Animation.spring(response: 0.3, dampingFraction: 0.8)
+    /// For the rare big move (a card turning over, a shelf settling).
+    static let settle = Animation.spring(response: 0.36, dampingFraction: 0.82)
+}
+extension View {
+    /// A small control answers to a 44-point area (the smallest a finger hits reliably) without changing how it is laid out.
+    func hit44(_ w: CGFloat, _ h: CGFloat) -> some View {
+        let dx = max(0, (44 - w) / 2), dy = max(0, (44 - h) / 2)
+        return padding(.horizontal, dx).padding(.vertical, dy).contentShape(Rectangle()).padding(.horizontal, -dx).padding(.vertical, -dy)
+    }
+    /// A refused action shakes its control.
+    func shake(_ times: Int) -> some View { modifier(Shake(animatableData: CGFloat(times))) }
+}
+struct Shake: GeometryEffect {
+    var animatableData: CGFloat
+    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: 8 * sin(animatableData * .pi * 6), y: 0)) }
+}
+
 /// The palette (the stylesheet's :root).
 enum T {
     static let paper = Color(rgb: 0x3b3e2a), card = Color(rgb: 0x414530), ink = Color(rgb: 0xf1eedd), muted = Color(rgb: 0xc3c3a6)
-    static let rule = Color(rgb: 0x4d4f37), tan = Color(rgb: 0x2d301f), cream = Color(rgb: 0xf4f1e2), soft = Color(rgb: 0x434530), softBd = Color(rgb: 0x50533a)
+    static let rule = Color(rgb: 0xffffff, 0.065), tan = Color(rgb: 0x2d301f), cream = Color(rgb: 0xf4f1e2), soft = Color(rgb: 0x434530), softBd = Color(rgb: 0xffffff, 0.075)
     static let like = Color(rgb: 0xc9566d), maroon = Color(rgb: 0x6a2231), green = Color(rgb: 0x2f6b45), danger = Color(rgb: 0xe7907f), sub = Color(rgb: 0xcdcbb4), chev = Color(rgb: 0xb9b696)
-    static let group = Color(rgb: 0x444530), groupLine = Color(rgb: 0x4a4c35), border = Color(rgb: 0x54563c), av = Color(rgb: 0x5a5d40), avInk = Color(rgb: 0xdad8c7)
+    static let group = Color(rgb: 0x444530), groupLine = Color(rgb: 0xffffff, 0.04), border = Color(rgb: 0xffffff, 0.10), av = Color(rgb: 0x5a5d40), avInk = Color(rgb: 0xdad8c7)
     static let ticker = Color(rgb: 0xd0ceb9)
     /// Feed and post pages are drawn one step larger (the stylesheet's .readscale zoom).
     static let z: CGFloat = 1.07

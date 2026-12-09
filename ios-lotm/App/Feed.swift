@@ -571,7 +571,7 @@ private struct DropCard: View {
                 HStack {
                     Text(kicker.uppercased()).font(.sans(11.5, .bold)).tracking(1.15).foregroundStyle(T.muted)
                     Spacer()
-                    Button(action: close) { Text("✕").font(.sans(15)).foregroundStyle(T.ink).frame(width: 34, height: 34).background(Circle().fill(Color(rgb: 0x0c0e08, 0.12))) }
+                    Button(action: close) { Text("✕").font(.sans(15)).foregroundStyle(T.ink).frame(width: 34, height: 34).hit44(34, 34).background(Circle().fill(Color(rgb: 0x0c0e08, 0.12))) }
                 }
                 .padding(.leading, 20).padding(.trailing, 10).padding(.top, 4)
                 ScrollView {
@@ -592,10 +592,10 @@ private struct DropCard: View {
                 dy = raw < 0 ? raw : band(raw)                 // up follows the finger; down stretches
             }.onEnded { g in
                 if g.translation.height < -60 || g.predictedEndTranslation.height < -160 { close() }
-                else { withAnimation(.spring(response: 0.45, dampingFraction: 0.62)) { dy = 0 } }
+                else { withAnimation(Motion.settle) { dy = 0 } }
             })
         }
-        .onAppear { withAnimation(.spring(response: 0.42, dampingFraction: 0.86)) { shown = true } }
+        .onAppear { withAnimation(Motion.settle) { shown = true } }
         .task { await loadRsvps(); if it.kind == .event, let l = it.link { hero = await LinkMeta.get(l)?.image } }
     }
     private var safeTop: CGFloat { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.top }.first ?? 47 }
@@ -723,7 +723,7 @@ struct PostCard: View {
                     Text(kindLine).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: more) { Text("···").font(.sans(15, .bold)).tracking(1).foregroundStyle(T.muted).frame(width: 32, height: 28) }.buttonStyle(.plain).accessibilityLabel("More for this post")
+                Button(action: more) { Text("···").font(.sans(15, .bold)).tracking(1).foregroundStyle(T.muted).frame(width: 32, height: 28).hit44(32, 28) }.buttonStyle(.plain).accessibilityLabel("More for this post")
             }
             .padding(.bottom, 12)
             T.rule.frame(height: 1).padding(.horizontal, -16)

@@ -352,7 +352,7 @@ private struct NoteCard: View {
                 Text(n.kindName + (n.isPrivate ? "" : " · Shared")).font(.sans(11, .bold)).tracking(0.9).textCase(.uppercase)
                 Spacer()
                 Text(relDay(n.created)).font(.sans(11, .medium))
-                Button { shareNote(n) } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 30).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.trailing, -8).padding(.vertical, -8).accessibilityLabel("Share")
+                Button { shareNote(n) } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 30).hit44(36, 30).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.trailing, -8).padding(.vertical, -8).accessibilityLabel("Share")
             }.foregroundStyle(T.muted)
             if !n.quotation.isEmpty {
                 Text(n.quotation).font(.serif(18.5, italic: true)).foregroundStyle(T.ink).lineSpacing(3).multilineTextAlignment(.leading).lineLimit(8)
@@ -466,7 +466,7 @@ struct DefinitionCard: View {
                             }
                             Spacer(minLength: 0)
                             if edit, let removeSense {
-                                Button { removeSense(i, j) } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 30, height: 26).contentShape(Rectangle()) }
+                                Button { removeSense(i, j) } label: { Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 30, height: 26).hit44(30, 26).contentShape(Rectangle()) }
                                     .buttonStyle(.plain).foregroundStyle(T.muted).accessibilityLabel("Remove this sense")
                             }
                         }.padding(.top, 5)
@@ -536,7 +536,7 @@ struct NoteEntry: View {
             HStack {
                 Button(editing ? "Cancel" : "Close") { leave() }.font(.sans(16)).foregroundStyle(T.ink)
                 Spacer()
-                if id != nil { Button { flushTyping(); shareNote(n) } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .medium)).foregroundStyle(T.ink).frame(width: 40, height: 36).contentShape(Rectangle()) }.accessibilityLabel("Share") }
+                if id != nil { Button { flushTyping(); shareNote(n) } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 19, weight: .medium)).foregroundStyle(T.ink).frame(width: 40, height: 36).hit44(40, 36).contentShape(Rectangle()) }.accessibilityLabel("Share") }
                 Button { if editing { save() } else { editing = true } } label: { Text(busy ? "…" : editing ? "Save" : "Edit").font(.sans(14, .bold)).foregroundStyle(T.paper).padding(.horizontal, 18).frame(height: 36).background(Capsule().fill(T.ink)) }.disabled(busy)
             }
             .overlay(Text(id == nil ? "New " + n.kindName.lowercased() : n.kindName).font(.serif(18, .semibold)).foregroundStyle(T.ink))
@@ -780,7 +780,7 @@ struct NotePictures: View {
             .accessibilityLabel("Picture \(i + 1) of \(urls.count)").accessibilityAddTraits(.isButton)
     }
     @ViewBuilder private func cross(_ u: URL) -> some View {
-        if let remove { Button { remove(u) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(Circle().fill(Color(rgb: 0x0a0c06, 0.72))) }.buttonStyle(.plain).padding(6).accessibilityLabel("Remove picture") }
+        if let remove { Button { remove(u) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).hit44(24, 24).background(Circle().fill(Color(rgb: 0x0a0c06, 0.72))) }.buttonStyle(.plain).padding(6).accessibilityLabel("Remove picture") }
     }
 }
 

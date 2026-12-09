@@ -25,7 +25,7 @@ struct Lightbox: View {
                 drop = max(0, g.translation.height)
             }.onEnded { g in
                 guard !zoomed else { return }
-                if drop > 110 || g.predictedEndTranslation.height > 300 { dismiss() } else { withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { drop = 0 } }
+                if drop > 110 || g.predictedEndTranslation.height > 300 { dismiss() } else { withAnimation(Motion.spring) { drop = 0 } }
             }, including: zoomed ? .subviews : .all)
             Button { dismiss() } label: {
                 Text("✕").font(.sans(17)).foregroundStyle(.white).frame(width: 40, height: 40).background(Circle().fill(.white.opacity(0.16)))

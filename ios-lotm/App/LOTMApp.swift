@@ -47,6 +47,7 @@ struct LOTMApp: App {
     var body: some Scene {
         WindowGroup {
             Shell(web: web)
+                .transaction { if UIAccessibility.isReduceMotionEnabled { $0.animation = nil } }
                 .onOpenURL { web.handle($0) }
                 .onAppear { AppDelegate.web = web }
         }

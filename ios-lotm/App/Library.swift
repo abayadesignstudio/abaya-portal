@@ -518,7 +518,7 @@ struct Shelf: View {
     private var last: Int { max(0, live.count - 1) }
     private var active: Int { max(0, min(last, Int(pos.rounded()))) }
     private var mid: ShelfItem? { live.isEmpty ? nil : live[active] }
-    private let settle = Animation.spring(response: 0.5, dampingFraction: 0.82)
+    private let settle = Motion.settle
     private func go(_ i: Int) { withAnimation(settle) { pos = Double(max(0, min(last, i))) } }
 
     /// A sideways drag of the shelf (from UIKit, so an up-and-down swipe is never ours and always scrolls the page).
@@ -610,8 +610,8 @@ struct Shelf: View {
             var i = active
             if live[i].back == nil { guard let k = live.firstIndex(where: { $0.back != nil }) else { return }; i = k }
             let id = live[i].id
-            let turn = { withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) { flipped = id }; Haptic.tap() }
-            if i == active { turn() } else { go(i); DispatchQueue.main.asyncAfter(deadline: .now() + 0.52, execute: turn) }
+            let turn = { withAnimation(Motion.settle) { flipped = id }; Haptic.tap() }
+            if i == active { turn() } else { go(i); DispatchQueue.main.asyncAfter(deadline: .now() + 0.36, execute: turn) }
         }
     }
     /// Until its books have arrived, the shelf stays opened on its starting book.
@@ -632,7 +632,7 @@ struct Shelf: View {
                 .offset(y: h + 3).opacity(on ? 0 : 1).allowsHitTesting(false)
             face.opacity(on ? 0 : 1)
             if on, let back = it.back {
-                back { withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) { flipped = nil } }
+                back { withAnimation(Motion.settle) { flipped = nil } }
                     .frame(width: w, height: h)
                     .background(LinearGradient(colors: [Color(rgb: 0xf4f1e2), Color(rgb: 0xdcd8c2)], startPoint: .topLeading, endPoint: .bottomTrailing))
                     .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -648,7 +648,7 @@ struct Shelf: View {
             guard !on else { return }
             if i != active { go(i); return }
             Haptic.tap()
-            if it.back != nil { withAnimation(.spring(response: 0.55, dampingFraction: 0.75)) { flipped = it.id } } else { it.open() }
+            if it.back != nil { withAnimation(Motion.settle) { flipped = it.id } } else { it.open() }
         }
         .accessibilityLabel(it.title).accessibilityAddTraits(.isButton)
     }
@@ -665,7 +665,7 @@ struct Shelf: View {
                     .rotationEffect(.degrees(g == "adding" ? 90 : 0))
                     .frame(width: 46, height: 46).background(Circle().fill(g == "added" ? Color(rgb: 0x3f7d4f) : Color(rgb: 0x0c0e08, 0.35))).overlay(Circle().stroke(T.cream.opacity(0.85), lineWidth: 1.5))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 4)).animation(.easeOut(duration: 0.4), value: g)
+            .clipShape(RoundedRectangle(cornerRadius: 4)).animation(Motion.base, value: g)
         } else {
             CoverArt(url: it.cover, shade: it.shade).clipShape(RoundedRectangle(cornerRadius: 4))
         }
@@ -941,7 +941,7 @@ struct LibraryScreen: View {
                 // today's pages, on a full ring that closes when the goal is met
                 ZStack {
                     Circle().stroke(Color(rgb: 0x4a4c35), lineWidth: 14)
-                    Circle().trim(from: 0, to: frac).stroke(green, style: StrokeStyle(lineWidth: 14, lineCap: .round)).rotationEffect(.degrees(-90)).animation(.easeOut(duration: 0.7), value: frac)
+                    Circle().trim(from: 0, to: frac).stroke(green, style: StrokeStyle(lineWidth: 14, lineCap: .round)).rotationEffect(.degrees(-90)).animation(Motion.hero, value: frac)
                     VStack(spacing: 0) {
                         Text("\(done)").font(.serif(64, .semibold)).foregroundStyle(T.ink).contentTransition(.numericText()).animation(.snappy, value: done).frame(height: 66)
                         Text("of \(g) pages today").font(.sans(16, .medium)).foregroundStyle(T.ink)
@@ -1261,7 +1261,7 @@ private struct EventCard: View {
                     HStack(spacing: 14) {
                         if let l = e.link, let u = URL(string: l) { Button { openInApp(u) } label: { HStack(spacing: 5) { GlyphView(n: "link", s: 14, w: 2); Text("Details") }.font(.sans(13.5, .semibold)).foregroundStyle(T.ink) }.buttonStyle(.plain) }
                         Spacer()
-                        if onRemove != nil { Menu { Button("Remove event", role: .destructive) { confirm = true } } label: { Text("···").font(.sans(15, .bold)).tracking(1).foregroundStyle(T.muted).frame(width: 32, height: 22) } }
+                        if onRemove != nil { Menu { Button("Remove event", role: .destructive) { confirm = true } } label: { Text("···").font(.sans(15, .bold)).tracking(1).foregroundStyle(T.muted).frame(width: 32, height: 22).hit44(32, 22) } }
                     }
                     .padding(.top, 5)
                 }

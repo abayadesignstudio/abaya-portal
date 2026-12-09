@@ -663,7 +663,7 @@ struct BoardScreen: View {
             BoardTable(vc: vc).ignoresSafeArea()
             if m.id == nil { Text(m.state).font(.sans(16)).foregroundStyle(T.muted).multilineTextAlignment(.center).padding(40).frame(maxWidth: .infinity, maxHeight: .infinity) }
             HStack(spacing: 10) {
-                Button { close() } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).foregroundStyle(T.ink).frame(width: 40, height: 40).background(Circle().fill(Color(rgb: 0x2d301f, 0.92))) }
+                Button { close() } label: { Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold)).foregroundStyle(T.ink).frame(width: 40, height: 40).hit44(40, 40).background(Circle().fill(Color(rgb: 0x2d301f, 0.92))) }
                 Menu {
                     ForEach(m.boards) { b in Button { Task { if await m.open(b.id) { vc.show() } } } label: { if b.id == m.id { Label(b.title, systemImage: "checkmark") } else { Text(b.title) } } }
                 } label: {
@@ -707,7 +707,7 @@ struct BoardScreen: View {
 
 extension BoardScreen {
     fileprivate func pill(_ icon: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) { Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(T.ink).frame(width: 40, height: 40).background(Circle().fill(Color(rgb: 0x2d301f, 0.92))) }
+        Button(action: act) { Image(systemName: icon).font(.system(size: 15, weight: .semibold)).foregroundStyle(T.ink).frame(width: 40, height: 40).hit44(40, 40).background(Circle().fill(Color(rgb: 0x2d301f, 0.92))) }
     }
     fileprivate func write(_ id: String) {
         if let t = vc.plainText(id) { writing = Writing(id: id, text: t) }
