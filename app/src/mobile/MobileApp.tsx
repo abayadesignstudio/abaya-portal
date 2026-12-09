@@ -436,7 +436,7 @@ function InvoicesScreen({ me }: { me: string }) {
       .not('status', 'in', '(draft,void)').order('issue_date', { ascending: false }).limit(300)) as unknown as Inv[]
     const ids = inv.filter((x) => x.status !== 'paid').map((x) => x.id)
     const ev = ids.length ? must(await supabase.from('invoice_events').select('invoice_id, kind, recipient, at').in('invoice_id', ids)
-      .in('kind', ['opened', 'viewed', 'payment_started', 'payment_failed', 'paid'])) as InvEv[] : []
+      .in('kind', ['sent', 'opened', 'viewed', 'payment_started', 'payment_failed', 'paid'])) as InvEv[] : []
     const mine = must(await supabase.from('project_members').select('project_id').eq('profile_id', me)) as { project_id: string }[]
     return { inv, ev, mine: new Set(mine.map((x) => x.project_id)) }
   }, [me], 'm-invoices')
@@ -444,7 +444,8 @@ function InvoicesScreen({ me }: { me: string }) {
   const late = (i: Inv) => i.status === 'open' && !!i.due_date && i.due_date < today
   const evOf = (i: Inv) => (d.data?.ev ?? []).filter((e) => e.invoice_id === i.id && !firmMail(e.recipient))
   const seen = (i: Inv): [string, string] => {
-    const e = evOf(i)
+    const e = (d.data?.ev ?? []).some((x) => x.invoice_id === i.id && x.kind === 'sent') ? evOf(i) : null
+    if (!e) return ['Not sent from this app', 'untracked'] // e.g. issued in Monograph: no tracking
     if (e.some((x) => x.kind === 'viewed')) return ['Client viewed it', 'seen']
     if (e.some((x) => x.kind === 'opened')) return ['Email opened, not viewed', 'opened']
     return ['Not opened yet', 'unseen']
@@ -480,7 +481,7 @@ function InvoicesScreen({ me }: { me: string }) {
           </span>
           <span className="iv2-badges">
             <span className={'iv2-b ' + pk}>{pl}</span>
-            {i.status !== 'paid' && <span className={'iv2-b eye ' + sk}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">{sk === 'unseen' ? <><path d="M3 3l18 18" /><path d="M10.6 6.1A10 10 0 0122 12a17 17 0 01-2.6 3.3M6.4 6.4A17 17 0 002 12s3.6 6 10 6a9.6 9.6 0 004.2-.9" /></> : <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>}</svg>{sl}</span>}
+            {i.status !== 'paid' && sk !== 'untracked' && <span className={'iv2-b eye ' + sk}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">{sk === 'unseen' ? <><path d="M3 3l18 18" /><path d="M10.6 6.1A10 10 0 0122 12a17 17 0 01-2.6 3.3M6.4 6.4A17 17 0 002 12s3.6 6 10 6a9.6 9.6 0 004.2-.9" /></> : <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>}</svg>{sl}</span>}
           </span>
         </button> })}
       {d.data && list.length === 0 && <p className="muted m-empty">Nothing here.</p>}
