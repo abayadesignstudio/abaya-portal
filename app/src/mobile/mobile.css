@@ -498,3 +498,6 @@ body.phone.navy .iv2-b.paid,body.phone.navy .iv2-b.seen{background:rgba(52,199,8
 body.phone.navy .iv2-b.processing{background:rgba(100,160,255,.2) !important;color:#a8c8ff !important}
 body.phone.navy .iv2-b.late{background:rgba(255,90,80,.2) !important;color:#ffb4ab !important}
 body.phone.navy .iv2-b.opened{background:rgba(255,170,60,.2) !important;color:#ffcf8a !important}
+.m-gpsrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:rgba(118,118,128,.12)}
+.m-gpsrow span{display:flex;flex-direction:column;gap:2px;font-size:16px}
+.m-gpsrow small{font-size:13px;opacity:.7}

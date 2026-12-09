@@ -245,6 +245,7 @@ body.phone.navy .iv2-b.seen{background:#0d3553;color:rgba(235,235,245,.62)}
 body.phone.navy .iv2-b.opened{background:#0d3553;color:rgba(235,235,245,.62)}
 body.phone.navy.navy .iv2-b{background:#0d3553 !important}
 body.phone.navy.navy .iv2-b.late{background:rgba(255,255,255,0.18) !important}
+body.phone.navy .m-gpsrow{background:rgba(255,255,255,0.128)}
 /* from staff/home.css */
 body.phone.navy .hm-col{border:1px solid rgba(255,255,255,.14)}
 body.phone.navy .hm-ev{background:#0d3553}

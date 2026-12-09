@@ -15,6 +15,7 @@ import '../staff/home.css'
 import PushToggle from '../components/PushToggle'
 import { exposeNativeAuth, onNative, toNative } from '../lib/native'
 import { useField } from '../lib/field'
+import { IosSwitch } from '../components/IosForm'
 import { TimerPop, TripSheet, RecordSheet, VoiceSheet, IconMicSmall, useSince } from './Field'
 import FeeCalcScreen from './FeeCalc'
 import './mobile.css'
@@ -182,7 +183,8 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
             extra={api.running ? (field.gps.on
                 ? <button type="button" className="btn secondary" onClick={() => field.stopTrip()}>● Trip {field.gps.miles.toFixed(1)} mi · End trip</button>
                 : <button type="button" className="btn secondary" onClick={() => field.startTrip()}>Track mileage (GPS) for this task</button>)
-              : <label className="row" style={{ gap: 10, fontSize: 15 }}><input type="checkbox" checked={wantTrip || field.gps.on} disabled={field.gps.on} onChange={(e) => setWantTrip(e.target.checked)} style={{ width: 20, height: 20 }} /> Track mileage (GPS) with this timer</label>} />}
+              : <div className="m-gpsrow"><span><b>Track mileage (GPS)</b><small>Logs the trip while this timer runs</small></span>
+                  <IosSwitch label="Track mileage (GPS) with this timer" checked={wantTrip || field.gps.on} onChange={(v) => { if (!field.gps.on) setWantTrip(v) }} /></div>} />}
           {sheet === 'manual' && <ManualPanel api={api} me={me} idPrefix="mm-" onDone={() => { setSheet(null); setTab('time') }} onCancel={() => setSheet(null)} />}
           {sheet === 'expense' && <ExpenseForm me={me} api={api} onDone={() => { setSheet(null); setTab('expenses') }} />}
           {typeof sheet === 'object' && sheet && 'expense' in sheet && <ExpenseForm me={me} api={api} edit={sheet.expense} onDone={() => setSheet(null)} />}
