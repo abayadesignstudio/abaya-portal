@@ -161,10 +161,10 @@ struct Wordmark: View {
         .fixedSize()
     }
     private func big(_ t: String) -> some View {
-        Text(t).font(.serif(size, .semibold).lowercaseSmallCaps()).tracking(size * 0.02).frame(height: size)
+        Text(t).font(.serif(size, .semibold, exact: true).lowercaseSmallCaps()).tracking(size * 0.02).frame(height: size)
     }
     private func small(_ t: String) -> some View {
-        Text(t).font(.serif(of, .semibold).lowercaseSmallCaps()).tracking(of * 0.06).frame(height: of * 0.86)
+        Text(t).font(.serif(of, .semibold, exact: true).lowercaseSmallCaps()).tracking(of * 0.06).frame(height: of * 0.86)
     }
 }
 

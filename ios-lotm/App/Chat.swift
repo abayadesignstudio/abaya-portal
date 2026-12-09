@@ -1626,7 +1626,7 @@ private struct EmojiKeyboardField: UIViewRepresentable {
     func makeUIView(context: Context) -> Field {
         let f = Field(); f.delegate = context.coordinator; f.tintColor = .clear; f.autocorrectionType = .no
         f.attributedPlaceholder = NSAttributedString(string: "Tap for the emoji keyboard", attributes: [.foregroundColor: UIColor(white: 0.75, alpha: 0.8)])
-        f.font = UIFont(name: "Inter-Regular", size: 15)
+        f.font = UIFont(name: "Inter-Regular", size: typeSize(15))
         return f
     }
     func updateUIView(_ v: Field, context: Context) {}

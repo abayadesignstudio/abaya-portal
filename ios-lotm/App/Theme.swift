@@ -6,9 +6,20 @@ import QuickLook
 // The app's own look, carried over from its stylesheet: EB Garamond and Inter, the olive palette, the cards, pills,
 // groups, toggles and page bars. Native screens are drawn from these so they look like the rest of the app.
 
+/// Type sizes across the app were set small (labels at 14, captions at 11-12). Every size asked of the two type
+/// helpers is raised here, in one place, to iPhone norms: 14 becomes 16, 15 becomes 17 (the system's body size),
+/// captions 12 become 13.5. Headings above 26 points, and the masthead's title, stay as they were.
+func typeSize(_ s: CGFloat) -> CGFloat {
+    if s > 26 { return s }
+    if s > 20 { return s + 1.5 }
+    if s < 11 { return s + 1.5 }
+    return (s * 1.13 * 2).rounded() / 2
+}
+
 extension Font {
     /// EB Garamond (the app's serif).
-    static func serif(_ size: CGFloat, _ weight: Font.Weight = .regular, italic: Bool = false) -> Font {
+    static func serif(_ size: CGFloat, _ weight: Font.Weight = .regular, italic: Bool = false, exact: Bool = false) -> Font {
+        let size = exact ? size : typeSize(size)   // exact: lettering drawn to measure (the masthead's title)
         let heavy = weight == .semibold || weight == .bold || weight == .heavy || weight == .black
         if italic { return .custom(heavy ? "EBGaramond-SemiBoldItalic" : "EBGaramond-Italic", fixedSize: size) }
         switch weight {
@@ -20,6 +31,7 @@ extension Font {
     }
     /// Inter (the app's sans).
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        let size = typeSize(size)
         switch weight {
         case .medium: return .custom("Inter-Medium", fixedSize: size)
         case .semibold: return .custom("Inter-SemiBold", fixedSize: size)
