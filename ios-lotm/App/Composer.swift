@@ -244,7 +244,7 @@ struct ComposeView: View {
                 let n = words(current.text)
                 Text("\(n)/\(LIMIT)").font(.sans(14).monospacedDigit())
                     .foregroundStyle(n > LIMIT ? C.red : n > LIMIT - 30 ? C.ink : C.muted).opacity(m.toNotes ? 0 : 1)
-                Button { flushTyping(); focus = nil; m.post() } label: {
+                Button { flushTyping(); focus = nil; DispatchQueue.main.async { m.post() } } label: {   // a beat later, so the last words typed are in what is sent
                     Group { if m.busy { ProgressView().tint(C.paper) } else { Text(m.toNotes ? "Save" : "Post").font(.sans(16, .semibold)) } }
                         .frame(minWidth: 44).padding(.horizontal, 18).frame(height: 38)
                         .foregroundStyle(m.canPost ? C.paper : C.faint)
