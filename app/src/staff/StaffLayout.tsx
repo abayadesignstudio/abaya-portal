@@ -4,6 +4,7 @@ import GearIcon from '../components/GearIcon'
 import { useEffect, useState } from 'react'
 import MobileApp from '../mobile/MobileApp'
 import { AskLauncher } from './Ask'
+import { NoteLauncher } from './NoteLauncher'
 import { useAuth } from '../lib/auth'
 import SidebarTimer from '../components/Timer'
 import MobileTimer from '../components/MobileTimer'
@@ -99,6 +100,7 @@ export default function StaffLayout() {
       </aside>
       <main className="main"><Outlet /></main>
       <MobileTimer me={profile!.id} />
+      <NoteLauncher me={profile!.id} />
       <AskLauncher />
     </div>
   )

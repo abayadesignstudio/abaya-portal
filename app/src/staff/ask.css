@@ -41,3 +41,15 @@ body.phone .ask-bar{bottom:calc(10px + env(safe-area-inset-bottom))}
 .mapp-sheet .ask{flex:1;min-height:0}
 .mapp-sheet-body.ask-body{display:flex;flex-direction:column;overflow:hidden;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
 .mapp-sheet-body.ask-body .ask-bar{position:static}
+/* + button for project notes: sits above Ask Claude */
+.note-fab{bottom:84px;background:#ede6d6;color:#02253d}
+.note-fab.on{background:#ddd5c2}
+.note-pop{bottom:148px;height:auto;max-height:calc(100dvh - 170px);overflow:visible}
+.note-body{padding:14px 16px 16px;overflow:visible}
+.note-photo{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px dashed rgb(0 0 0 / .25);border-radius:10px;font-weight:600;cursor:pointer}
+.note-photo:hover{background:rgb(0 0 0 / .04)}
+.note-done{display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center;padding:28px 16px}
+.note-done p{margin:0}
+.note-check{color:#067647;animation:ux-pulse .3s var(--ease-out)}
+.note-check path{stroke-dasharray:16;stroke-dashoffset:16;animation:note-draw .25s var(--ease-out) .05s forwards}
+@keyframes note-draw{to{stroke-dashoffset:0}}

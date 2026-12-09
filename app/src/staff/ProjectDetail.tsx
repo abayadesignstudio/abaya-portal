@@ -325,6 +325,8 @@ export function UpdatesTab({ projectId }: { projectId: string }) {
   const list = useLoad(async () => must(await supabase.from('updates').select('*, profiles:author(full_name)').eq('project_id', projectId).order('created_at', { ascending: false })) as unknown as Update[], [projectId])
   const [urls, setUrls] = useState<Record<string, string>>({})
   useEffect(() => { const paths = (list.data ?? []).flatMap((u) => u.photo_paths); signedPhotoUrls(paths).then(setUrls) }, [list.data])
+  // a note added from the + button (NoteLauncher) shows up here at once
+  useEffect(() => { const on = (e: Event) => { if ((e as CustomEvent).detail === projectId) list.reload() }; window.addEventListener('abaya:updates-changed', on); return () => window.removeEventListener('abaya:updates-changed', on) }, [projectId, list.reload])
   const [f, setF] = useState({ kind: 'memo', title: '', body: '', items: '', visible: true, notify: 'digest' })
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false); const [err, setErr] = useState('')
