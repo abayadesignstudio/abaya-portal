@@ -73,3 +73,7 @@ body.navy .ios-err{color:#ffb4ab}
 .ios-acts{display:flex;flex-direction:column;margin-top:24px;background:var(--ios-cell);border-radius:10px;overflow:hidden}
 .ios-acts .btn{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:0;border:0 !important;border-radius:0 !important;background:none !important;box-shadow:none !important;color:var(--ios-tint) !important;font-size:17px;font-weight:500;text-decoration:none}
 .ios-acts .btn+.btn::before{content:'';position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--ios-sep)}
+/* half-height card: comes up to the middle of the screen, taller only if its content needs it */
+.ios-sheet.half{top:auto;min-height:50vh;max-height:calc(100vh - env(safe-area-inset-top) - 24px)}
+.ios-sheet.half .ios-scroll{flex:0 1 auto}
+.ios-grab{padding:0;box-sizing:content-box;border:8px solid transparent;border-width:6px 40px 8px;background-clip:padding-box;margin-top:0}

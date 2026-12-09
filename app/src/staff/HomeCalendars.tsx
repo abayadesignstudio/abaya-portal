@@ -184,7 +184,7 @@ function Unrolled({ rows, notes, actions, title, proj, onClose }: { rows: ([stri
   // phone: a card that rises over the calendar (like Apple's Calendar), not a fold-out under the line
   if (isPhone() && onClose) {
     const list = rows.filter(Boolean).map((r) => r as [string, React.ReactNode]).filter(([k, v]) => v !== title && k !== 'Project')
-    return <IosSheet label={title ?? 'Details'} onClose={onClose}>
+    return <IosSheet label={title ?? 'Details'} onClose={onClose} half>
       <div className="ios-nav"><span /><span /><button type="button" className="ios-navbtn strong" onClick={onClose}>Done</button></div>
       <div className="ios-scroll" onClick={(e) => e.stopPropagation()}>
         <div className="ios-hero">

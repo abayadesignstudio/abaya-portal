@@ -8,8 +8,29 @@ import './ios-form.css'
 export const isPhone = () => typeof document !== 'undefined' && document.body.classList.contains('phone')
 
 /** A sheet that slides up from the bottom and covers most of the screen. */
-export function IosSheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
+export function IosSheet({ label, onClose, children, half }: { label: string; onClose: () => void; children: React.ReactNode; half?: boolean }) {
   const close = useRef(onClose); close.current = onClose
+  // swipe down to close: drag from the handle or header anywhere, or from the content when it's scrolled to the top
+  const sheet = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ y: number; dy: number; on: boolean } | null>(null)
+  const onStart = (e: React.TouchEvent) => {
+    const t = e.target as HTMLElement, sc = t.closest('.ios-scroll') as HTMLElement | null
+    if (t.closest('input, textarea, select') || (sc && sc.scrollTop > 0)) return
+    drag.current = { y: e.touches[0].clientY, dy: 0, on: false }
+  }
+  const onMove = (e: React.TouchEvent) => {
+    const d = drag.current; if (!d || !sheet.current) return
+    d.dy = Math.max(0, e.touches[0].clientY - d.y)
+    if (d.dy > 6) d.on = true
+    if (d.on) { sheet.current.style.transition = 'none'; sheet.current.style.transform = `translateY(${d.dy}px)` }
+  }
+  const onEnd = () => {
+    const d = drag.current, el = sheet.current; drag.current = null
+    if (!d || !el || !d.on) return
+    el.style.transition = 'transform .25s cubic-bezier(.2,.9,.3,1)'
+    if (d.dy > Math.min(140, el.offsetHeight * .25)) { el.style.transform = 'translateY(100%)'; setTimeout(() => close.current(), 200) }
+    else el.style.transform = ''
+  }
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
     document.addEventListener('keydown', key); document.body.style.overflow = 'hidden'
@@ -17,7 +38,7 @@ export function IosSheet({ label, onClose, children }: { label: string; onClose:
   }, [])
   return createPortal(<>
     <div className="ios-scrim" onClick={onClose} />
-    <div className="ios-sheet" role="dialog" aria-modal="true" aria-label={label}>
+    <div ref={sheet} className={'ios-sheet' + (half ? ' half' : '')} role="dialog" aria-modal="true" aria-label={label} onTouchStart={onStart} onTouchMove={onMove} onTouchEnd={onEnd} onTouchCancel={onEnd}>
       <div className="ios-grab" aria-hidden="true" />
       {children}
     </div>
