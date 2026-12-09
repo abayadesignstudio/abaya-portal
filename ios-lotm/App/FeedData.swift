@@ -260,7 +260,9 @@ final class FeedModel: ObservableObject {
                 guard let a = await self.auth() else { throw Self.signedOut() }
                 let d = try await Supa(a: a).req("DELETE", "/rest/v1/asides?id=eq.\(p.id)", prefer: "return=representation")
                 // A delete the database doesn't allow removes nothing and reports no error: check that a row went.
-                if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty {
+                // (and that it is really still there: a post an earlier try already removed is gone, which is what was asked)
+                if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty,
+                   !((try? await Supa(a: a).rows("/rest/v1/asides?id=eq.\(p.id)&select=id")) ?? [[:]]).isEmpty {
                     throw NSError(domain: "LOTM", code: 3, userInfo: [NSLocalizedDescriptionKey: mine ? "the server kept it." : "the server doesn’t allow removing others’ posts yet."])
                 }
                 self.doomed[p.id] = nil
