@@ -85,14 +85,14 @@ function useCalendarChanges(on: (kind: Kind) => void) {
 }
 
 export function useStaff() {
-  return useLoad(async () => must(await supabase.from('profiles').select('id, full_name, email, initials, role, avatar_url, color').in('role', ['admin', 'staff']).order('full_name')) as Person[])
+  return useLoad(async () => must(await supabase.from('profiles').select('id, full_name, email, initials, role, avatar_url, color').in('role', ['admin', 'staff']).order('full_name')) as Person[], [], 'staff')
 }
 export function useTasks(from: string, to: string, assignee?: string) {
   return useLoad(async () => {
     let q = supabase.from('tasks').select(TASK_SELECT).gte('due_on', from).lte('due_on', to)
     if (assignee) q = q.eq('assignee', assignee)
     return must(await q.order('due_on').order('due_time', { nullsFirst: true }).order('created_at')) as unknown as Task[]
-  }, [from, to, assignee])
+  }, [from, to, assignee], 'tasks')
 }
 
 /** One task line: checkbox (crosses it out), title, time/project, and remove for its owner or an admin. */
@@ -743,7 +743,7 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
   const cells = useMemo(() => Array.from({ length: span }, (_, i) => addDays(start, i)), [start.getTime(), span]) // eslint-disable-line react-hooks/exhaustive-deps
   const from = isoDate(cells[0]), to = isoDate(cells[span - 1])
   const tasks = useTasks(from, to)
-  const evs = useLoad(async () => must(await supabase.from('calendar_events').select(EV_SELECT).lte('starts_on', to).gte('ends_on', from)) as unknown as Ev[], [from, to])
+  const evs = useLoad(async () => must(await supabase.from('calendar_events').select(EV_SELECT).lte('starts_on', to).gte('ends_on', from)) as unknown as Ev[], [from, to], 'evs')
   // bills due (admins only; bills include salaries)
   const bills = useLoad(async () => admin ? must(await supabase.from('company_bills').select('id, name, amount, due_on, paid_on').gte('due_on', from).lte('due_on', to)) as BillRow[] : [], [admin, from, to])
   const prefs = useCalPrefs(me)
@@ -763,7 +763,7 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
       ...((dl.data ?? []) as unknown as DlRow[]).map((r) => ({ id: r.id, kind: 'deliverable' as const, title: r.title, date: r.due_date, done: r.status === 'done', project_id: r.project_id, assignee: r.assignee, projects: r.projects })),
     ]
     return { list, members: (mem.data ?? []) as { project_id: string; profile_id: string }[] }
-  }, [from, to])
+  }, [from, to], 'marks')
   /** Is this milestone/deliverable on the calendar being shown? Everyone: all. A person: their deliverables, and milestones on projects they're on. */
   const markFor = (m: ProjMark) => who === 'all' || (m.kind === 'deliverable'
     ? m.assignee === who || (!m.assignee && (marks.data?.members ?? []).some((x) => x.project_id === m.project_id && x.profile_id === who))
@@ -772,12 +772,13 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
   // Google Calendar meetings for everyone who connected Google
   const feed = useLoad(async () => {
     const { data, error } = await supabase.functions.invoke('calendar-feed', { body: { from, to } })
-    return (error || !data?.events ? { events: [], me_connected: false } : data) as { events: GEv[]; me_connected: boolean }
-  }, [from, to])
+    if (error || !data?.events) throw new Error('feed') // keep the last good copy on screen
+    return data as { events: GEv[]; me_connected: boolean }
+  }, [from, to], 'feed')
   const links = useLoad(async () => {
     const { data, error } = await supabase.from('calendar_event_projects').select('google_event_id, project_id')
     return (error ? [] : data) as Link[]
-  }, [])
+  }, [], 'links')
   const linkOf = (id: string) => (links.data ?? []).find((l) => l.google_event_id === id)
   const projOf = (e: GEv) => { const l = linkOf(e.id); return projects.find((p) => p.id === (l ? l.project_id : e.auto_project_id)) }
   const connected = !!feed.data?.me_connected
@@ -878,8 +879,26 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
     <CanDrag.Provider value={true}>
     <section className={'card pad stack' + (phone ? ' cv-phone' : '')} aria-labelledby="mc-h">
       {phone && <>
-        <div className="cvp-top">
-          <label className="cvp-who">
+        {/* one row: title with its arrows on the left; who and the calendar filter on the right */}
+        <div className="cvp-title cvp-one">
+          <div className="cvp-tt">
+            <div className="cvp-h2row">
+              <h2 id="mc-h">{view === 'month' ? month.toLocaleDateString('en-US', { month: 'long' })
+                : day0k === today ? 'Today' : day0.toLocaleDateString('en-US', { weekday: 'long' })}</h2>
+              <span className="cvp-nav">
+            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Previous month' : 'Previous week'} onClick={() => shift(-1)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Next month' : 'Next week'} onClick={() => shift(1)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+          </span>
+            </div>
+            <p>{view === 'month' ? month.getFullYear() : day0.toLocaleDateString('en-US', day0k === today ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' })}
+              {(view === 'month' ? month.getMonth() !== new Date().getMonth() || month.getFullYear() !== new Date().getFullYear() : day0k !== today) &&
+              <button type="button" className="cvp-today" onClick={() => setCursor(new Date())}>Today</button>}
+            </p>
+          </div>
+          <span className="cvp-acts">
+            <label className="cvp-who">
             <span className="sr">Show calendar for</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6" /><circle cx="17" cy="9" r="2.6" /><path d="M16 14.6c2.3.1 4 1.5 4.5 4.4" /></svg>
             <select value={who} onChange={(e) => setWho(e.target.value)}>
@@ -887,25 +906,9 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
               {order.map((p) => <option key={p.id} value={p.id}>{p.id === me ? 'Me' : firstName(p)}</option>)}
             </select>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-          </label>
-          <span className="cvp-acts">
+            </label>
             <button type="button" className="cvp-ib" aria-label="Calendars to show" aria-haspopup="dialog" onClick={(e) => setCalsOpen(e.currentTarget.getBoundingClientRect())}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg></button>
-          </span>
-        </div>
-        <div className="cvp-title">
-          <div>
-            <h2 id="mc-h">{view === 'month' ? <>{month.toLocaleDateString('en-US', { month: 'long' })} <span>{month.getFullYear()}</span></>
-              : day0k === today ? 'Today' : day0.toLocaleDateString('en-US', { weekday: 'long' })}</h2>
-            {view !== 'month' && <p>{day0.toLocaleDateString('en-US', day0k === today ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' })}</p>}
-          </div>
-          <span className="cvp-nav">
-            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Previous month' : 'Previous week'} onClick={() => shift(-1)}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-            {(view === 'month' ? month.getMonth() !== new Date().getMonth() || month.getFullYear() !== new Date().getFullYear() : day0k !== today) &&
-              <button type="button" className="cvp-today" onClick={() => setCursor(new Date())}>Today</button>}
-            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Next month' : 'Next week'} onClick={() => shift(1)}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
           </span>
         </div>
         {view !== 'month' && <div className="cvp-week" role="group" aria-label="Pick a day this week"

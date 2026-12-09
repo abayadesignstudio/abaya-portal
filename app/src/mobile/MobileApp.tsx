@@ -85,6 +85,8 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
     })
   }, [])
   const showNative = nativeTime && !detail && tab === 'time' && !sheet
+  const [calSeen, setCalSeen] = useState(tab === 'calendar')
+  useEffect(() => { if (tab === 'calendar' && !detail) setCalSeen(true) }, [tab, detail])
   const barRef = useRef<HTMLDivElement & HTMLButtonElement>(null)
   useEffect(() => {
     if (!nativeTime) return
@@ -113,8 +115,10 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
         <button type="button" className="mapp-me" onClick={() => setSheet('me')} aria-label="Account"><Avatar url={profile?.avatar_url} initials={ini} size={36} /></button>
       </header>
       <main className="mapp-main">
+        {/* the calendar stays loaded once opened, so coming back to it is instant */}
+        {calSeen && <div hidden={!!detail || tab !== 'calendar'}><CalendarScreen me={me} admin={profile!.role === 'admin'} /></div>}
         {detail ? <div className="mapp-detail"><Outlet /></div>
-          : tab === 'calendar' ? <CalendarScreen me={me} admin={profile!.role === 'admin'} />
+          : tab === 'calendar' ? null
           : tab === 'time' ? (showNative ? <div aria-hidden="true" /> : <TimeScreen api={api} me={me} onEdit={(c) => setSheet({ edit: c })} />)
           : tab === 'expenses' ? <ExpensesScreen me={me} onOpen={(e) => setSheet({ expense: e })} />
           : <MoneyTab me={me} />}
@@ -492,7 +496,7 @@ function NoteForm({ me, api, onDone }: { me: string; api: TimerApi; onDone: () =
 /** Calendar: my days as stacked cards (meetings, tasks, milestones, deliverables), same data and filters as Home. */
 function CalendarScreen({ me, admin }: { me: string; admin: boolean }) {
   const staff = useStaff()
-  const projects = useLoad(async () => must(await supabase.from('projects').select('id, number, name, sector').in('status', ['active', 'paused']).order('number', { ascending: false })) as { id: string; number: string; name: string; sector: string | null }[])
+  const projects = useLoad(async () => must(await supabase.from('projects').select('id, number, name, sector').in('status', ['active', 'paused']).order('number', { ascending: false })) as { id: string; number: string; name: string; sector: string | null }[], [], 'cal-projects')
   return <div className="mapp-cal"><MonthCalendar me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} phone /></div>
 }
 
