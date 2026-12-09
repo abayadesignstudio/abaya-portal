@@ -87,6 +87,13 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
   }, [])
   const showNative = nativeTime && !detail && tab === 'time' && !sheet
   const [calSeen, setCalSeen] = useState(tab === 'calendar')
+  // M15: an error message that appears also buzzes the phone (the message itself shakes, in CSS)
+  useEffect(() => {
+    const seen = new WeakSet<Element>()
+    const ob = new MutationObserver(() => document.querySelectorAll('.err[role="alert"], .ios-err').forEach((el) => { if (!seen.has(el)) { seen.add(el); toNative({ type: 'haptic', kind: 'error' }) } }))
+    ob.observe(document.body, { subtree: true, childList: true })
+    return () => ob.disconnect()
+  }, [])
   useEffect(() => { if (tab === 'calendar' && !detail) setCalSeen(true) }, [tab, detail])
   const barRef = useRef<HTMLDivElement & HTMLButtonElement>(null)
   useEffect(() => {
@@ -140,7 +147,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
           {([['calendar', 'Calendar', IconCal], ['time', 'Time', IconClock], ['add', 'Add', IconPlus], ['expenses', 'Expenses', IconReceipt], ['invoices', 'Invoices', IconDollar]] as const).map(([k, l, I]) =>
             k === 'add'
               ? <button key={k} type="button" className="mapp-fab" aria-label={sheet ? 'Close' : 'Add'} aria-expanded={!!sheet} onClick={() => setSheet(sheet ? (sheet === 'timeMenu' ? 'add' : null) : 'add')}>
-                  <span className="ic">{sheet === 'timeMenu' ? <IconBack /> : sheet ? <IconX /> : <IconPlus />}</span></button>
+                  <span className="ic xfade" data-show={sheet === 'timeMenu' ? 'back' : sheet ? 'x' : 'plus'}><span data-i="plus"><IconPlus /></span><span data-i="x"><IconX /></span><span data-i="back"><IconBack /></span></span></button>
               : <button key={k} type="button" className={!detail && tab === k ? 'on' : ''} aria-current={!detail && tab === k ? 'page' : undefined} onClick={() => setTab(k)}><span className="ic"><I /></span><span className="sr">{l}</span></button>)}
         </div>
       </nav>}

@@ -238,7 +238,12 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
             Task { @MainActor in TimeModel.shared.navyTheme = isNavy }
             applyTheme()
         case "haptic":
-            hapticTap.impactOccurred(intensity: 0.6); hapticTap.prepare()
+            // "error" / "success" use the system notification feel (UX standard M15, M6); anything else is a light tap
+            switch body["kind"] as? String {
+            case "error": UINotificationFeedbackGenerator().notificationOccurred(.error)
+            case "success": UINotificationFeedbackGenerator().notificationOccurred(.success)
+            default: hapticTap.impactOccurred(intensity: 0.6); hapticTap.prepare()
+            }
         case "timeChanged":
             reloadTimeSoon()
         case "ready":

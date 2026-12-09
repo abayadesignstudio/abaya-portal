@@ -104,8 +104,9 @@ export function TaskItem({ t, me, admin, people, showWho, prefixName, onChange, 
   const canDrag = useContext(CanDrag)
   const who = people.find((p) => p.id === t.assignee)
   const [open, setOpen] = useState(false)
-  const toggle = async () => {
+  const toggle = async (el?: HTMLElement) => {
     const next = !done
+    if (next && el) { el.classList.remove('ux-pulse'); void el.offsetWidth; el.classList.add('ux-pulse') } // M6: a short pulse confirms it
     setOptimistic({ v: next, was: t.done_at }); setBusy(true)
     const { error } = await supabase.from('tasks').update({ done_at: next ? new Date().toISOString() : null }).eq('id', t.id)
     setBusy(false)
@@ -120,7 +121,7 @@ export function TaskItem({ t, me, admin, people, showWho, prefixName, onChange, 
   return (
     <li className={'tk' + (done ? ' done' : '')} style={{ borderLeftColor: colorOf(t.assignee, people) ?? (t.projects ? sectorColor(t.projects.sector) : '#9aa4b2') }} {...dragProps(canDrag && mine, { kind: 'task', id: t.id, from: t.due_on })}>
       <div className="tk-main">
-        <button type="button" className="tk-ico" role="checkbox" aria-checked={done} disabled={!mine} onClick={(ev) => { ev.stopPropagation(); if (!busy) toggle() }} aria-label={`${done ? 'Mark not done' : 'Mark done'}: ${t.title}`} title={done ? 'Done — click to undo' : 'Mark done'}>
+        <button type="button" className="tk-ico" role="checkbox" aria-checked={done} disabled={!mine} onClick={(ev) => { ev.stopPropagation(); if (!busy) toggle(ev.currentTarget) }} aria-label={`${done ? 'Mark not done' : 'Mark done'}: ${t.title}`} title={done ? 'Done — click to undo' : 'Mark done'}>
           <Mark kind="task" done={done} color={t.projects ? sectorColor(t.projects.sector) : undefined} /></button>
         {(() => {
           const body = <>

@@ -96,11 +96,11 @@ let runGreen = Color(red: 3 / 255, green: 152 / 255, blue: 85 / 255)
 func sectorColor(_ s: String?, number: String?) -> Color {
     if number == "OH" { return Color(red: 0.42, green: 0.45, blue: 0.5) }
     switch s ?? "internal" {
-    case "commercial": return Color(red: 0x2b / 255, green: 0x5c / 255, blue: 0x8a / 255)
+    case "commercial": return Color(red: 0x30 / 255, green: 0x61 / 255, blue: 0x8f / 255) // oklch(48% .092 249), same as the web
     case "residential": return Color(red: 0xa3 / 255, green: 0x2d / 255, blue: 0x2d / 255)
-    case "medical": return Color(red: 0x2e / 255, green: 0x7d / 255, blue: 0x4f / 255)
-    case "consultation": return Color(red: 0x6b / 255, green: 0x72 / 255, blue: 0x80 / 255)
-    case "civic": return Color(red: 0x5b / 255, green: 0x4b / 255, blue: 0x8a / 255)
+    case "medical": return Color(red: 0x1c / 255, green: 0x6f / 255, blue: 0x42 / 255)
+    case "consultation": return Color(red: 0x57 / 255, green: 0x5e / 255, blue: 0x6b / 255)
+    case "civic": return Color(red: 0x61 / 255, green: 0x51 / 255, blue: 0x91 / 255)
     default: return navy
     }
 }
@@ -301,6 +301,8 @@ struct TCard: Identifiable { let task: TaskKey; var minutes: Int; let number: St
 struct TimeScreen: View {
     @ObservedObject var m: TimeModel
     @State private var sheet: SheetKind?
+    @Namespace private var dayPill
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     enum SheetKind: Identifiable { case start, running; var id: Int { self == .start ? 0 : 1 } }
 
     var body: some View {
@@ -345,8 +347,8 @@ struct TimeScreen: View {
         return HStack {
             Text(f.string(from: d)).font(.system(size: 19, weight: .bold))
             Spacer()
-            Button { m.shift(-7) } label: { Image(systemName: "chevron.left").frame(width: 40, height: 40) }.accessibilityLabel("Previous week")
-            Button { m.shift(7) } label: { Image(systemName: "chevron.right").frame(width: 40, height: 40) }.accessibilityLabel("Next week")
+            Button { m.shift(-7) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Previous week")
+            Button { m.shift(7) } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel("Next week")
             if m.day != m.today { Button("Today") { m.pick(m.today) }.font(.system(size: 15, weight: .semibold)) }
         }
         .foregroundStyle(ink).padding(.horizontal, 16).padding(.vertical, 6).background(surface)
@@ -356,13 +358,13 @@ struct TimeScreen: View {
         HStack(spacing: 2) {
             ForEach(m.days, id: \.self) { d in
                 let dt = dateOf(d), mins = m.perDay[d] ?? 0, on = d == m.day
-                Button { m.pick(d) } label: {
+                Button { withAnimation(reduceMotion ? nil : .timingCurve(0.65, 0, 0.35, 1, duration: 0.25)) { m.pick(d) } } label: {
                     VStack(spacing: 2) {
                         Text(String(dt.formatted(.dateTime.weekday(.abbreviated)).prefix(2))).font(.system(size: 13)).foregroundStyle(on ? navy : .secondary)
                         Text("\(Calendar.current.component(.day, from: dt))").font(.system(size: 20, weight: .bold)).foregroundStyle(on ? navy : ink)
                         Text(mins > 0 ? hrsText(mins) : "–").font(.system(size: 11.5)).foregroundStyle(on ? navy.opacity(0.6) : .secondary)
                     }.frame(maxWidth: .infinity).padding(.vertical, 6)
-                    .background(on ? Color(red: 0xed / 255, green: 0xe6 / 255, blue: 0xd6 / 255) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    .background { if on { RoundedRectangle(cornerRadius: 12).fill(Color(red: 0xed / 255, green: 0xe6 / 255, blue: 0xd6 / 255)).matchedGeometryEffect(id: "dayPill", in: dayPill) } }
                 }.buttonStyle(.plain)
             }
         }.padding(.horizontal, 6).padding(.vertical, 8).background(surface).shadow(color: .black.opacity(Theme.navy ? 0.25 : 0.05), radius: 5, y: 4)
@@ -384,7 +386,7 @@ struct TimeScreen: View {
         let l = m.label(r.task)
         return VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Text(l.number).font(.system(size: 12.5, weight: .heavy)).foregroundStyle(l.color).padding(.horizontal, 7).padding(.vertical, 3).background(.white, in: RoundedRectangle(cornerRadius: 6))
+                    Text(l.number).font(.system(size: 12.5, weight: .heavy)).foregroundStyle(l.color).padding(.horizontal, 7).padding(.vertical, 3).background(.white, in: RoundedRectangle(cornerRadius: 7))
                     Text(l.name).font(.system(size: 16, weight: .bold)).lineLimit(1)
                     Spacer()
                     Text(r.paused ? "Paused" : "Running").font(.system(size: 13, weight: .semibold)).opacity(0.85)
@@ -432,13 +434,14 @@ struct TimeScreen: View {
         let sub = oh ? (c.task.activity ?? "Overhead") : [c.phaseName ?? c.phaseCode.flatMap { phaseNames[$0] }, c.task.activity].compactMap { $0 }.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text(oh ? "OH" : c.number).font(.system(size: 12.5, weight: .heavy)).foregroundStyle(color).padding(.horizontal, 7).padding(.vertical, 3).background(.white, in: RoundedRectangle(cornerRadius: 6))
+                Text(oh ? "OH" : c.number).font(.system(size: 12.5, weight: .heavy)).foregroundStyle(color).padding(.horizontal, 7).padding(.vertical, 3).background(.white, in: RoundedRectangle(cornerRadius: 7))
                 Text(oh ? "Overhead" : c.name).font(.system(size: 16, weight: .bold)).lineLimit(1)
                 Spacer()
                 if isToday {
                     Button { Task { if on { await m.stop() } else { await m.pickUp(c) } } } label: {
                         Image(systemName: on ? "stop.fill" : "play.fill").font(.system(size: 13)).frame(width: 36, height: 36)
                             .background(on ? runGreen : .white, in: Circle()).foregroundStyle(on ? .white : color)
+                            .frame(width: 44, height: 44).contentShape(Circle()) // 44 pt hit area (UX standard P2)
                     }.buttonStyle(.plain).disabled(m.busy).accessibilityLabel(on ? "Stop and log" : "Start a timer on \(c.name)")
                 }
             }
@@ -449,7 +452,7 @@ struct TimeScreen: View {
                 if on, let r = m.running {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in Text(hhmm(seconds: r.elapsed(ctx.date) + Double(m.loggedToday(r.task) * 60))).font(.system(size: 18, weight: .bold)).monospacedDigit() }
                 } else { Text(hhmm(minutes: c.minutes)).font(.system(size: 18, weight: .bold)).monospacedDigit() }
-                Button { PortalController.current?.openEditCard(c, day: m.day) } label: { Image(systemName: "pencil").frame(width: 36, height: 36) }
+                Button { PortalController.current?.openEditCard(c, day: m.day) } label: { Image(systemName: "pencil").frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("Edit time")
             }
         }

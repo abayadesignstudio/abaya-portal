@@ -15,7 +15,7 @@
 .tt-empty{padding:20px 4px}
 .tt-list{list-style:none;margin:0;padding:0;overflow:hidden}
 .tt-list>li{position:relative}
-.tt-list>li+li{border-top:.5px solid var(--line,#e5e5ea)}
+.tt-list>li+li{border-top:.5px solid var(--line,rgb(0 0 0 / .12))}
 .tt-row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 16px 12px;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .tt-dot{flex:none;width:10px;height:10px;border-radius:50%}
 .tt-name{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -30,7 +30,7 @@
 .tt-more{padding:2px 16px 14px 38px}
 .tt-more ul{list-style:none;margin:0;padding:0}
 .tt-more li{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:15px}
-.tt-more li+li{border-top:.5px solid var(--line,#e5e5ea)}
+.tt-more li+li{border-top:.5px solid var(--line,rgb(0 0 0 / .12))}
 .tt-more p{margin:8px 0 0;font-size:13px}
 .tt-csv{align-self:flex-start}
 body.phone .tt{padding:0}

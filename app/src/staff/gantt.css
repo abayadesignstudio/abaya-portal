@@ -2,18 +2,18 @@
 .gt{padding:0;overflow:hidden}
 .gt-tools{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .gt-scale{width:auto;min-height:32px;padding:0 8px;font-size:13px}
-.gt-scroll{overflow:auto;max-height:calc(100vh - 250px);min-height:300px;position:relative}
+.gt-scroll{overflow:auto;max-height:calc(100vh - 250px);max-height:calc(100dvh - 250px);min-height:300px;position:relative}
 .gt-canvas{position:relative}
 .gt-headrow{display:flex;position:sticky;top:0;z-index:4;background:#fff;border-bottom:1px solid var(--line)}
 .gt-corner{flex:none;position:sticky;left:0;z-index:5;background:#fff;border-right:1px solid var(--line);height:56px}
 .gt-head{position:relative;height:56px;flex:none}
 .gt-months,.gt-weeks{position:relative;height:28px}
-.gt-month{position:absolute;top:0;height:28px;line-height:28px;padding-left:6px;font-size:11.5px;font-weight:700;color:#5f6368;border-left:1px solid #ece9e3;white-space:nowrap;overflow:hidden;box-sizing:border-box}
-.gt-week{position:absolute;top:0;height:28px;line-height:28px;text-align:center;font-size:11.5px;color:#3b4350;border-left:1px solid #ece9e3;white-space:nowrap;overflow:hidden;box-sizing:border-box}
+.gt-month{position:absolute;top:0;height:28px;line-height:28px;padding-left:6px;font-size:11.5px;font-weight:700;color:#5f6368;border-left:1px solid rgb(0 0 0 / .12);white-space:nowrap;overflow:hidden;box-sizing:border-box}
+.gt-week{position:absolute;top:0;height:28px;line-height:28px;text-align:center;font-size:11.5px;color:#3b4350;border-left:1px solid rgb(0 0 0 / .12);white-space:nowrap;overflow:hidden;box-sizing:border-box}
 .gt-week.cur{background:var(--navy);color:#fff;font-weight:700}
 .gt-bodyrow{display:flex}
 .gt-left{flex:none;position:sticky;left:0;z-index:3;background:#fff;border-right:1px solid var(--line)}
-.gt-proj{height:66px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid #ece9e3}
+.gt-proj{height:66px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 10px 0 14px;border-bottom:1px solid rgb(0 0 0 / .12)}
 .gt-name{font-weight:700;color:var(--text);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .gt-name:hover{text-decoration:underline}
 .gt-sub{font-size:12.5px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -21,7 +21,7 @@
 .gt-vline{position:absolute;top:0;bottom:0;width:1px;background:#efede8}
 .gt-past{position:absolute;top:0;bottom:0;left:0;background:repeating-linear-gradient(135deg,rgba(0,0,0,.018) 0 6px,transparent 6px 12px)}
 .gt-today{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#5b4bd6;z-index:0}
-.gt-row{position:absolute;z-index:1;left:0;right:0;height:66px;border-bottom:1px solid #ece9e3;box-sizing:border-box}
+.gt-row{position:absolute;z-index:1;left:0;right:0;height:66px;border-bottom:1px solid rgb(0 0 0 / .12);box-sizing:border-box}
 .gt-bar{position:absolute;top:18px;height:30px;border:0;border-radius:999px;padding:0;cursor:pointer;background:var(--c);display:flex;align-items:center;box-shadow:0 1px 2px rgba(0,0,0,.12);font:inherit}
 .gt-bar:hover{filter:brightness(1.08);z-index:1}
 .gt-bar:focus-visible{outline:2px solid var(--navy);outline-offset:2px;z-index:1}
@@ -75,14 +75,14 @@
 .gt-legend .gt-mark{position:static;margin:0 0 0 10px;--mc:color-mix(in srgb,var(--c) 85%,#000)}
 .gt-legend .gt-mark:first-child{margin-left:0}
 /* add / edit milestones and deliverables */
-.gt-addmark{flex:none;width:26px;height:26px;border-radius:50%;border:1px dashed #b9b4aa;background:#fff;color:var(--muted);font:700 16px/1 Arial;cursor:pointer;opacity:0;transition:opacity .1s}
+.gt-addmark{flex:none;width:26px;height:26px;border-radius:50%;border:1px dashed rgb(0 0 0 / .12);background:#fff;color:var(--muted);font:700 16px/1 Arial;cursor:pointer;opacity:0;transition:opacity .1s}
 .gt-proj:hover .gt-addmark,.gt-addmark:focus-visible{opacity:1}
 .gt-addmark:hover{border-style:solid;color:var(--navy);border-color:var(--navy)}
 @media (hover:none){.gt-addmark{opacity:1}}
 .gt-mark.edit{cursor:pointer}
 .gt-pop{position:fixed;z-index:90;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(2,37,61,.22);padding:14px;display:flex;flex-direction:column;gap:10px}
 .gt-kinds{display:flex;gap:6px}
-.gt-kinds button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;border:1px solid #d0d5dd;border-radius:8px;background:#fff;font:700 13.5px Arial;color:var(--muted);cursor:pointer}
+.gt-kinds button{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;border:1px solid rgb(0 0 0 / .12);border-radius:8px;background:#fff;font:700 13.5px Arial;color:var(--muted);cursor:pointer}
 .gt-kinds button.on{border-color:var(--navy);color:var(--text);box-shadow:inset 0 0 0 1px var(--navy)}
 .gt-kinds .gt-mark{--mc:color-mix(in srgb,var(--c) 85%,#000);--pin:var(--c);width:auto;height:auto}
 .gt-howto{display:block;margin-top:4px}

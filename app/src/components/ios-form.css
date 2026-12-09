@@ -1,6 +1,6 @@
 /* iPhone-style sheets and grouped forms (IosForm.tsx). Light values first, then the navy theme.
    Kept out of scripts/navy-theme.py: its navy colours are set by hand at the end of this file. */
-.ios-scrim{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.4);animation:ios-fade .2s ease}
+.ios-scrim{position:fixed;inset:0;z-index:90;background:var(--backdrop);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:ios-fade .2s ease}
 .ios-scrim.top{z-index:95}
 .ios-sheet{--ios-bg:#f2f2f7;--ios-cell:#fff;--ios-text:#000;--ios-dim:rgba(60,60,67,.6);--ios-sep:rgba(60,60,67,.18);--ios-tint:#02253d;--ios-fill:rgba(118,118,128,.12);--ios-thumb:#fff;
   position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 12px);z-index:91;display:flex;flex-direction:column;background:var(--ios-bg);color:var(--ios-text);
@@ -74,6 +74,6 @@ body.navy .ios-err{color:#ffb4ab}
 .ios-acts .btn{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:0;border:0 !important;border-radius:0 !important;background:none !important;box-shadow:none !important;color:var(--ios-tint) !important;font-size:17px;font-weight:500;text-decoration:none}
 .ios-acts .btn+.btn::before{content:'';position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--ios-sep)}
 /* half-height card: comes up to the middle of the screen, taller only if its content needs it */
-.ios-sheet.half{top:auto;min-height:50vh;max-height:calc(100vh - env(safe-area-inset-top) - 24px)}
+.ios-sheet.half{top:auto;min-height:50vh;max-height:calc(100vh - env(safe-area-inset-top) - 24px);max-height:calc(100dvh - env(safe-area-inset-top) - 24px)}
 .ios-sheet.half .ios-scroll{flex:0 1 auto}
 .ios-grab{padding:0;box-sizing:content-box;border:8px solid transparent;border-width:6px 40px 8px;background-clip:padding-box;margin-top:0}

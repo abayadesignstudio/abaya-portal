@@ -16,8 +16,11 @@ export type Profile = {
 export const money = (n: number | string | null | undefined) =>
   (Number(n) || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 
+// Sector pills: one OKLCH lightness (48%) so every hue reads equally strong under white text.
+// Source values: oklch(48% C H) — commercial 0.092 249, residential 0.154 25, medical 0.106 155, consultation 0.023 264, civic 0.101 294.
+// Stored as their sRGB hex so code that mixes or parses colours keeps working; internal stays the brand navy.
 export const SECTOR_COLOR: Record<string, string> = {
-  commercial: '#2b5c8a', residential: '#a32d2d', medical: '#2e7d4f', consultation: '#6b7280', civic: '#5b4b8a', internal: '#02253d',
+  commercial: '#30618f', residential: '#a32d2d', medical: '#1c6f42', consultation: '#575e6b', civic: '#615191', internal: '#02253d',
 }
 export const PHASES = [
   ['CE', 'Conceptual / Exploratory'], ['SD', 'Schematic Design'], ['DD', 'Design Development'], ['CD', 'Construction Documents'],

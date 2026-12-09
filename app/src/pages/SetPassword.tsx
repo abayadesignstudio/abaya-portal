@@ -32,7 +32,7 @@ export function PasswordForm({ onDone, submitLabel = 'Save password' }: { onDone
 /** Shown after opening a password-reset link. */
 export default function SetPassword({ onDone }: { onDone: () => void }) {
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--navy)', padding: 16 }}>
+    <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: 'var(--navy)', padding: 16 }}>
       <div className="card pad stack" style={{ width: '100%', maxWidth: 440 }}>
         <h1 style={{ fontSize: 22 }}>Choose a new password</h1>
         <PasswordForm onDone={onDone} submitLabel="Save and continue" />

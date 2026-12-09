@@ -96,7 +96,7 @@ def convert(sel, body):
     for p in ('border', 'border-top', 'border-bottom', 'border-left', 'border-right', 'border-color', 'outline'):
         v = props.get(p)
         if not v or 'var(' in v: continue
-        nv = COLOR.sub(lambda m: (LINE if rgb(m.group()) and lum(rgb(m.group())) > .55 else (CREAM if re.fullmatch(r'#02253d', m.group(), re.I) else m.group())), v)
+        nv = COLOR.sub(lambda m: (LINE if m.group().replace(' ', '').startswith('rgb(000/') or (rgb(m.group()) and lum(rgb(m.group())) > .55) else (CREAM if re.fullmatch(r'#02253d', m.group(), re.I) else m.group())), v)
         if nv != v: out.append(f'{p}:{nv}')
     return out
 

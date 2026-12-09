@@ -20,14 +20,17 @@ export function IosSheet({ label, onClose, children, half }: { label: string; on
   }
   const onMove = (e: React.TouchEvent) => {
     const d = drag.current; if (!d || !sheet.current) return
-    d.dy = Math.max(0, e.touches[0].clientY - d.y)
-    if (d.dy > 6) d.on = true
-    if (d.on) { sheet.current.style.transition = 'none'; sheet.current.style.transform = `translateY(${d.dy}px)` }
+    const raw = e.touches[0].clientY - d.y
+    d.dy = Math.max(0, raw)
+    if (Math.abs(raw) > 6) d.on = true
+    // past the top it rubber-bands: ~0.5x the finger at first, stiffer the further it goes
+    const y = raw >= 0 ? raw : -24 * (1 - Math.exp(raw / 48))
+    if (d.on) { sheet.current.style.transition = 'none'; sheet.current.style.transform = `translateY(${y}px)` }
   }
   const onEnd = () => {
     const d = drag.current, el = sheet.current; drag.current = null
     if (!d || !el || !d.on) return
-    el.style.transition = 'transform .25s cubic-bezier(.2,.9,.3,1)'
+    el.style.transition = 'transform .25s cubic-bezier(.22,1,.36,1)'
     if (d.dy > Math.min(140, el.offsetHeight * .25)) { el.style.transform = 'translateY(100%)'; setTimeout(() => close.current(), 200) }
     else el.style.transform = ''
   }
