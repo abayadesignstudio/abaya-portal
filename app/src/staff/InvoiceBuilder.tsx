@@ -4,7 +4,7 @@ import { supabase, money, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
 import { agreementCodes } from '../lib/fees'
 import { parseBasis, scheduleBasis, schedNote } from '../lib/billingBasis'
 import { DEFAULT_TPL, tplOf, type Template, type TplOpts } from '../lib/invoiceTemplate'
-import { GLANCE_SELECT, ORDER, payments, phaseTerms, type Glance } from '../lib/agreementGlance'
+import { GLANCE_SELECT, billingKeys, keyOrder, payments, phaseKey, type Glance } from '../lib/agreementGlance'
 import { sortPhases } from '../lib/projectContent'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
@@ -13,7 +13,7 @@ import './invoices.css'
 import RowMenu from '../components/RowMenu'
 import logoSquare from '../assets/abaya-logo-square.png'
 
-type Phase = { id: string; code: string; name?: string | null; parent_phase_id?: string | null; fee: number; status: string; billing?: string }
+type Phase = { id: string; code: string; name?: string | null; parent_phase_id?: string | null; fee: number; status: string; billing?: string; agreement_key?: string | null }
 type HourEntry = { id: string; phase_id: string; profile_id: string; work_date: string; minutes: number; bill_rate: number | null; role_label: string | null; invoice_id: string | null; profiles: { full_name: string | null; bill_rate: number | null } | null }
 type Expense = { id: string; description: string; amount: number; spent_on: string; invoice_id: string | null }
 type Item = { kind: string; description: string; amount: string }
@@ -50,7 +50,7 @@ export default function InvoiceBuilder() {
   const ctx = useLoad(async () => {
     if (!projectId) return null
     const p = must(await supabase.from('projects').select('id, number, name, sector, address, client_id, clients(name, billing_email, address)').eq('id', projectId).single()) as unknown as Project
-    const allPhases = sortPhases(must(await supabase.from('phases').select('id, code, sort, name, parent_phase_id, fee, status, billing').eq('project_id', projectId)) as Phase[])
+    const allPhases = sortPhases(must(await supabase.from('phases').select('id, code, sort, name, parent_phase_id, fee, status, billing, agreement_key').eq('project_id', projectId)) as Phase[])
     const existingPhaseIds = new Set((existing.data?.lines ?? []).map((l) => l.phase_id).filter(Boolean) as string[])
     const billedLines = allPhases.length ? must(await supabase.from('invoice_lines').select('phase_id, amount, invoice_id, invoices!inner(status)').in('kind', ['phase', 'hourly']).in('phase_id', allPhases.map((x) => x.id))) as unknown as { phase_id: string; amount: number; invoice_id: string; invoices: { status: string } }[] : []
     const billedBefore: Record<string, number> = {}
@@ -68,10 +68,10 @@ export default function InvoiceBuilder() {
     const allAg = must(await supabase.from('agreements').select(GLANCE_SELECT + ', status, created_at, split:doc->split').eq('project_id', projectId).neq('status', 'void').order('created_at')) as unknown as (Glance & { status: string })[]
     // phases to bill: what the published/signed agreement(s) include, plus any phase that has a fee or was billed before.
     // Empty phase rows the agreement leaves out (e.g. SD–CA on a CE-only agreement) stay off the invoice.
-    const agreed = new Set(allAg.filter((a) => a.status === 'signed' || a.status === 'sent').flatMap((a) => agreementCodes({ split: (a as unknown as { split?: Record<string, string> | null }).split ?? null, ph: (a.ph ?? {}) as never })))
+    const agreed = new Set(allAg.filter((a) => a.status === 'signed' || a.status === 'sent').flatMap((a) => agreementCodes({ split: (a as unknown as { split?: Record<string, string> | null }).split ?? null, ph: (a.ph ?? {}) as never, xph: a.xph ?? null })))
     const hoursOn = new Set(hours.map((t) => t.phase_id))
     const phases = agreed.size || allPhases.some((x) => Number(x.fee) > 0)
-      ? allPhases.filter((x) => agreed.has(x.code) || Number(x.fee) > 0 || (billedBefore[x.id] ?? 0) > 0 || hoursOn.has(x.id) || (id && existingPhaseIds.has(x.id)))
+      ? allPhases.filter((x) => agreed.has(phaseKey(x)) || Number(x.fee) > 0 || (billedBefore[x.id] ?? 0) > 0 || hoursOn.has(x.id) || (id && existingPhaseIds.has(x.id)))
       : allPhases
     const templates = must(await supabase.from('invoice_templates').select('id, name, options, is_default').order('created_at')) as Template[]
     const glance = allAg.some((a) => a.status === 'signed') ? allAg.filter((a) => a.status === 'signed') : allAg.slice(-1)
@@ -193,13 +193,14 @@ export default function InvoiceBuilder() {
   // Signed agreement's payment schedule: fill the phase lines a payment covers, in phase order, up to each phase's remaining fee.
   const [payMsg, setPayMsg] = useState('')
   const schedRows = (c?.glance ?? []).map((g) => {
-    const codes = new Set(phaseTerms(g).map((x) => x.code))
-    const phs = (c?.phases ?? []).filter((ph) => codes.has(ph.code) && ph.billing !== 'hourly')
+    const keys = new Set(billingKeys(g)), order = keyOrder(g)
+    const phs = (c?.phases ?? []).filter((ph) => keys.has(phaseKey(ph)) && ph.billing !== 'hourly')
     const billed = phs.reduce((a, ph) => a + (c!.billedBefore[ph.id] ?? 0), 0)
-    return { g, phs, billed, pays: payments(g).map((p) => ({ ...p, left: Math.max(0, round2(Math.min(p.amount, p.through - billed))) })) }
+    return { g, phs, billed, order, pays: payments(g).map((p) => ({ ...p, left: Math.max(0, round2(Math.min(p.amount, p.through - billed))) })) }
   })
+  const payName = (ph: Phase) => (ph.code === 'CU' ? ph.name?.trim() || 'custom phase' : ph.code)
   const billPayment = (s: (typeof schedRows)[number], p: (typeof schedRows)[number]['pays'][number]) => {
-    const pool = (p.codes.length ? s.phs.filter((ph) => p.codes.includes(ph.code)) : s.phs).sort((a, b) => ORDER.indexOf(a.code) - ORDER.indexOf(b.code))
+    const pool = (p.codes.length ? s.phs.filter((ph) => p.codes.includes(phaseKey(ph))) : s.phs).sort((a, b) => s.order.indexOf(phaseKey(a)) - s.order.indexOf(phaseKey(b)))
     let left = p.left; const next = { ...due }
     for (const ph of pool) {
       if (left <= 0.004) break
@@ -209,7 +210,7 @@ export default function InvoiceBuilder() {
     }
     setDue(next)
     setOpts((o) => ({ ...o, billing_basis: scheduleBasis(p.label, p.due, p.pct) }))
-    setPayMsg(left > 0.004 ? `${p.label}: ${money(p.left - left)} filled; ${money(left)} didn’t fit in the remaining fees of ${pool.map((x) => x.code).join(', ') || 'its phases'}. Check the phase fees.` : `${p.label} (${money(p.left)}) filled into ${pool.filter((ph) => num(next[ph.id]) !== num(due[ph.id])).map((x) => x.code).join(', ')}. Adjust the lines below if needed.`)
+    setPayMsg(left > 0.004 ? `${p.label}: ${money(p.left - left)} filled; ${money(left)} didn’t fit in the remaining fees of ${pool.map(payName).join(', ') || 'its phases'}. Check the phase fees.` : `${p.label} (${money(p.left)}) filled into ${pool.filter((ph) => num(next[ph.id]) !== num(due[ph.id])).map(payName).join(', ')}. Adjust the lines below if needed.`)
   }
   const setPct = (ph: Phase, prev: number, v: string) => { const p = num(v); setDue({ ...due, [ph.id]: String(round2(p / 100 * Number(ph.fee) - prev)) }) }
   const addItem = (kind: string) => {
