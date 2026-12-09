@@ -61,3 +61,15 @@ body.navy .ios-err{color:#ffb4ab}
 .ios-sheet .ios-wrap{display:flex;flex-direction:column;flex:1;min-height:0}
 .ios-plain{padding-top:8px}
 .ios-plain .qp-x{display:none}
+/* details card (tap a calendar item on the phone) */
+.ios-hero{padding:4px 4px 0}
+.ios-hero h2{margin:0;font-size:24px;line-height:1.2;font-weight:700;color:var(--ios-text)}
+.ios-hero-p{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:16px;color:var(--ios-dim)}
+.ios-kv{align-items:flex-start;padding-top:11px;padding-bottom:11px}
+.ios-kv .ios-lab{width:96px}
+.ios-v{flex:1;min-width:0;color:var(--ios-text);overflow-wrap:anywhere}
+.ios-v a{color:var(--ios-tint)}
+.ios-notes{margin:0;padding:11px 16px;white-space:pre-wrap;font-size:16px;line-height:1.4;color:var(--ios-text)}
+.ios-acts{display:flex;flex-direction:column;margin-top:24px;background:var(--ios-cell);border-radius:10px;overflow:hidden}
+.ios-acts .btn{position:relative;display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:0;border:0 !important;border-radius:0 !important;background:none !important;box-shadow:none !important;color:var(--ios-tint) !important;font-size:17px;font-weight:500;text-decoration:none}
+.ios-acts .btn+.btn::before{content:'';position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--ios-sep)}

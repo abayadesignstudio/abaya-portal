@@ -133,10 +133,10 @@ export function TaskItem({ t, me, admin, people, showWho, prefixName, onChange, 
         })()}
       </div>
       {mine && <span className="tk-x"><RowMenu label={`Actions for ${t.title}`} items={[{ label: 'Delete task', danger: true, disabled: busy, onSelect: remove }]} /></span>}
-      {open && <Unrolled
+      {open && <Unrolled title={t.title} proj={t.projects} onClose={() => setOpen(false)}
         rows={[['Task', t.title], t.projects && ['Project', `${t.projects.number} · ${t.projects.name}`], ['Due', `${longDay(t.due_on)}${t.due_time ? ' · ' + time12(t.due_time) : ''}`], ['Assigned to', nameOf(who)], done && ['Status', 'Done']]}
         notes={t.notes}
-        actions={mine && onEdit ? <button type="button" className="btn small secondary" onClick={(ev) => onEdit(t, ev.currentTarget.closest('.tk') as HTMLElement)}>Edit task</button> : undefined} />}
+        actions={mine && onEdit ? <button type="button" className="btn small secondary" onClick={(ev) => { const el = (ev.currentTarget.closest('.tk') ?? document.body) as HTMLElement; setOpen(false); onEdit(t, el) }}>Edit task</button> : undefined} />}
     </li>
   )
 }
@@ -169,7 +169,7 @@ export function EventItem({ e, me, admin, people, onChange }: { e: Ev; me: strin
           <Faces ids={[e.profile_id]} people={people} /><span className="tk-title">{e.title}</span>
         </button>
       </div>
-      {open && <Unrolled rows={[['Event', e.title], e.projects && ['Project', `${e.projects.number} · ${e.projects.name}`],
+      {open && <Unrolled title={e.title} proj={e.projects} onClose={() => setOpen(false)} rows={[['Event', e.title], e.projects && ['Project', `${e.projects.number} · ${e.projects.name}`],
         ['When', `${longDay(e.starts_on)}${e.ends_on !== e.starts_on ? ' – ' + longDay(e.ends_on) : ''}${e.start_time ? ' · ' + time12(e.start_time) : ''}`],
         ['Who', nameOf(people.find((p) => p.id === e.profile_id))]]} />}
     </li>
@@ -179,7 +179,24 @@ export function EventItem({ e, me, admin, people, onChange }: { e: Ev; me: strin
 
 const longDay = (iso: string) => parseDate(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
 /** The extra lines a calendar item shows once it's clicked open. */
-function Unrolled({ rows, notes, actions }: { rows: ([string, React.ReactNode] | false | null | undefined | "")[]; notes?: string | null; actions?: React.ReactNode }) {
+function Unrolled({ rows, notes, actions, title, proj, onClose }: { rows: ([string, React.ReactNode] | false | null | undefined | "")[]; notes?: string | null; actions?: React.ReactNode
+  title?: string; proj?: { number: string; name: string; sector?: string | null } | null; onClose?: () => void }) {
+  // phone: a card that rises over the calendar (like Apple's Calendar), not a fold-out under the line
+  if (isPhone() && onClose) {
+    const list = rows.filter(Boolean).map((r) => r as [string, React.ReactNode]).filter(([k, v]) => v !== title && k !== 'Project')
+    return <IosSheet label={title ?? 'Details'} onClose={onClose}>
+      <div className="ios-nav"><span /><span /><button type="button" className="ios-navbtn strong" onClick={onClose}>Done</button></div>
+      <div className="ios-scroll" onClick={(e) => e.stopPropagation()}>
+        <div className="ios-hero">
+          <h2>{title}</h2>
+          {proj && <p className="ios-hero-p"><span className="ios-pill" style={{ background: sectorColor(proj.sector ?? null) }}>{proj.number}</span><span>{proj.name}</span></p>}
+        </div>
+        <IosGroup>{list.map(([k, v]) => <div key={k} className="ios-row ios-kv"><span className="ios-lab ios-dim">{k}</span><span className="ios-v">{v}</span></div>)}</IosGroup>
+        {notes ? <IosGroup label="Notes"><p className="ios-notes">{notes}</p></IosGroup> : null}
+        {actions && <div className="ios-acts">{actions}</div>}
+      </div>
+    </IosSheet>
+  }
   return (
     <div className="tk-more-box" onClick={(e) => e.stopPropagation()}>
       <dl>{rows.filter(Boolean).map((r) => { const [k, v] = r as [string, React.ReactNode]; return <div key={k}><dt>{k}</dt><dd>{v}</dd></div> })}</dl>
@@ -225,7 +242,7 @@ function ProjMarkItem({ m, people, onChange }: { m: ProjMark; people: Person[]; 
           {m.assignee && <Faces ids={[m.assignee]} people={people} />}<span className="tk-title">{m.title}</span>
         </button>
       </div>
-      {open && <Unrolled rows={[[m.kind === 'milestone' ? 'Milestone' : 'Deliverable', m.title], m.projects && ['Project', `${m.projects.number} · ${m.projects.name}`],
+      {open && <Unrolled title={m.title} proj={m.projects} onClose={() => setOpen(false)} rows={[[m.kind === 'milestone' ? 'Milestone' : 'Deliverable', m.title], m.projects && ['Project', `${m.projects.number} · ${m.projects.name}`],
         [m.kind === 'milestone' ? 'Date' : 'Due', longDay(m.date)], m.assignee && ['Assigned to', nameOf(people.find((p) => p.id === m.assignee))],
         ['Status', done ? (m.kind === 'milestone' ? 'Reached' : 'Delivered') : late ? 'Overdue' : 'Open']]}
         actions={<a className="btn small secondary" href={`#/projects/${m.project_id}`}>Open project</a>} />}
@@ -280,9 +297,9 @@ function GEventItem({ e, people, project, onOpen }: { e: GM; people: Person[]; m
         <span className="tk-ico tk-ico-static" aria-hidden="true"><Mark kind="event" done={false} color={project ? sectorColor(project.sector) : undefined} /></span>
         <button type="button" className="tk-text tk-open" aria-expanded={open} title={open ? 'Click to fold' : 'Click for details'} onClick={(ev) => { ev.stopPropagation(); setOpen(!open) }}>{body}</button>
       </div>
-      {open && <Unrolled rows={[['When', whenText(e)], project && ['Project', `${project.number} · ${project.name}`], e.location && ['Where', <a className="maps-link" href={mapsUrl(e.location)} target="_blank" rel="noreferrer">{e.location}</a>], ['Who', names(e.people, people)]]}
+      {open && <Unrolled title={e.title} proj={project} onClose={() => setOpen(false)} rows={[['When', whenText(e)], project && ['Project', `${project.number} · ${project.name}`], e.location && ['Where', <a className="maps-link" href={mapsUrl(e.location)} target="_blank" rel="noreferrer">{e.location}</a>], ['Who', names(e.people, people)]]}
         notes={e.description ? e.description.replace(/<[^>]+>/g, ' ').replace(/\s+\n/g, '\n').trim() : null}
-        actions={<><button type="button" className="btn small secondary" onClick={(ev) => onOpen(e, ev.currentTarget.closest('.tk') as HTMLElement)}>Details &amp; edit</button>
+        actions={<><button type="button" className="btn small secondary" onClick={(ev) => { const el = (ev.currentTarget.closest('.tk') ?? document.body) as HTMLElement; setOpen(false); onOpen(e, el) }}>{isPhone() ? 'Edit' : <>Details &amp; edit</>}</button>
           {e.link && <a className="btn small secondary" href={e.link} target="_blank" rel="noreferrer">Open in Google</a>}</>} />}
     </li>
   )
