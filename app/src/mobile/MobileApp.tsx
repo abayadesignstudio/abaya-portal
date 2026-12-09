@@ -85,14 +85,16 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
     })
   }, [])
   const showNative = nativeTime && !detail && tab === 'time' && !sheet
+  const barRef = useRef<HTMLDivElement & HTMLButtonElement>(null)
   useEffect(() => {
     if (!nativeTime) return
     const post = () => toNative({ type: 'nativeTime', show: showNative,
-      top: Math.round(headRef.current?.getBoundingClientRect().bottom ?? 0), bottom: Math.round(window.innerHeight - (navRef.current?.getBoundingClientRect().top ?? window.innerHeight)) })
+      top: Math.round(headRef.current?.getBoundingClientRect().bottom ?? 0),
+      bottom: Math.round(window.innerHeight - Math.min(navRef.current?.getBoundingClientRect().top ?? window.innerHeight, (barRef.current?.getBoundingClientRect().top ?? window.innerHeight) - 8)) })
     post(); const t = setTimeout(post, 300)
     window.addEventListener('resize', post)
     return () => { clearTimeout(t); window.removeEventListener('resize', post) }
-  }, [nativeTime, showNative])
+  }, [nativeTime, showNative, !!api.running, field.rec.on, field.gps.on])
   // the GPS trip belongs to the timer's task: ending the timer ends the trip (its sheet then opens)
   const stopAll = async () => { const ok = await api.stop(); if (ok && field.gps.on) field.stopTrip(); return ok }
   useEffect(() => { document.body.style.overflow = sheet ? 'hidden' : ''; return () => { document.body.style.overflow = '' } }, [sheet])
@@ -118,7 +120,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
           : <MoneyTab me={me} />}
       </main>
 
-      {!full && !showNative && api.running && <div className={'mapp-timer' + (api.paused ? ' paused' : '')} role="region" aria-label="Running timer">
+      {!full && api.running && <div ref={barRef} className={'mapp-timer' + (api.paused ? ' paused' : '')} role="region" aria-label="Running timer">
         <button type="button" className="mapp-tbtn" disabled={api.busy} aria-label={api.paused ? 'Resume timer' : 'Pause timer'} onClick={() => (api.paused ? api.resume() : api.pause())}>
           {api.paused ? <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor" /></svg>
             : <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h4v16H7zM13 4h4v16h-4z" fill="currentColor" /></svg>}</button>
@@ -137,7 +139,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
           {sheet === 'timeMenu' ? <IconBack /> : sheet ? <IconX /> : <IconPlus />}</button>
       </nav>}
 
-      {!full && !showNative && !api.running && (field.rec.on || field.gps.on) && <button type="button" className="mapp-timer mapp-fieldbar" onClick={() => setSheet(field.rec.on ? (field.rec.purpose === 'dictation' ? 'voice' : 'record') : 'pop')}>
+      {!full && !api.running && (field.rec.on || field.gps.on) && <button type="button" ref={barRef} className="mapp-timer mapp-fieldbar" onClick={() => setSheet(field.rec.on ? (field.rec.purpose === 'dictation' ? 'voice' : 'record') : 'pop')}>
         {field.rec.on ? <><span className="mapp-recdot" /> Recording <b className="num">{Math.floor(recSec / 60)}:{String(Math.floor(recSec) % 60).padStart(2, '0')}</b></>
           : <><span className="mapp-gpsdot" /> Trip <b className="num">{field.gps.miles.toFixed(1)} mi</b></>}
         {!field.rec.on && <span className="mapp-fieldstop" onClick={(e) => { e.stopPropagation(); field.stopTrip() }}>Stop</span>}

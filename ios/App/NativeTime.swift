@@ -308,8 +308,8 @@ struct TimeScreen: View {
             VStack(spacing: 0) {
                 dayBar
                 weekStrip
-                if let r = m.running { runningCard(r).padding(.horizontal, 14).padding(.top, 14) }
-                else { startButton.padding(.horizontal, 14).padding(.top, 14) }
+                // a running timer lives in the portal's timer bar above the tab bar (on every tab), not here
+                if m.running == nil { startButton.padding(.horizontal, 14).padding(.top, 14) }
                 HStack { Text("Hours this week: ").foregroundStyle(.secondary) + Text(hhmm(minutes: m.days.reduce(0) { $0 + (m.perDay[$1] ?? 0) })).bold().monospacedDigit().foregroundStyle(ink); Spacer() }
                     .font(.system(size: 16)).padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 6)
                 if !m.error.isEmpty { Text(m.error).font(.footnote).foregroundStyle(.red).padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading) }

@@ -158,6 +158,10 @@ body.phone.navy .m-card.tinted .m-chip{background:#fff !important;color:var(--pc
 body.phone.navy .m-card.tinted .m-sub{color:rgba(255,255,255,.8) !important}
 body.phone.navy .m-card.tinted .m-play{background:#fff !important;color:var(--pc) !important}
 body.phone.navy .m-card.tinted .m-play.stop{background:#34c759 !important;color:#fff !important}
-body.phone.navy .m-card.tinted .m-edit{color:#fff !important}''')
+body.phone.navy .m-card.tinted .m-edit{color:#fff !important}
+body.phone.navy .cbx-list{background:#164566 !important;border-color:rgba(255,255,255,.14) !important;box-shadow:0 18px 50px rgba(0,0,0,.5) !important}
+body.phone.navy .cbx-opt{color:#f2eee6 !important}
+body.phone.navy .cbx-opt.is-active{background:rgba(255,255,255,.1) !important}
+body.phone.navy .cbx-empty,body.phone.navy .cbx-group{color:rgba(235,235,245,.62) !important}''')
 (ROOT / 'mobile' / 'navy.css').write_text('\n'.join(parts) + '\n')
 print('rules:', sum(1 for x in parts if '{' in x))
