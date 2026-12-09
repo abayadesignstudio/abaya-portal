@@ -419,38 +419,70 @@ function MoneyTab({ me }: { me: string }) {
   </>
 }
 
-type Inv = { id: string; number: string; status: string; issue_date: string | null; due_date: string | null; total: number; amount_paid: number; sent_at: string | null; reminders_sent: number
+type Inv = { id: string; number: string; status: string; issue_date: string | null; due_date: string | null; total: number; amount_paid: number; sent_at: string | null
   project_id: string | null; projects: { number: string; name: string; sector: string | null } | null }
-const FILTERS = [['open', 'Open'], ['late', 'Past due'], ['mine', 'My projects'], ['draft', 'Drafts'], ['paid', 'Paid']] as const
+type InvEv = { invoice_id: string; kind: string; recipient: string | null; at: string }
+const FILTERS = [['open', 'Unpaid'], ['late', 'Past due'], ['mine', 'My projects'], ['paid', 'Paid']] as const
+const shortDate = (s: string) => new Date(s.length === 10 ? s + 'T12:00:00' : s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const firmMail = (e: string | null) => !!e && /@abayadesignstudio\.com$/i.test(e.trim())
 
+/** Published invoices only (drafts stay on the computer): when it went out, what's owed, when it's due,
+ *  whether the client has looked at it, and where the payment stands. */
 function InvoicesScreen({ me }: { me: string }) {
   const nav = useNavigate()
-  const [f, setF] = useState<string>(() => remember('abaya.m.inv', 'open'))
+  const [f, setF] = useState<string>(() => { const v = remember('abaya.m.inv', 'open'); return v === 'draft' ? 'open' : v })
   const d = useLoad(async () => {
-    const inv = must(await supabase.from('invoices').select('id, number, status, issue_date, due_date, total, amount_paid, sent_at, reminders_sent, project_id, projects(number, name, sector)')
-      .neq('status', 'void').order('issue_date', { ascending: false, nullsFirst: true }).limit(300)) as unknown as Inv[]
+    const inv = must(await supabase.from('invoices').select('id, number, status, issue_date, due_date, total, amount_paid, sent_at, project_id, projects(number, name, sector)')
+      .not('status', 'in', '(draft,void)').order('issue_date', { ascending: false }).limit(300)) as unknown as Inv[]
+    const ids = inv.filter((x) => x.status !== 'paid').map((x) => x.id)
+    const ev = ids.length ? must(await supabase.from('invoice_events').select('invoice_id, kind, recipient, at').in('invoice_id', ids)
+      .in('kind', ['opened', 'viewed', 'payment_started', 'payment_failed', 'paid'])) as InvEv[] : []
     const mine = must(await supabase.from('project_members').select('project_id').eq('profile_id', me)) as { project_id: string }[]
-    return { inv, mine: new Set(mine.map((x) => x.project_id)) }
-  }, [me])
+    return { inv, ev, mine: new Set(mine.map((x) => x.project_id)) }
+  }, [me], 'm-invoices')
   const today = iso(new Date())
   const late = (i: Inv) => i.status === 'open' && !!i.due_date && i.due_date < today
-  const list = (d.data?.inv ?? []).filter((i) => f === 'open' ? i.status === 'open' : f === 'late' ? late(i) : f === 'mine' ? !!i.project_id && d.data!.mine.has(i.project_id) && i.status !== 'paid'
-    : f === 'draft' ? i.status === 'draft' : i.status === 'paid')
-  const sum = list.reduce((a, i) => a + (i.status === 'paid' ? i.total : i.total - i.amount_paid), 0)
+  const evOf = (i: Inv) => (d.data?.ev ?? []).filter((e) => e.invoice_id === i.id && !firmMail(e.recipient))
+  const seen = (i: Inv): [string, string] => {
+    const e = evOf(i)
+    if (e.some((x) => x.kind === 'viewed')) return ['Client viewed it', 'seen']
+    if (e.some((x) => x.kind === 'opened')) return ['Email opened, not viewed', 'opened']
+    return ['Not opened yet', 'unseen']
+  }
+  const pay = (i: Inv): [string, string] => {
+    if (i.status === 'paid') return ['Paid', 'paid']
+    const e = evOf(i).sort((a, b) => a.at.localeCompare(b.at))
+    const lastStart = e.filter((x) => x.kind === 'payment_started').pop(), lastFail = e.filter((x) => x.kind === 'payment_failed').pop()
+    if (lastStart && (!lastFail || lastFail.at < lastStart.at)) return ['Payment processing', 'processing']
+    if (lastFail) return ['Payment failed', 'late']
+    if (i.amount_paid > 0) return ['Partly paid', 'open']
+    return late(i) ? ['Past due', 'late'] : ['Not paid', 'open']
+  }
+  const list = (d.data?.inv ?? []).filter((i) => f === 'open' ? i.status === 'open' : f === 'late' ? late(i) : f === 'mine' ? !!i.project_id && d.data!.mine.has(i.project_id) && i.status !== 'paid' : i.status === 'paid')
+  const owed = (i: Inv) => (i.status === 'paid' ? i.total : i.total - i.amount_paid)
+  const sum = list.reduce((a, i) => a + owed(i), 0)
   return <>
     <div className="m-chips" role="tablist" aria-label="Filter invoices">
       {FILTERS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={f === k} className={f === k ? 'on' : ''} onClick={() => { setF(k); keep('abaya.m.inv', k) }}>{l}</button>)}
     </div>
-    {d.data && <p className="m-total">{list.length} invoice{list.length === 1 ? '' : 's'} · <b className="num">{money(sum)}</b>{f !== 'paid' && f !== 'draft' ? ' due' : ''}</p>}
+    {d.data && <p className="m-total">{list.length} invoice{list.length === 1 ? '' : 's'} · <b className="num">{money(sum)}</b>{f !== 'paid' ? ' owed' : ' received'}</p>}
     <div className="m-list">
-      {list.map((i) => <button key={i.id} type="button" className="m-card m-inv" onClick={() => nav(`/invoices/${i.id}`)}>
-        {i.projects && <span className="m-card-top"><span className="m-chip" style={{ background: sectorColor(i.projects.sector) }}>{i.projects.number}</span><strong className="m-name">{i.projects.name}</strong></span>}
-        <span className="m-sub">Invoice #{i.number}</span>
-        <span style={{ fontSize: 15 }}>{late(i) ? <span style={{ color: 'var(--red, #b42318)' }}>Past due</span> : <span>{i.status === 'open' ? 'Open' : i.status === 'paid' ? 'Paid' : i.status === 'draft' ? 'Draft' : i.status}</span>}
-          {i.status !== 'draft' && i.status !== 'paid' && <span className="muted"> · {i.reminders_sent ? 'Reminder sent' : i.sent_at ? 'Invoice sent' : 'Not sent'}</span>}</span>
-        {i.issue_date && <span className="muted" style={{ fontSize: 14 }}>Issued: {new Date(i.issue_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>}
-        <b className="num m-amt" style={{ alignSelf: 'flex-end' }}>{money(i.status === 'paid' ? i.total : i.total - i.amount_paid)}</b>
-      </button>)}
+      {list.map((i) => { const [pl, pk] = pay(i), [sl, sk] = seen(i), days = i.due_date && late(i) ? Math.round((Date.parse(today) - Date.parse(i.due_date)) / 86400000) : 0
+        return <button key={i.id} type="button" className="m-card m-inv2" onClick={() => nav(`/invoices/${i.id}`)}>
+          <span className="m-card-top">{i.projects && <span className="m-chip" style={{ background: sectorColor(i.projects.sector) }}>{i.projects.number}</span>}<strong className="m-name">{i.projects?.name ?? 'No project'}</strong></span>
+          <span className="iv2-mid">
+            <span className="iv2-meta">
+              <span>#{i.number}</span>
+              <span>Published {i.sent_at ? shortDate(i.sent_at) : i.issue_date ? shortDate(i.issue_date) : '—'}</span>
+              {i.status !== 'paid' && <span className={days ? 'iv2-late' : ''}>{i.due_date ? `Due ${shortDate(i.due_date)}${days ? ` · ${days} day${days === 1 ? '' : 's'} late` : ''}` : 'Due on receipt'}</span>}
+            </span>
+            <b className="num iv2-amt">{money(owed(i))}</b>
+          </span>
+          <span className="iv2-badges">
+            <span className={'iv2-b ' + pk}>{pl}</span>
+            {i.status !== 'paid' && <span className={'iv2-b eye ' + sk}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">{sk === 'unseen' ? <><path d="M3 3l18 18" /><path d="M10.6 6.1A10 10 0 0122 12a17 17 0 01-2.6 3.3M6.4 6.4A17 17 0 002 12s3.6 6 10 6a9.6 9.6 0 004.2-.9" /></> : <><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>}</svg>{sl}</span>}
+          </span>
+        </button> })}
       {d.data && list.length === 0 && <p className="muted m-empty">Nothing here.</p>}
     </div>
   </>

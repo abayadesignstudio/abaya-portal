@@ -479,3 +479,22 @@ body.phone .cvp-seg button{padding:0 4px;min-height:0;height:100%;margin:0;line-
 .cvp-one .cvp-who{font-size:14px;gap:3px}
 .cvp-one .cvp-who>svg:last-of-type{display:none}
 .cvp-mid .cvp-ib{width:28px}
+/* phone invoice cards: published date, due, amount, payment and seen status */
+.m-inv2{display:flex;flex-direction:column;align-items:stretch;gap:10px;text-align:left}
+.iv2-mid{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.iv2-meta{display:flex;flex-direction:column;gap:2px;font-size:14px;line-height:19px;color:#5f6368;min-width:0}
+.iv2-meta>span:first-child{color:inherit;font-weight:600}
+.iv2-late{color:#d92d20 !important;font-weight:600}
+.iv2-amt{font-size:24px;line-height:28px;white-space:nowrap}
+.iv2-badges{display:flex;flex-wrap:wrap;gap:6px}
+.iv2-b{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;font-size:13px;font-weight:600;background:rgba(118,118,128,.14);color:#3c3c43}
+.iv2-b.paid{background:#e3f4ea;color:#067647}.iv2-b.processing{background:#e6f0fb;color:#175cd3}.iv2-b.late{background:#fde8e6;color:#b42318}
+.iv2-b.seen{background:#e3f4ea;color:#067647}.iv2-b.opened{background:#fff4e0;color:#b54708}
+body.phone.navy .iv2-meta{color:rgba(235,235,245,.7) !important}
+body.phone.navy .iv2-meta>span:first-child{color:#f2eee6 !important}
+body.phone.navy .iv2-late{color:#ff8a80 !important}
+body.phone.navy .iv2-b{background:rgba(255,255,255,.1) !important;color:rgba(235,235,245,.8) !important}
+body.phone.navy .iv2-b.paid,body.phone.navy .iv2-b.seen{background:rgba(52,199,89,.18) !important;color:#7ee2a8 !important}
+body.phone.navy .iv2-b.processing{background:rgba(100,160,255,.2) !important;color:#a8c8ff !important}
+body.phone.navy .iv2-b.late{background:rgba(255,90,80,.2) !important;color:#ffb4ab !important}
+body.phone.navy .iv2-b.opened{background:rgba(255,170,60,.2) !important;color:#ffcf8a !important}
