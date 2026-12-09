@@ -6,6 +6,8 @@ import re, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent / 'app' / 'src'
 FILES = ['styles.css', 'mobile/mobile.css', 'staff/home.css', 'staff/time-mobile.css', 'staff/fee-tri.css', 'staff/invoices.css',
          'staff/budget.css', 'staff/admin.css', 'staff/gantt.css', 'staff/agreement.css', 'staff/client-portal.css']
+# every other stylesheet too (new screens are covered without editing this list); the theme itself is skipped
+FILES += sorted(str(p.relative_to(ROOT)) for p in ROOT.rglob('*.css') if str(p.relative_to(ROOT)) not in FILES and p.name != 'navy.css')
 PAGE, SURF, SURF2, TEXT, MUTED, LINE, CREAM, NAVY = '#02253d', '#0d3553', '#164566', '#f2eee6', 'rgba(235,235,245,.62)', 'rgba(255,255,255,.14)', '#ede6d6', '#02253d'
 PAGE_SEL = re.compile(r'^(html|body|\.mapp|\.mapp-cal|\.cv-phone)$')
 
@@ -108,7 +110,10 @@ for f in FILES:
         if 'keyframes' in sel: continue
         d = convert(sel, body); s = scope(sel)
         if d and s:
-            r = s + '{' + ';'.join(x + ' !important' if 'body.phone' in sel else x for x in d) + '}'
+            # a source declaration marked !important would beat the theme, so its navy version is !important too
+            src = {k.split(':', 1)[0].strip().lower(): k for k in body.split(';') if ':' in k}
+            imp = lambda x: 'body.phone' in sel or '!important' in src.get(x.split(':', 1)[0], '') or (x.startswith('background:') and '!important' in src.get('background-color', ''))
+            r = s + '{' + ';'.join(x + ' !important' if imp(x) else x for x in d) + '}'
             rules.append(f'{media}{{{r}}}' if media else r)
     parts.append(f'/* from {f} */'); parts += rules
 
@@ -162,6 +167,12 @@ body.phone.navy .m-card.tinted .m-edit{color:#fff !important}
 body.phone.navy .cbx-list{background:#164566 !important;border-color:rgba(255,255,255,.14) !important;box-shadow:0 18px 50px rgba(0,0,0,.5) !important}
 body.phone.navy .cbx-opt{color:#f2eee6 !important}
 body.phone.navy .cbx-opt.is-active{background:rgba(255,255,255,.1) !important}
-body.phone.navy .cbx-empty,body.phone.navy .cbx-group{color:rgba(235,235,245,.62) !important}''')
+body.phone.navy .cbx-empty,body.phone.navy .cbx-group{color:rgba(235,235,245,.62) !important}
+body.phone.navy .cvp-seg button[aria-pressed="true"]{background:#2a5d82 !important;box-shadow:0 2px 6px rgba(0,0,0,.35) !important}
+body.phone.navy .ask-intro,body.phone.navy .ask-intro p{color:rgba(235,235,245,.72) !important}
+body.phone.navy .ask-bar textarea::placeholder,body.phone.navy input::placeholder,body.phone.navy textarea::placeholder{color:rgba(235,235,245,.45) !important}
+body.phone.navy .ask-bar textarea{color:#f2eee6 !important}
+body.phone.navy [style*="background: rgb(255, 255, 255)"],body.phone.navy [style*="background: white"],body.phone.navy [style*="background: rgb(246, 245, 242)"],body.phone.navy [style*="background: rgb(246, 248, 251)"],body.phone.navy [style*="background-color: rgb(255, 255, 255)"]{background:#0d3553 !important;color:#f2eee6 !important}
+body.phone.navy [style*="color: rgb(2, 37, 61)"]:not(.tag){color:#ede6d6 !important}''')
 (ROOT / 'mobile' / 'navy.css').write_text('\n'.join(parts) + '\n')
 print('rules:', sum(1 for x in parts if '{' in x))

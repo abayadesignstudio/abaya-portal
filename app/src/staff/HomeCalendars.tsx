@@ -641,6 +641,13 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
   const [open, setOpen] = useState<(Open & { anchor: DOMRect }) | null>(null)
   const [msg, setMsg] = useState('')
   const pop = (o: Open, el: HTMLElement) => { setOpen({ ...o, anchor: el.getBoundingClientRect() }); setMsg('') }
+  // phone: the app's + button ("Event or task") opens the new-item form for the day in view
+  useEffect(() => {
+    if (!phone) return
+    const go = () => pop({ kind: 'new', day: view === 'month' || view === 'day' ? day0k : today }, (document.querySelector('.mapp-fab') as HTMLElement) ?? document.body)
+    window.addEventListener('abaya:cal-new', go)
+    return () => window.removeEventListener('abaya:cal-new', go)
+  })
   const day0 = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())
   const start = view === 'month' ? addDays(month, -month.getDay()) : view === 'week' || phone ? addDays(day0, -day0.getDay()) : day0 // Sunday-first weeks (phone: from the week strip's Sunday)
   const span = view === 'month' ? 42 : view === 'week' ? 7 * weeks : phone ? 35 : view === 'day' ? 1 : SCHEDULE_DAYS
@@ -795,8 +802,6 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
           <span className="cvp-acts">
             <button type="button" className="cvp-ib" aria-label="Calendars to show" aria-haspopup="dialog" onClick={(e) => setCalsOpen(e.currentTarget.getBoundingClientRect())}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg></button>
-            <button type="button" className="cvp-ib" aria-label="Create an event or task" onClick={(e) => pop({ kind: 'new', day: view === 'month' ? day0k : today }, e.currentTarget)}>
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
           </span>
         </div>
         <div className="cvp-title">
@@ -872,7 +877,7 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
       {msg && <p className="ok" role="status" style={{ margin: 0 }}>{msg}</p>}
       {(tasks.error || evs.error) && <p className="err">{tasks.error || evs.error}</p>}
       {((view === 'week' && weeks === 1) || view === 'day') && <TimeGrid days={phone ? [day0] : cells} today={today} items={itemsFor} renderAllDay={renderAllDay} renderTimed={renderTimed} onEmpty={(k, el) => pop({ kind: 'new', day: k }, el)} drop={drop} over={over} />}
-      {phone && view === 'schedule' && <PhoneList days={cells.filter((d) => isoDate(d) >= day0k)} today={today} busy={busyOn} renderAll={(k) => renderAllDay(k, true)} onAdd={(k, el) => pop({ kind: 'new', day: k }, el)} drop={drop} over={over} />}
+      {phone && view === 'schedule' && <PhoneList days={cells.filter((d) => isoDate(d) >= day0k)} today={today} busy={busyOn} renderAll={(k) => renderAllDay(k, true)} drop={drop} over={over} />}
       {phone && view === 'month' && <>
         <div className="cvp-month">
           <div className="cvp-mh" aria-hidden="true">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((l, i) => <span key={i}>{l}</span>)}</div>
@@ -884,7 +889,7 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
             </button>) })}</div>
         </div>
         <PhoneList days={[day0]} today={today} busy={() => true} renderAll={(k) => busyOn(k) ? renderAllDay(k, true) : <p className="cvp-empty">Nothing scheduled.</p>}
-          onAdd={(k, el) => pop({ kind: 'new', day: k }, el)} drop={drop} over={over} />
+          drop={drop} over={over} />
       </>}
       {!phone && view === 'schedule' && <ScheduleList days={cells} today={today} items={itemsFor} renderAll={(k) => renderAllDay(k, true)} onAdd={(k, el) => pop({ kind: 'new', day: k }, el)} drop={drop} over={over} />}
       {!phone && (view === 'month' || multiWeek) && <div style={{ overflowX: 'auto' }}><div className={'mc' + (multiWeek ? ` mc-w${weeks}` : '')} id="mc-grid" style={{ minWidth: 760 }}>
@@ -929,7 +934,7 @@ type View = 'schedule' | 'day' | 'week' | 'month'
 type PhoneView = 'list' | 'day' | 'month'
 
 /** Phone list: one grouped section per day that has something on it (Today, Tomorrow, then weekday dates), iOS-style. */
-function PhoneList({ days, today, busy, renderAll, onAdd, drop, over }: { days: Date[]; today: string; busy: (k: string) => boolean; renderAll: (k: string) => React.ReactNode; onAdd: (k: string, el: HTMLElement) => void; drop: DropFn; over: string | null }) {
+function PhoneList({ days, today, busy, renderAll, drop, over }: { days: Date[]; today: string; busy: (k: string) => boolean; renderAll: (k: string) => React.ReactNode; drop: DropFn; over: string | null }) {
   const list = days.filter((d) => busy(isoDate(d)))
   if (!list.length) return <p className="cvp-empty">Nothing scheduled in the next few weeks.</p>
   const tomorrow = isoDate(addDays(parseDate(today), 1))
@@ -938,8 +943,7 @@ function PhoneList({ days, today, busy, renderAll, onAdd, drop, over }: { days: 
     : d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
   return <div className="cvp-days">{list.map((d) => { const k = isoDate(d); return (
     <section key={k} className={'cvp-day' + (over === k ? ' drop' : '')} {...drop(k)} aria-label={d.toDateString()}>
-      <div className="cvp-sh"><h3>{label(d, k)}</h3>
-        <button type="button" className="cvp-add" onClick={(e) => onAdd(k, e.currentTarget.closest('section') as HTMLElement)} aria-label={`Add an event or task on ${d.toDateString()}`}>+</button></div>
+      <div className="cvp-sh"><h3>{label(d, k)}</h3></div>
       <div className="cvp-group">{renderAll(k)}</div>
     </section>) })}</div>
 }

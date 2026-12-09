@@ -132,11 +132,12 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       </div>}
       {!full && <nav className="mapp-tabs" aria-label="Sections" ref={navRef}>
         <div className="mapp-pill">
-          {([['calendar', 'Calendar', IconCal], ['time', 'Time', IconClock], ['expenses', 'Expenses', IconReceipt], ['invoices', 'Invoices', IconDollar]] as const).map(([k, l, I]) =>
-            <button key={k} type="button" className={!detail && tab === k ? 'on' : ''} aria-current={!detail && tab === k ? 'page' : undefined} onClick={() => setTab(k)}><span className="ic"><I /></span><span className="sr">{l}</span></button>)}
+          {([['calendar', 'Calendar', IconCal], ['time', 'Time', IconClock], ['add', 'Add', IconPlus], ['expenses', 'Expenses', IconReceipt], ['invoices', 'Invoices', IconDollar]] as const).map(([k, l, I]) =>
+            k === 'add'
+              ? <button key={k} type="button" className="mapp-fab" aria-label={sheet ? 'Close' : 'Add'} aria-expanded={!!sheet} onClick={() => setSheet(sheet ? (sheet === 'timeMenu' ? 'add' : null) : 'add')}>
+                  <span className="ic">{sheet === 'timeMenu' ? <IconBack /> : sheet ? <IconX /> : <IconPlus />}</span></button>
+              : <button key={k} type="button" className={!detail && tab === k ? 'on' : ''} aria-current={!detail && tab === k ? 'page' : undefined} onClick={() => setTab(k)}><span className="ic"><I /></span><span className="sr">{l}</span></button>)}
         </div>
-        <button type="button" className="mapp-fab" aria-label={sheet ? 'Close' : 'Add'} aria-expanded={!!sheet} onClick={() => setSheet(sheet ? (sheet === 'timeMenu' ? 'add' : null) : 'add')}>
-          {sheet === 'timeMenu' ? <IconBack /> : sheet ? <IconX /> : <IconPlus />}</button>
       </nav>}
 
       {!full && !api.running && (field.rec.on || field.gps.on) && <button type="button" ref={barRef} className="mapp-timer mapp-fieldbar" onClick={() => setSheet(field.rec.on ? (field.rec.purpose === 'dictation' ? 'voice' : 'record') : 'pop')}>
@@ -148,6 +149,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       {sheet === 'pop' && <TimerPop api={api} field={field} onEdit={() => setSheet('timer')} onRecord={() => setSheet('record')}
         onTrip={() => { if (field.gps.on) field.stopTrip(); else { field.startTrip(); setSheet(null) } }} />}
       {sheet === 'add' && <div className="mapp-menu" role="menu">
+        <button role="menuitem" onClick={() => { setSheet(null); const was = tab; if (was !== 'calendar') setTab('calendar'); setTimeout(() => window.dispatchEvent(new Event('abaya:cal-new')), was === 'calendar' ? 0 : 400) }}><IconCal />Event or task<span className="chev">›</span></button>
         <button role="menuitem" onClick={() => setSheet('timeMenu')}><IconClock />Time entry<span className="chev">›</span></button>
         <button role="menuitem" onClick={() => setSheet('expense')}><IconReceipt />Expense entry<span className="chev">›</span></button>
         <button role="menuitem" onClick={() => setSheet('note')}><IconNote />Add note<span className="chev">›</span></button>

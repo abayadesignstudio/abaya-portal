@@ -77,8 +77,8 @@ body.phone.navy .cc-tabs{border:1px solid rgba(255,255,255,.14)}
 body.phone.navy .cc-tabs a{background:#0d3553}
 body.phone.navy .cc-tabs a+a{border-left:1px solid rgba(255,255,255,.14)}
 body.phone.navy .cc-tabs a.on{background:#ede6d6;color:#02253d}
-body.phone.navy .gsi{background:#0d3553;color:#f2eee6}
-body.phone.navy .gsi:hover{background:#0d3553}
+body.phone.navy .gsi{background:#0d3553 !important;color:#f2eee6 !important}
+body.phone.navy .gsi:hover{background:#0d3553 !important}
 body.phone.navy .gsi-or{color:rgba(235,235,245,.62)}
 body.phone.navy .gsi-or::before,body.phone.navy .gsi-or::after{border-top:1px solid rgba(255,255,255,.14)}
 body.phone.navy .stimer-popout:hover,body.phone.navy .stimer-popout[aria-pressed="true"]{background:rgba(255,255,255,0.18)}
@@ -214,7 +214,7 @@ body.phone.navy .fc-step input{background:#0d3553}
 body.phone.navy .fc-slist{background:#0d3553}
 body.phone.navy .fc-slist li+li{border-top:.5px solid rgba(255,255,255,.14)}
 body.phone.navy .fc-sitem small{color:rgba(235,235,245,.62)}
-body.phone.navy .mapp-sheet-head .mapp-back{background:#0d3553;color:#ede6d6}
+body.phone.navy .mapp-sheet-head .mapp-back{background:#0d3553;color:#ede6d6 !important}
 body.phone.navy .input,body.phone.navy select.input,body.phone.navy textarea.input{background:rgba(255,255,255,0.128) !important;color:#f2eee6 !important}
 body.phone.navy .mapp .input{background:#0d3553 !important}
 body.phone.navy .mapp-sheet .input,body.phone.navy .qp .input,body.phone.navy .fc-sheet .input{background:rgba(255,255,255,0.128) !important}
@@ -233,6 +233,7 @@ body.phone.navy .m-chips button{background:#0d3553 !important;color:#f2eee6 !imp
 body.phone.navy .m-chips button.on{background:#ede6d6 !important;color:#02253d !important}
 body.phone.navy .mapp-menu button{color:#f2eee6 !important}
 body.phone.navy .fc-proj{background:#0d3553 !important}
+body.phone.navy .mapp-pill .mapp-fab .ic{background:#0d3553;color:#ede6d6 !important}
 /* from staff/home.css */
 body.phone.navy .hm-col{border:1px solid rgba(255,255,255,.14)}
 body.phone.navy .hm-ev{background:#0d3553}
@@ -440,7 +441,7 @@ body.phone.navy .gt-bar.st-complete .gt-chip{background:rgba(255,255,255,0.18)}
 body.phone.navy .gt-h::after{background:#0d3553}
 body.phone.navy .gt-status{background:#0d3553}
 body.phone.navy .gt-grip:hover{background:#0d3553;color:#ede6d6}
-body.phone.navy .gt-dragrow{background:#0d3553}
+body.phone.navy .gt-dragrow{background:#0d3553 !important}
 body.phone.navy .gt-mtip{background:#0d3553}
 body.phone.navy .gt-addmark{background:#0d3553;border:1px dashed rgba(255,255,255,.14)}
 body.phone.navy .gt-addmark:hover{color:#ede6d6}
@@ -516,6 +517,126 @@ body.phone.navy .cp-date{color:rgba(235,235,245,.62)}
 body.phone.navy .cp-files li{border-top:1px solid rgba(255,255,255,.14)}
 body.phone.navy .linkish{color:#ede6d6}
 body.phone.navy .cp-note{background:#0d3553;color:rgba(235,235,245,.62);border:1px dashed rgba(255,255,255,.14)}
+/* from client/client.css */
+body.phone.navy .stepper li:not(:last-child)::after{background:#164566}
+body.phone.navy .gantt-track{background:#0d3553}
+body.phone.navy .cp-inv li.late{background:#0d3553}
+body.phone.navy .ch{background:#ede6d6;color:#02253d}
+body.phone.navy .ch-out{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .mv-bar button{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .mv-bar button.on{background:#0d3553;color:#ede6d6;border-color:rgba(255,255,255,.14)}
+body.phone.navy .mv-sep{background:#0d3553}
+body.phone.navy .vis-tabs{background:#0d3553;border-top:1px solid rgba(255,255,255,.14)}
+body.phone.navy .vis-tabs button{background:#0d3553;color:#ede6d6;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .vis-tabs button.on{background:#ede6d6;color:#02253d}
+body.phone.navy .rg{background:#ede6d6;color:#02253d}
+body.phone.navy .rg-nav{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .rg-thumbs button.on{border-color:rgba(255,255,255,.14)}
+body.phone.navy .rg-tools button{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .rg-tools button.on{background:#0d3553;color:#ede6d6}
+body.phone.navy .cg-axis{color:rgba(235,235,245,.62)}
+body.phone.navy .cg-axis .cg-today-lbl{background:#0d3553;color:#ede6d6}
+body.phone.navy .cg-row{border-top:1px solid rgba(255,255,255,.14)}
+body.phone.navy .cg-track{background:#0d3553}
+body.phone.navy .cg-grid{background:#0d3553}
+body.phone.navy .cg-today{background:#ede6d6;color:#02253d}
+body.phone.navy .cs-ready{background:#0d3553}
+body.phone.navy .cs-prog{background:#164566}
+body.phone.navy .cs-prog span{background:#ede6d6;color:#02253d}
+body.phone.navy .cs-doc{background:#0d3553}
+body.phone.navy .cs-style{color:#f2eee6}
+body.phone.navy .cs-style.on{border-color:#ede6d6}
+body.phone.navy .cs-pad{background:#0d3553;border:1px dashed rgba(255,255,255,.14)}
+body.phone.navy .cs-up{border:1px dashed rgba(255,255,255,.14)}
+/* from components/combobox.css */
+body.phone.navy .cbx-list{background:#0d3553}
+body.phone.navy .cbx-opt.is-active{background:#0d3553}
+body.phone.navy .cbx-group{background:#0d3553}
+body.phone.navy .cbx-now{background:#0d3553;color:rgba(235,235,245,.62)}
+/* from components/mobile-timer.css */
+@media (max-width:900px){body.phone.navy .mtimer-bar{background:#0d3553}}
+@media (max-width:900px){body.phone.navy .mtimer-sheet{background:#0d3553}}
+/* from components/rowmenu.css */
+body.phone.navy .rowmenu-btn:hover,body.phone.navy .rowmenu-btn[aria-expanded="true"]{background:#0d3553}
+body.phone.navy .rowmenu-btn:focus-visible{outline:3px solid rgba(255,255,255,.14)}
+body.phone.navy .rowmenu{background:#0d3553}
+body.phone.navy .rowmenu button:hover:not(:disabled),body.phone.navy .rowmenu button:focus-visible{background:#0d3553}
+/* from editor/editor.css */
+body.phone.navy .se{background:#0d3553}
+body.phone.navy .se-pages li{border-bottom:1px solid rgba(255,255,255,.14)}
+body.phone.navy .se-pages li[aria-current="true"]{background:#0d3553}
+body.phone.navy .se-pages .mv{background:#0d3553;color:#ede6d6;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .se-badge{color:#f2eee6;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .se-badge.live{background:#0d3553;color:#f2eee6;border-color:rgba(255,255,255,.14)}
+body.phone.navy .se-badge.chg{background:#0d3553;color:rgba(235,235,245,.62);border-color:rgba(255,255,255,.14)}
+/* from invoice-view/invoice-view.css */
+body.phone.navy .iv-top{background:#ede6d6;color:#02253d}
+body.phone.navy .iv-card{background:#0d3553}
+body.phone.navy .iv-btn{background:#ede6d6;color:#02253d}
+body.phone.navy .iv-btn.secondary{background:#0d3553;color:#ede6d6;border-color:rgba(255,255,255,.14)}
+body.phone.navy .iv-btn:focus-visible{outline:3px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-facts{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-facts dt{background:#0d3553}
+body.phone.navy .iv-lines th{background:#0d3553}
+body.phone.navy .iv-lines td{border-bottom:1px solid rgba(255,255,255,.14)}
+@media print{body.phone.navy{background:#02253d}}
+body.phone.navy .iv-thanks{background:#0d3553;color:#f2eee6;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-wire{background:#0d3553;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-wire dl>div{border-top:1px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-wire dt{color:rgba(235,235,245,.62)}
+body.phone.navy .iv-copy{background:#0d3553;color:#ede6d6;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-copy:focus-visible{outline:3px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-wire-warn{background:#0d3553;border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .iv-zelle-qr figcaption{color:rgba(235,235,245,.62)}
+body.phone.navy .iv-sample{background:#0d3553;border:1px solid rgba(255,255,255,.14)}
+/* from site-render/blocks.css */
+body.phone.navy .sr-top{background:#ede6d6;color:#02253d}
+body.phone.navy .sr-btn-light{background:#164566;color:#ede6d6 !important;outline:1px solid rgba(255,255,255,.14)}
+body.phone.navy .sr-btn-light:hover{background:#0d3553}
+body.phone.navy .sr-btn-line{outline:1px solid rgba(255,255,255,.14)}
+body.phone.navy .sr-menu-btn{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .sr-foot{background:#ede6d6}
+body.phone.navy .sr-bg-parchment a:not(.sr-btn-light){color:rgba(235,235,245,.62)}
+body.phone.navy .sr-plate{color:#ede6d6}
+body.phone.navy .sr-plate .sr-text.tone-muted{color:#f2eee6}
+body.phone.navy .sr-plate .sr-h2 i,body.phone.navy .sr-plate .sr-eyebrow{color:#f2eee6}
+body.phone.navy .sr-bg-parchment .sr-text.tone-muted{color:#f2eee6}
+body.phone.navy .sr-bg-parchment .sr-text strong,body.phone.navy .sr-plate .sr-text strong{color:#f2eee6}
+body.phone.navy .sr-bg-parchment .sr-feature p{color:#f2eee6}
+body.phone.navy .sr-ph{background:#0d3553;border:1px dashed rgba(255,255,255,.14)}
+body.phone.navy .sr-plate .sr-ph,body.phone.navy .sr-bg-parchment .sr-ph{background:#164566;color:#f2eee6}
+body.phone.navy .sr-plate .sr-fig figcaption,body.phone.navy .sr-bg-parchment .sr-fig figcaption{color:#f2eee6}
+body.phone.navy .sr-corners{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .sr-bg-olive .sr-corners{border-color:rgba(255,255,255,.14)}
+body.phone.navy .sr-bg-olive .sr-corners>span{border-color:rgba(255,255,255,.14)}
+body.phone.navy .sr-plate-head h2 i{color:#f2eee6}
+body.phone.navy .sr-plate-ctrl button.dark{background:#ede6d6}
+body.phone.navy .sr-count .bar{background:#ede6d6;color:#02253d}
+body.phone.navy .sr-count .dim{color:#f2eee6}
+body.phone.navy .sr-cat{color:rgba(235,235,245,.62)}
+body.phone.navy .sr-blurb{color:#f2eee6}
+body.phone.navy .sr-more{color:#ede6d6 !important}
+body.phone.navy .sr-numeral span{border:1px solid rgba(255,255,255,.14)}
+body.phone.navy .sr-form input,body.phone.navy .sr-form select,body.phone.navy .sr-form textarea{border-bottom:1px solid rgba(255,255,255,.14)}
+body.phone.navy .sr-bg-parchment .sr-form input,body.phone.navy .sr-bg-parchment .sr-form select,body.phone.navy .sr-bg-parchment .sr-form textarea,body.phone.navy .sr-plate .sr-form input,body.phone.navy .sr-plate .sr-form select,body.phone.navy .sr-plate .sr-form textarea{color:#ede6d6}
+body.phone.navy .sr-form option{color:#f2eee6}
+/* from staff/ask.css */
+body.phone.navy .ask-sugg button{background:rgba(255,255,255,0.128)}
+body.phone.navy .ask-msg.user{background:#ede6d6;color:#02253d}
+body.phone.navy .ask-msg.assistant{background:#0d3553}
+body.phone.navy .ask-msg.err{color:#f2eee6;border-color:rgba(255,255,255,.14)}
+body.phone.navy .ask-msg code{background:rgba(255,255,255,0.128)}
+body.phone.navy .ask-bar{background:#0d3553}
+body.phone.navy .ask-go{background:#ede6d6;color:#02253d}
+body.phone.navy .ask-new{background:rgba(255,255,255,0.128)}
+body.phone.navy .ask-fab{background:#ede6d6;color:#02253d}
+body.phone.navy .ask-pop-head{background:#0d3553}
+body.phone.navy .ask-x{background:rgba(255,255,255,0.128)}
+/* from staff/time-totals.css */
+body.phone.navy .tt-seg{background:rgba(255,255,255,0.128)}
+body.phone.navy .tt-seg button[aria-pressed="true"]{background:#0d3553}
+body.phone.navy .tt-big{color:#ede6d6}
+body.phone.navy .tt-bar span{background:#ede6d6;color:#02253d}
 /* ---- hand-tuned ---- */
 body.phone.navy .mapp-head{background:#02253d !important;color:#ede6d6;box-shadow:0 1px 0 rgba(255,255,255,.08)}
 body.phone.navy .mapp-pill{background:rgba(22,69,102,.92);box-shadow:0 8px 28px rgba(0,0,0,.45),inset 0 0 0 .5px rgba(255,255,255,.12)}
@@ -567,3 +688,9 @@ body.phone.navy .cbx-list{background:#164566 !important;border-color:rgba(255,25
 body.phone.navy .cbx-opt{color:#f2eee6 !important}
 body.phone.navy .cbx-opt.is-active{background:rgba(255,255,255,.1) !important}
 body.phone.navy .cbx-empty,body.phone.navy .cbx-group{color:rgba(235,235,245,.62) !important}
+body.phone.navy .cvp-seg button[aria-pressed="true"]{background:#2a5d82 !important;box-shadow:0 2px 6px rgba(0,0,0,.35) !important}
+body.phone.navy .ask-intro,body.phone.navy .ask-intro p{color:rgba(235,235,245,.72) !important}
+body.phone.navy .ask-bar textarea::placeholder,body.phone.navy input::placeholder,body.phone.navy textarea::placeholder{color:rgba(235,235,245,.45) !important}
+body.phone.navy .ask-bar textarea{color:#f2eee6 !important}
+body.phone.navy [style*="background: rgb(255, 255, 255)"],body.phone.navy [style*="background: white"],body.phone.navy [style*="background: rgb(246, 245, 242)"],body.phone.navy [style*="background: rgb(246, 248, 251)"],body.phone.navy [style*="background-color: rgb(255, 255, 255)"]{background:#0d3553 !important;color:#f2eee6 !important}
+body.phone.navy [style*="color: rgb(2, 37, 61)"]:not(.tag){color:#ede6d6 !important}
