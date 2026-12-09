@@ -692,5 +692,6 @@ body.phone.navy .cvp-seg button[aria-pressed="true"]{background:#2a5d82 !importa
 body.phone.navy .ask-intro,body.phone.navy .ask-intro p{color:rgba(235,235,245,.72) !important}
 body.phone.navy .ask-bar textarea::placeholder,body.phone.navy input::placeholder,body.phone.navy textarea::placeholder{color:rgba(235,235,245,.45) !important}
 body.phone.navy .ask-bar textarea{color:#f2eee6 !important}
+body.phone.navy .mapp-pill .mapp-fab .ic{background:#ede6d6 !important;color:#02253d !important}
 body.phone.navy [style*="background: rgb(255, 255, 255)"],body.phone.navy [style*="background: white"],body.phone.navy [style*="background: rgb(246, 245, 242)"],body.phone.navy [style*="background: rgb(246, 248, 251)"],body.phone.navy [style*="background-color: rgb(255, 255, 255)"]{background:#0d3553 !important;color:#f2eee6 !important}
 body.phone.navy [style*="color: rgb(2, 37, 61)"]:not(.tag){color:#ede6d6 !important}
