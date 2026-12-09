@@ -879,26 +879,9 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
     <CanDrag.Provider value={true}>
     <section className={'card pad stack' + (phone ? ' cv-phone' : '')} aria-labelledby="mc-h">
       {phone && <>
-        {/* one row: title with its arrows on the left; who and the calendar filter on the right */}
-        <div className="cvp-title cvp-one">
-          <div className="cvp-tt">
-            <div className="cvp-h2row">
-              <h2 id="mc-h">{view === 'month' ? month.toLocaleDateString('en-US', { month: 'long' })
-                : day0k === today ? 'Today' : day0.toLocaleDateString('en-US', { weekday: 'long' })}</h2>
-              <span className="cvp-nav">
-            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Previous month' : 'Previous week'} onClick={() => shift(-1)}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
-            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Next month' : 'Next week'} onClick={() => shift(1)}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-          </span>
-            </div>
-            <p>{view === 'month' ? month.getFullYear() : day0.toLocaleDateString('en-US', day0k === today ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' })}
-              {(view === 'month' ? month.getMonth() !== new Date().getMonth() || month.getFullYear() !== new Date().getFullYear() : day0k !== today) &&
-              <button type="button" className="cvp-today" onClick={() => setCursor(new Date())}>Today</button>}
-            </p>
-          </div>
-          <span className="cvp-acts">
-            <label className="cvp-who">
+        {/* one row: who on the left, ‹ title and date › in the middle, the calendar filter on the right */}
+        <div className="cvp-one">
+          <span className="cvp-l"><label className="cvp-who">
             <span className="sr">Show calendar for</span>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2" /><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6" /><circle cx="17" cy="9" r="2.6" /><path d="M16 14.6c2.3.1 4 1.5 4.5 4.4" /></svg>
             <select value={who} onChange={(e) => setWho(e.target.value)}>
@@ -906,10 +889,21 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
               {order.map((p) => <option key={p.id} value={p.id}>{p.id === me ? 'Me' : firstName(p)}</option>)}
             </select>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-            </label>
-            <button type="button" className="cvp-ib" aria-label="Calendars to show" aria-haspopup="dialog" onClick={(e) => setCalsOpen(e.currentTarget.getBoundingClientRect())}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg></button>
-          </span>
+            </label></span>
+          <div className="cvp-mid">
+            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Previous month' : 'Previous week'} onClick={() => shift(-1)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+            <div className="cvp-tt"><h2 id="mc-h">{view === 'month' ? month.toLocaleDateString('en-US', { month: 'long' })
+                : day0k === today ? 'Today' : day0.toLocaleDateString('en-US', { weekday: 'long' })}</h2>
+              <p>{view === 'month' ? month.getFullYear() : day0.toLocaleDateString('en-US', day0k === today ? { weekday: 'long', month: 'long', day: 'numeric' } : { month: 'long', day: 'numeric', year: 'numeric' })}
+              {(view === 'month' ? month.getMonth() !== new Date().getMonth() || month.getFullYear() !== new Date().getFullYear() : day0k !== today) &&
+              <button type="button" className="cvp-today" onClick={() => setCursor(new Date())}>Today</button>}
+            </p></div>
+            <button type="button" className="cvp-ib" aria-label={view === 'month' ? 'Next month' : 'Next week'} onClick={() => shift(1)}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+          </div>
+          <span className="cvp-r"><button type="button" className="cvp-ib" aria-label="Calendars to show" aria-haspopup="dialog" onClick={(e) => setCalsOpen(e.currentTarget.getBoundingClientRect())}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" /></svg></button></span>
         </div>
         {view !== 'month' && <div className="cvp-week" role="group" aria-label="Pick a day this week"
           onTouchStart={(e) => { swipe.current = e.touches[0].clientX }}

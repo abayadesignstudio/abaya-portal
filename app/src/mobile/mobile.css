@@ -465,15 +465,17 @@ body.phone .mapp-pill,.mapp-pill{align-items:center;padding:6px 8px}
 /* segmented controls: the selected segment sits evenly inset (2px) on every side */
 body.phone .cvp-seg,body.phone .m-pages .cvp-seg{height:36px;padding:2px;align-items:stretch}
 body.phone .cvp-seg button{padding:0 4px;min-height:0;height:100%;margin:0;line-height:1;display:flex;align-items:center;justify-content:center}
-/* calendar header: title + arrows, who + filter, on one line */
-.cvp-one{align-items:flex-start;gap:6px}
-.cvp-tt{min-width:0}
-.cvp-h2row{display:flex;align-items:center;gap:2px}
-.cvp-one h2{font-size:28px !important;line-height:34px !important;white-space:nowrap}
-.cvp-one .cvp-nav{gap:0;margin-left:2px}
-.cvp-one .cvp-nav .cvp-ib{width:32px;height:34px}
-.cvp-one p{display:flex;align-items:center;gap:8px;white-space:nowrap}
-.cvp-one .cvp-today{padding:2px 10px;font-size:13px;font-weight:600;min-height:24px;border-radius:999px;background:rgba(118,118,128,.2)}
-.cvp-one .cvp-acts{flex:none;gap:0;margin-top:-2px}
-.cvp-one .cvp-who{font-size:15px;min-height:40px;gap:3px}
-.cvp-one .cvp-who>svg:first-of-type{display:none}
+/* calendar header: who | ‹ title + date › | filter, on one line */
+.cvp-one{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:4px;min-height:56px}
+.cvp-l{justify-self:start;min-width:0}.cvp-r{justify-self:end}
+.cvp-mid{display:flex;align-items:center;gap:2px}
+.cvp-mid .cvp-ib{width:32px;height:44px}
+.cvp-tt{text-align:center;min-width:0}
+.cvp-one h2{margin:0;font-size:22px;line-height:28px;font-weight:700;white-space:nowrap}
+.cvp-one p{margin:0;display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;line-height:18px;white-space:nowrap}
+.cvp-one .cvp-today{padding:1px 8px;font-size:12px;font-weight:600;min-height:20px;border-radius:999px;background:rgba(118,118,128,.2)}
+.cvp-one .cvp-who{font-size:15px;min-height:44px;gap:4px;max-width:100%}
+.cvp-one .cvp-who select{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cvp-one .cvp-who{font-size:14px;gap:3px}
+.cvp-one .cvp-who>svg:last-of-type{display:none}
+.cvp-mid .cvp-ib{width:28px}
