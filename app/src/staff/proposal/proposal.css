@@ -1,0 +1,51 @@
+/* Proposal editor. Page geometry is in CSS px at 96 px/in: 816 × 1056 = US Letter. */
+.pp-wrap{min-height:100vh;min-height:100dvh;background:oklch(94% 0.005 250);padding:0 16px 80px}
+.pp-start{max-width:720px;margin:0 auto;padding-top:32px}
+.pp-choices{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.pp-bar{position:sticky;top:0;z-index:30;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;background:oklch(94% 0.005 250);border-bottom:1px solid rgb(0 0 0 / .12)}
+.pp-title{font:600 16px/1.2 inherit;border:1px solid transparent;border-radius:8px;padding:8px 10px;background:transparent;min-width:220px;min-height:44px}
+.pp-title:hover,.pp-title:focus{border-color:rgb(0 0 0 / .18);background:#fff}
+.pp-saved{font-size:12px;color:#667085}.pp-saved.unsaved{color:#b54708}
+.pp-gap{flex:1}
+.pp-zoom{display:flex;align-items:center;gap:6px;font-size:12px;color:#475467}
+.pp-err{margin:8px 0}
+.pp-props{position:sticky;top:66px;z-index:29;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;margin:8px auto 0;max-width:1100px;background:#fff;border:1px solid rgb(0 0 0 / .12);border-radius:12px;box-shadow:0 4px 16px rgb(0 0 0 / .08)}
+.pp-props button,.pp-pagebar button{min-height:36px;padding:0 10px;border:1px solid rgb(0 0 0 / .14);border-radius:8px;background:#fff;font-size:13px;cursor:pointer}
+.pp-props button[aria-pressed="true"]{background:#02253d;color:#fff}
+.pp-props button.danger,.pp-pagebar button.danger{color:#b42318}
+.pp-props select{min-height:36px;border-radius:8px;border:1px solid rgb(0 0 0 / .14);padding:0 6px;font-size:13px}
+.pp-props label{display:flex;align-items:center;gap:6px;font-size:12px;color:#475467}
+.pp-sw{width:28px;min-width:28px;padding:0!important;border:1px solid rgb(0 0 0 / .2)!important}
+.pp-sep{width:1px;height:24px;background:rgb(0 0 0 / .12)}
+.pp-pos{font-size:11px;color:#667085;margin-left:auto;font-variant-numeric:tabular-nums}
+.pp-pages{display:flex;flex-direction:column;align-items:center;gap:28px;padding-top:20px}
+.pp-pagebar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;font-size:12px;color:#475467}
+.pp-pagebar span{margin-right:auto;font-weight:600}
+.pp-scale{position:relative;box-shadow:0 2px 14px rgb(0 0 0 / .14);background:#fff}
+.pp-page{position:absolute;left:0;top:0;width:816px;height:1056px;transform-origin:0 0;overflow:hidden;background:#fbf9f4}
+.pp-guides{position:absolute;inset:48px;border:1px dashed rgb(2 37 61 / .14);pointer-events:none;z-index:0}
+.pp-block{position:absolute;box-sizing:border-box;cursor:move;touch-action:none}
+.pp-block.locked{cursor:default}
+.pp-block.sel{outline:1.5px solid #2e6edb;outline-offset:1px}
+.pp-block.editing{cursor:text;outline:2px solid #2e6edb}
+.pp-text{outline:none;min-height:inherit}
+.pp-text p{margin-top:0}
+.pp-block img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none;user-select:none}
+.pp-imgph{width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.pp-imgph span{font:12px Lato,sans-serif;color:#667085;background:rgb(255 255 255 / .8);padding:4px 8px;border-radius:6px}
+.pp-h{position:absolute;width:12px;height:12px;background:#fff;border:1.5px solid #2e6edb;border-radius:3px;z-index:2}
+.pp-h.r{right:-7px;top:calc(50% - 6px);cursor:ew-resize}
+.pp-h.b{bottom:-7px;left:calc(50% - 6px);cursor:ns-resize}
+.pp-h.rb{right:-7px;bottom:-7px;cursor:nwse-resize}
+@media print{
+  @page{size:letter;margin:0}
+  html,body{background:#fff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body *{visibility:hidden}
+  .pp-pages,.pp-pages *{visibility:visible}
+  .pp-pages{position:absolute;left:0;top:0;padding:0;gap:0;display:block}
+  .pp-pagebar,.pp-guides,.pp-h,.pp-imgph span{display:none!important}
+  .pp-pagewrap{width:8.5in!important}
+  .pp-scale{width:8.5in!important;height:11in!important;box-shadow:none;break-after:page;overflow:hidden}
+  .pp-page{transform:none!important}
+  .pp-block.sel,.pp-block.editing{outline:none}
+}

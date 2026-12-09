@@ -423,6 +423,7 @@ export default function AgreementEditor() {
           <div className="ag-tool">
             <span className="l">Export</span>
             <button type="button" className="btn secondary" onClick={printPdf}>Download PDF</button>
+            <Link className="btn secondary" to={`/proposals/${row.id}/proposal`}>Proposal…</Link>
             <button type="button" className="btn secondary" onClick={() => patchUi({ fillable: !ui.fillable })} aria-expanded={ui.fillable}>Make fillable…</button>
             {ui.fillable && <FillablePanel onClose={() => patchUi({ fillable: false })} measure={measureFinal} />}
           </div>

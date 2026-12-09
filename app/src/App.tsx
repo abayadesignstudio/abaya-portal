@@ -16,6 +16,7 @@ import Invoices from './staff/Invoices'
 import InvoiceBuilder from './staff/InvoiceBuilder'
 import Proposals from './staff/Proposals'
 import AgreementEditor from './staff/AgreementEditor'
+import ProposalEditor from './staff/proposal/ProposalEditor'
 import ClientUpdates from './staff/ClientUpdates'
 import Bills from './staff/Bills'
 import Expenses from './staff/Expenses'
@@ -71,6 +72,7 @@ function Gate() {
         <Route path="account" element={<Account />} />
         <Route path="proposals" element={<Proposals />} />
         <Route path="proposals/:id" element={<AgreementEditor />} />
+        <Route path="proposals/:id/proposal" element={<ProposalEditor />} />
         <Route path="notifications" element={<ClientUpdates />} />
         <Route path="client-updates" element={<Navigate to="/notifications" />} />
         <Route path="bills" element={<Bills />} />
