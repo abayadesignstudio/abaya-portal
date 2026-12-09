@@ -7,7 +7,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent / 'app' / 'src'
 FILES = ['styles.css', 'mobile/mobile.css', 'staff/home.css', 'staff/time-mobile.css', 'staff/fee-tri.css', 'staff/invoices.css',
          'staff/budget.css', 'staff/admin.css', 'staff/gantt.css', 'staff/agreement.css', 'staff/client-portal.css']
 # every other stylesheet too (new screens are covered without editing this list); the theme itself is skipped
-FILES += sorted(str(p.relative_to(ROOT)) for p in ROOT.rglob('*.css') if str(p.relative_to(ROOT)) not in FILES and p.name != 'navy.css')
+FILES += sorted(str(p.relative_to(ROOT)) for p in ROOT.rglob('*.css') if str(p.relative_to(ROOT)) not in FILES and p.name not in ('navy.css', 'ios-form.css'))
 PAGE, SURF, SURF2, TEXT, MUTED, LINE, CREAM, NAVY = '#02253d', '#0d3553', '#164566', '#f2eee6', 'rgba(235,235,245,.62)', 'rgba(255,255,255,.14)', '#ede6d6', '#02253d'
 PAGE_SEL = re.compile(r'^(html|body|\.mapp|\.mapp-cal|\.cv-phone)$')
 

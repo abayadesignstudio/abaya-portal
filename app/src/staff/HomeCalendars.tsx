@@ -8,6 +8,7 @@ import { isoDate, parseDate } from './workload'
 import Avatar from '../components/Avatar'
 import MarkIcon, { type MarkKind } from '../components/MarkIcon'
 import RowMenu from '../components/RowMenu'
+import { isPhone, IosSheet, IosNav, IosGroup, IosRow, IosSwitch, IosSegments, IosProjectRow } from '../components/IosForm'
 
 // Tasks and shared schedules on the home page.
 //  - Tasks: one person each; checking one off crosses it out (it stays on the calendar, like Google Calendar).
@@ -288,7 +289,15 @@ function GEventItem({ e, people, project, onOpen }: { e: GM; people: Person[]; m
 }
 
 /** A floating card next to what was clicked, like Google Calendar's quick view. Esc or a click outside closes it. */
-function Pop({ anchor, label, onClose, children }: { anchor: DOMRect; label: string; onClose: () => void; children: React.ReactNode }) {
+function Pop(props: { anchor: DOMRect; label: string; onClose: () => void; children: React.ReactNode; form?: boolean }) {
+  // phone: a sheet from the bottom, like iOS. A form brings its own Cancel / Add header; anything else gets Done.
+  if (isPhone()) return <IosSheet label={props.label} onClose={props.onClose}>
+    {props.form ? props.children : <><div className="ios-nav"><span /><h2>{props.label}</h2><button type="button" className="ios-navbtn strong" onClick={props.onClose}>Done</button></div>
+      <div className="ios-scroll"><div className="ios-plain">{props.children}</div></div></>}
+  </IosSheet>
+  return <PopCard {...props} />
+}
+function PopCard({ anchor, label, onClose, children }: { anchor: DOMRect; label: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
@@ -374,6 +383,47 @@ function QuickCreate({ me, admin, people, projects, day, connected, edit, linkPr
     onDone(f.assignee === me ? 'Task added.' : `Task added for ${firstName(people.find((p) => p.id === f.assignee))}.`, 'task')
   }
   const others = people.filter((p) => p.id !== me)
+  const KINDS: ['event' | 'task' | 'milestone' | 'deliverable', string][] = [['event', 'Event'], ['task', 'Task'], ['milestone', 'Milestone'], ['deliverable', 'Deliverable']]
+  if (isPhone()) return (
+    <form onSubmit={save}>
+      <IosNav title={edit ? 'Edit Event' : `New ${KINDS.find(([k]) => k === f.kind)![1]}`} onCancel={onCancel} done={edit ? 'Save' : 'Add'} busy={busy} disabled={f.kind === 'event' && !connected} />
+      {!edit && <IosSegments label="Type" value={f.kind} options={KINDS} onChange={(k) => { set('kind', k); setErr(null) }} />}
+      <div className="ios-scroll">
+        {f.kind === 'event' && !connected && <p className="ios-note">Events are saved in your Google Calendar. <a href="#/account">Connect Google on My account</a> first.</p>}
+        <IosGroup>
+          <input className="ios-in" aria-label="Title" placeholder="Title" value={f.title} onChange={(e) => set('title', e.target.value)} />
+          {!projectMark && <textarea className="ios-in" aria-label="Notes" placeholder="Notes" value={f.notes} onChange={(e) => set('notes', e.target.value)} />}
+        </IosGroup>
+        {f.kind === 'event' ? <>
+          <IosGroup>
+            <IosRow label="All-day"><IosSwitch label="All-day" checked={f.all_day} onChange={(v) => set('all_day', v)} /></IosRow>
+            <IosRow label="Starts" htmlFor="qc-d"><input id="qc-d" type="date" value={f.date} onChange={(e) => setF((o) => ({ ...o, date: e.target.value, end_date: o.end_date < e.target.value ? e.target.value : o.end_date }))} required />
+              {!f.all_day && <input type="time" aria-label="Start time" value={f.start_time} onChange={(e) => setStart(e.target.value)} required step={300} />}</IosRow>
+            <IosRow label="Ends" htmlFor="qc-e">{f.all_day ? <input id="qc-e" type="date" value={f.end_date} min={f.date} onChange={(e) => set('end_date', e.target.value)} />
+              : <input id="qc-e" type="time" value={f.end_time} onChange={(e) => set('end_time', e.target.value)} required step={300} />}</IosRow>
+          </IosGroup>
+          {others.length > 0 && <IosGroup label="Invite"><div className="ios-chips">
+            {others.map((p) => <label key={p.id} className={f.guests.includes(p.id) ? 'on' : ''}><input type="checkbox" checked={f.guests.includes(p.id)}
+              onChange={(e) => set('guests', e.target.checked ? [...f.guests, p.id] : f.guests.filter((g) => g !== p.id))} />{firstName(p)}</label>)}</div></IosGroup>}
+          <IosGroup label="Location"><div className="ios-loc"><LocationField value={f.location} onChange={(v) => set('location', v)} /></div></IosGroup>
+        </> : <IosGroup>
+          <IosRow label={f.kind === 'deliverable' ? 'Due' : 'Date'} htmlFor="qc-d"><input id="qc-d" type="date" value={f.date} onChange={(e) => set('date', e.target.value)} required /></IosRow>
+          {f.kind === 'task' && <IosRow label="Time" htmlFor="qc-t">{f.task_time && <input id="qc-t" type="time" value={f.task_time} onChange={(e) => set('task_time', e.target.value)} step={300} />}
+            <IosSwitch label="Set a time" checked={!!f.task_time} onChange={(v) => set('task_time', v ? (day === today ? nextHour() : '09:00') : '')} /></IosRow>}
+        </IosGroup>}
+        <IosGroup>
+          {f.kind === 'task' && <IosRow label="Assign to" htmlFor="qc-a"><select id="qc-a" value={f.assignee} onChange={(e) => set('assignee', e.target.value)} disabled={!admin}>
+            {(admin ? people : people.filter((p) => p.id === me)).map((p) => <option key={p.id} value={p.id}>{p.id === me ? 'Me' : nameOf(p)}</option>)}</select></IosRow>}
+          {f.kind === 'deliverable' && <IosRow label="Assign to" htmlFor="qc-a"><select id="qc-a" value={f.dl_assignee} onChange={(e) => set('dl_assignee', e.target.value)}>
+            <option value="">Nobody yet</option>{people.map((p) => <option key={p.id} value={p.id}>{p.id === me ? 'Me' : nameOf(p)}</option>)}</select></IosRow>}
+          <IosProjectRow projects={projects} value={f.project_id} required={projectMark} onChange={(id) => setF((o) => ({ ...o, project_id: id, phase_id: '' }))} />
+          {projectMark && f.project_id && <IosRow label="Phase" htmlFor="qc-ph"><select id="qc-ph" value={f.phase_id} onChange={(e) => set('phase_id', e.target.value)}>
+            <option value="">None</option>{sortPhases(phases.data ?? []).map((ph) => <option key={ph.id} value={ph.id}>{ph.code} · {phaseLabel(ph)}</option>)}</select></IosRow>}
+        </IosGroup>
+        {err && <p className="ios-err" role="alert">{err.msg}{err.code === 'reconnect' || err.code === 'not_connected' ? <> <a href="#/account">Open My account</a></> : null}</p>}
+      </div>
+    </form>
+  )
   return (
     <form onSubmit={save} className="qp-form">
       <input className="qp-title" aria-label="Title" placeholder="Add title" autoFocus value={f.title} onChange={(e) => set('title', e.target.value)} />
@@ -525,6 +575,28 @@ export function AddTask({ me, admin, people, projects, day, edit, onDone, onCanc
     syncTask((data as { id: string }).id, 'upsert'); calendarChanged('tasks')
     onDone(f.assignee === me ? 'Task added.' : `Task added for ${firstName(who)}.`)
   }
+  if (isPhone()) return (
+    <form onSubmit={save}>
+      <IosNav title={edit ? 'Edit Task' : 'New Task'} onCancel={onCancel} done={edit ? 'Save' : 'Add'} busy={busy} />
+      <div className="ios-scroll">
+        <IosGroup>
+          <input className="ios-in" aria-label="Task" placeholder="Title" value={f.title} onChange={set('title')} />
+          <textarea className="ios-in" aria-label="Notes" placeholder="Notes" value={f.notes} onChange={set('notes')} />
+        </IosGroup>
+        <IosGroup>
+          <IosRow label="Date" htmlFor="tk-d"><input id="tk-d" type="date" required value={f.due_on} onChange={set('due_on')} /></IosRow>
+          <IosRow label="Time" htmlFor="tk-tm">{f.due_time && <input id="tk-tm" type="time" value={f.due_time} onChange={set('due_time')} />}
+            <IosSwitch label="Set a time" checked={!!f.due_time} onChange={(v) => setF({ ...f, due_time: v ? '09:00' : '' })} /></IosRow>
+        </IosGroup>
+        <IosGroup>
+          <IosRow label="Assign to" htmlFor="tk-a"><select id="tk-a" value={f.assignee} onChange={set('assignee')} disabled={!admin}>
+            {(admin ? people : people.filter((p) => p.id === f.assignee)).map((p) => <option key={p.id} value={p.id}>{p.id === me ? 'Me' : nameOf(p)}</option>)}</select></IosRow>
+          <IosProjectRow projects={projects} value={f.project_id} onChange={(id) => setF({ ...f, project_id: id })} />
+        </IosGroup>
+        {err && <p className="ios-err" role="alert">{err}</p>}
+      </div>
+    </form>
+  )
   return (
     <form onSubmit={save} className="tk-form">
       <div style={{ gridColumn: '1 / -1' }}><label className="l" htmlFor="tk-t">Task</label>
@@ -916,14 +988,14 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
             </div>)
         })}
       </div></div>}
-      {open && <Pop key={open.kind + ('ev' in open ? open.ev.key : 'task' in open ? open.task.id : open.day)} anchor={open.anchor} onClose={close}
+      {open && <Pop key={open.kind + ('ev' in open ? open.ev.key : 'task' in open ? open.task.id : open.day)} anchor={open.anchor} onClose={close} form={open.kind === 'new' || open.kind === 'edit' || open.kind === 'task'}
         label={open.kind === 'new' ? 'Create' : open.kind === 'task' ? 'Edit task' : open.kind === 'edit' ? 'Edit event' : 'Event details'}>
         {open.kind === 'new' && <QuickCreate me={me} admin={admin} people={people} projects={projects} day={open.day} connected={connected} onCancel={close} onDone={done} />}
         {open.kind === 'edit' && <QuickCreate me={me} admin={admin} people={people} projects={projects} day={open.ev.start.slice(0, 10)} connected={connected} edit={open.ev}
           linkProject={linkOf(open.ev.id) ? linkOf(open.ev.id)!.project_id : undefined} onCancel={close} onDone={done} />}
         {open.kind === 'event' && <EventView e={open.ev} me={me} people={people} projects={projects} project={projOf(open.ev)} link={linkOf(open.ev.id)}
           onEdit={() => setOpen({ ...open, kind: 'edit' })} onChanged={(m) => setMsg(m)} onClose={close} />}
-        {open.kind === 'task' && <div className="qp-form"><AddTask me={me} admin={admin} people={people} projects={projects} day={open.task.due_on} edit={open.task} onCancel={close} onDone={(m) => done(m)} /></div>}
+        {open.kind === 'task' && <div className={isPhone() ? 'ios-wrap' : 'qp-form'}><AddTask me={me} admin={admin} people={people} projects={projects} day={open.task.due_on} edit={open.task} onCancel={close} onDone={(m) => done(m)} /></div>}
       </Pop>}
     </section>
     </CanDrag.Provider>
@@ -1091,14 +1163,14 @@ export function TodayCard({ me, admin, people, projects }: { me: string; admin: 
         </div>)}
       </div>}
       {feed.data && !feed.data.me_connected && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Connect Google on <a href="#/account">My account</a> to see your meetings here.</p>}
-      {open && <Pop key={open.kind + ('ev' in open ? open.ev.key : 'task' in open ? open.task.id : open.day)} anchor={open.anchor} onClose={close}
+      {open && <Pop key={open.kind + ('ev' in open ? open.ev.key : 'task' in open ? open.task.id : open.day)} anchor={open.anchor} onClose={close} form={open.kind === 'new' || open.kind === 'edit' || open.kind === 'task'}
         label={open.kind === 'new' ? 'Create' : open.kind === 'task' ? 'Edit task' : open.kind === 'edit' ? 'Edit event' : 'Event details'}>
         {open.kind === 'new' && <QuickCreate me={me} admin={admin} people={people} projects={projects} day={open.day} connected={!!feed.data?.me_connected} onCancel={close} onDone={(m) => { close(); setMsg(m) }} />}
         {open.kind === 'edit' && <QuickCreate me={me} admin={admin} people={people} projects={projects} day={today} connected={!!feed.data?.me_connected} edit={open.ev}
           linkProject={linkOf(open.ev.id) ? linkOf(open.ev.id)!.project_id : undefined} onCancel={close} onDone={(m) => { close(); setMsg(m) }} />}
         {open.kind === 'event' && <EventView e={open.ev} me={me} people={people} projects={projects} project={projOf(open.ev)} link={linkOf(open.ev.id)}
           onEdit={() => setOpen({ ...open, kind: 'edit' })} onChanged={(m) => setMsg(m)} onClose={close} />}
-        {open.kind === 'task' && <div className="qp-form"><AddTask me={me} admin={admin} people={people} projects={projects} day={open.task.due_on} edit={open.task} onCancel={close} onDone={(m) => { close(); setMsg(m) }} /></div>}
+        {open.kind === 'task' && <div className={isPhone() ? 'ios-wrap' : 'qp-form'}><AddTask me={me} admin={admin} people={people} projects={projects} day={open.task.due_on} edit={open.task} onCancel={close} onDone={(m) => { close(); setMsg(m) }} /></div>}
       </Pop>}
     </section>
   )

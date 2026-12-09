@@ -1,0 +1,63 @@
+/* iPhone-style sheets and grouped forms (IosForm.tsx). Light values first, then the navy theme.
+   Kept out of scripts/navy-theme.py: its navy colours are set by hand at the end of this file. */
+.ios-scrim{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.4);animation:ios-fade .2s ease}
+.ios-scrim.top{z-index:95}
+.ios-sheet{--ios-bg:#f2f2f7;--ios-cell:#fff;--ios-text:#000;--ios-dim:rgba(60,60,67,.6);--ios-sep:rgba(60,60,67,.18);--ios-tint:#02253d;--ios-fill:rgba(118,118,128,.12);--ios-thumb:#fff;
+  position:fixed;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 12px);z-index:91;display:flex;flex-direction:column;background:var(--ios-bg);color:var(--ios-text);
+  border-radius:14px 14px 0 0;box-shadow:0 -8px 30px rgba(0,0,0,.25);font-family:-apple-system,'SF Pro Text',system-ui,sans-serif;font-size:17px;animation:ios-up .32s cubic-bezier(.2,.9,.3,1);overflow:hidden}
+.ios-sheet.top{z-index:96;top:calc(env(safe-area-inset-top) + 20px)}
+.ios-sheet form{display:flex;flex-direction:column;min-height:0;flex:1}
+@keyframes ios-up{from{transform:translateY(100%)}to{transform:none}}
+@keyframes ios-fade{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.ios-sheet,.ios-scrim{animation:none}}
+.ios-grab{flex:none;width:36px;height:5px;border-radius:3px;background:var(--ios-sep);margin:6px auto 0}
+.ios-nav{flex:none;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;min-height:44px;padding:2px 16px 0}
+.ios-nav h2{margin:0;font-size:17px;font-weight:600;color:var(--ios-text)}
+.ios-navbtn{justify-self:start;border:0;background:none;color:var(--ios-tint);font:inherit;font-size:17px;min-height:44px;padding:0;cursor:pointer}
+.ios-navbtn.strong{justify-self:end;font-weight:600}
+.ios-navbtn:disabled{opacity:.4}
+.ios-scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 16px calc(24px + env(safe-area-inset-bottom))}
+.ios-seg{display:grid;gap:0;margin:8px 16px 4px;padding:2px;height:32px;box-sizing:border-box;border-radius:9px;background:var(--ios-fill)}
+.ios-seg button{border:0;border-radius:7px;background:none;color:var(--ios-text);font:inherit;font-size:13px;font-weight:500;padding:0 2px;cursor:pointer}
+.ios-seg button[aria-pressed="true"]{background:var(--ios-thumb);font-weight:600;box-shadow:0 3px 8px rgba(0,0,0,.12),0 1px 1px rgba(0,0,0,.04)}
+.ios-sec{margin-top:24px}
+.ios-sec-h{margin:0 16px 6px;font-size:13px;font-weight:400;text-transform:uppercase;letter-spacing:.2px;color:var(--ios-dim)}
+.ios-group{background:var(--ios-cell);border-radius:10px;overflow:hidden}
+.ios-row{position:relative;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;padding:0 16px;border:0;background:none;color:var(--ios-text);font:inherit;font-size:17px;text-align:left}
+.ios-row+.ios-row::before,.ios-group>*+*::before{content:'';position:absolute;left:16px;right:0;top:0;height:.5px;background:var(--ios-sep)}
+.ios-group>*{position:relative}
+.ios-tap{cursor:pointer}.ios-tap:active{background:var(--ios-fill)}
+.ios-prow{min-height:52px}
+.ios-lab{flex:none;color:var(--ios-text)}
+.ios-val{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;color:var(--ios-dim)}
+.ios-ell{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ios-dim{color:var(--ios-dim)}
+.ios-chev{color:var(--ios-sep);font-size:22px;line-height:1;margin-left:2px}
+.ios-check{color:var(--ios-tint);flex:none}
+.ios-pill{flex:none;min-width:48px;text-align:center;font-size:13px;font-weight:700;letter-spacing:.2px;color:#fff;border-radius:6px;padding:3px 7px;line-height:1.2}
+.ios-sheet input.ios-in,.ios-sheet textarea.ios-in{width:100%;box-sizing:border-box;border:0 !important;background:none !important;box-shadow:none !important;color:var(--ios-text);font:inherit;font-size:17px;padding:11px 16px !important;outline:none;border-radius:0 !important;min-height:44px}
+.ios-sheet textarea.ios-in{min-height:88px;resize:none}
+.ios-sheet .ios-in::placeholder{color:var(--ios-dim)}
+.ios-val input[type=date],.ios-val input[type=time],.ios-val select{border:0 !important;background:var(--ios-fill) !important;box-shadow:none !important;color:var(--ios-text);font:inherit;font-size:17px;padding:6px 10px !important;border-radius:8px !important;min-height:34px;width:auto;max-width:100%;text-align:right;-webkit-appearance:none;appearance:none}
+.ios-val select{background:none !important;color:var(--ios-dim);padding-right:0 !important;direction:rtl}
+.ios-switch{flex:none;position:relative;width:51px;height:31px;border:0;border-radius:16px;background:rgba(120,120,128,.32);padding:0;cursor:pointer;transition:background .2s}
+.ios-switch span{position:absolute;left:2px;top:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.15);transition:transform .2s}
+.ios-switch.on{background:#34c759}.ios-switch.on span{transform:translateX(20px)}
+.ios-search{flex:none;display:flex;align-items:center;gap:6px;height:36px;margin:6px 16px 0;padding:0 8px;border-radius:10px;background:var(--ios-fill);color:var(--ios-dim)}
+.ios-search input{flex:1;min-width:0;border:0 !important;background:none !important;box-shadow:none !important;color:var(--ios-text);font:inherit;font-size:17px;outline:none;padding:0 !important;min-height:0}
+.ios-chips{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px}
+.ios-chips label{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:999px;background:var(--ios-fill);font-size:15px;cursor:pointer}
+.ios-chips label.on{background:var(--ios-tint);color:#fff}
+.ios-chips input{position:absolute;opacity:0;pointer-events:none}
+.ios-note{margin:12px 16px 0;font-size:13px;color:var(--ios-dim)}
+.ios-err{margin:16px 0 0;padding:10px 14px;border-radius:10px;background:rgba(255,59,48,.14);color:#ff3b30;font-size:15px}
+.ios-loc{padding:6px 16px}
+.ios-foot{display:flex;gap:10px;margin-top:24px}
+.ios-foot .btn{flex:1}
+/* navy theme */
+body.navy .ios-sheet{--ios-bg:#0a2e48;--ios-cell:#164566;--ios-text:#f2eee6;--ios-dim:rgba(235,235,245,.6);--ios-sep:rgba(255,255,255,.14);--ios-tint:#ede6d6;--ios-fill:rgba(118,118,128,.24);--ios-thumb:#3a5f7d}
+body.navy .ios-chips label.on{background:#ede6d6;color:#02253d}
+body.navy .ios-err{color:#ffb4ab}
+.ios-sheet .ios-wrap{display:flex;flex-direction:column;flex:1;min-height:0}
+.ios-plain{padding-top:8px}
+.ios-plain .qp-x{display:none}
