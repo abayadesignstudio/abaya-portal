@@ -54,6 +54,8 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
   const detail = loc.pathname !== '/'
   // iPhone app: the Time tab is drawn natively over this page (builds that say so); everything else stays web
   const [nativeTime, setNativeTime] = useState(false)
+  const [nativeCal, setNativeCal] = useState(false) // the app draws the Calendar tab itself (builds with NativeCalendar.swift)
+  const [calOverlay, setCalOverlay] = useState(false)
   const [wantTrip, setWantTrip] = useState(false)
   const headRef = useRef<HTMLElement>(null), navRef = useRef<HTMLElement>(null)
   // phone styling (also reaches pop-ups rendered outside the app, e.g. the calendar's quick-add);
@@ -79,13 +81,16 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
   useEffect(() => {
     exposeNativeAuth(async () => (await supabase.auth.getSession()).data.session)
     return onNative((m) => {
-      if (m.type === 'caps' && m.nativeTime) setNativeTime(true)
+      if (m.type === 'caps') { if (m.nativeTime) setNativeTime(true); if (m.nativeCal) setNativeCal(true) }
+      else if (m.type === 'calNav' && m.id) nav(`/projects/${m.id}`)
       else if (m.type === 'editCard' && m.card) setSheet({ edit: m.card as Card })
       else if (m.type === 'openSheet' && m.sheet === 'totals') nav('/time/totals')
       else if (m.type === 'openSheet' && (m.sheet === 'manual' || m.sheet === 'timer' || m.sheet === 'expense' || m.sheet === 'note')) setSheet(m.sheet)
     })
   }, [])
   const showNative = nativeTime && !detail && tab === 'time' && !sheet
+  const showNativeCal = nativeCal && !detail && tab === 'calendar' && !sheet && !calOverlay
+  useEffect(() => { const on = (e: Event) => setCalOverlay(!!(e as CustomEvent).detail); window.addEventListener('abaya:cal-overlay', on); return () => window.removeEventListener('abaya:cal-overlay', on) }, [])
   const [calSeen, setCalSeen] = useState(tab === 'calendar')
   // M15: an error message that appears also buzzes the phone (the message itself shakes, in CSS)
   useEffect(() => {
@@ -98,13 +103,14 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
   const barRef = useRef<HTMLDivElement & HTMLButtonElement>(null)
   useEffect(() => {
     if (!nativeTime) return
-    const post = () => toNative({ type: 'nativeTime', show: showNative,
-      top: Math.round(headRef.current?.getBoundingClientRect().bottom ?? 0),
-      bottom: Math.round(window.innerHeight - Math.min(navRef.current?.getBoundingClientRect().top ?? window.innerHeight, (barRef.current?.getBoundingClientRect().top ?? window.innerHeight) - 8)) })
+    const post = () => { const box = { top: Math.round(headRef.current?.getBoundingClientRect().bottom ?? 0),
+      bottom: Math.round(window.innerHeight - Math.min(navRef.current?.getBoundingClientRect().top ?? window.innerHeight, (barRef.current?.getBoundingClientRect().top ?? window.innerHeight) - 8)) }
+      toNative({ type: 'nativeTime', show: showNative, ...box })
+      if (nativeCal) toNative({ type: 'nativeCal', show: showNativeCal, ...box }) }
     post(); const t = setTimeout(post, 300)
     window.addEventListener('resize', post)
     return () => { clearTimeout(t); window.removeEventListener('resize', post) }
-  }, [nativeTime, showNative, !!api.running, field.rec.on, field.gps.on])
+  }, [nativeTime, nativeCal, showNative, showNativeCal, !!api.running, field.rec.on, field.gps.on])
   // the GPS trip belongs to the timer's task: ending the timer ends the trip (its sheet then opens)
   const stopAll = async () => { const ok = await api.stop(); if (ok && field.gps.on) field.stopTrip(); return ok }
   useEffect(() => { document.body.style.overflow = sheet ? 'hidden' : ''; return () => { document.body.style.overflow = '' } }, [sheet])
@@ -124,7 +130,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       </header>
       <main className="mapp-main">
         {/* the calendar stays loaded once opened, so coming back to it is instant */}
-        {calSeen && <div hidden={!!detail || tab !== 'calendar'}><CalendarScreen me={me} admin={profile!.role === 'admin'} /></div>}
+        {calSeen && <div hidden={!!detail || tab !== 'calendar'}><CalendarScreen me={me} admin={profile!.role === 'admin'} native={nativeCal} /></div>}
         {detail ? <div className="mapp-detail"><Outlet /></div>
           : tab === 'calendar' ? null
           : tab === 'time' ? (showNative ? <div aria-hidden="true" /> : <TimeScreen api={api} me={me} onEdit={(c) => setSheet({ edit: c })} />)
@@ -536,10 +542,10 @@ function NoteForm({ me, api, onDone }: { me: string; api: TimerApi; onDone: () =
 
 // ---------------------------------------------------------------- calendar
 /** Calendar: my days as stacked cards (meetings, tasks, milestones, deliverables), same data and filters as Home. */
-function CalendarScreen({ me, admin }: { me: string; admin: boolean }) {
+function CalendarScreen({ me, admin, native }: { me: string; admin: boolean; native?: boolean }) {
   const staff = useStaff()
   const projects = useLoad(async () => must(await supabase.from('projects').select('id, number, name, sector').in('status', ['active', 'paused']).order('number', { ascending: false })) as { id: string; number: string; name: string; sector: string | null }[], [], 'cal-projects')
-  return <div className="mapp-cal"><MonthCalendar me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} phone /></div>
+  return <div className="mapp-cal"><MonthCalendar me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} phone native={native} /></div>
 }
 
 // ---------------------------------------------------------------- icons

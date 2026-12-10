@@ -8,6 +8,7 @@ import { isoDate, parseDate } from './workload'
 import Avatar from '../components/Avatar'
 import MarkIcon, { type MarkKind } from '../components/MarkIcon'
 import RowMenu from '../components/RowMenu'
+import { onNative, toNative } from '../lib/native'
 import { isPhone, IosSheet, IosNav, IosGroup, IosRow, IosSwitch, IosSegments, IosProjectRow } from '../components/IosForm'
 
 // Tasks and shared schedules on the home page.
@@ -706,7 +707,9 @@ type Open = { kind: 'new'; day: string } | { kind: 'task'; task: Task } | { kind
 
 /** Home: month calendar of everyone's tasks and Google meetings, shown as "Name: item", filterable by person.
  *  Works like Google Calendar: click an empty spot on a day to add an event or a task; click an item for details. */
-export function MonthCalendar({ me, admin, people, projects, phone }: { me: string; admin: boolean; people: Person[]; projects: Proj[]; phone?: boolean }) {
+/** native: the iPhone app draws the calendar itself. This component then stays underneath as the data layer (it sends the
+ *  app a snapshot of the days and carries out what the app asks) and still owns the add/edit sheets. */
+export function MonthCalendar({ me, admin, people, projects, phone, native }: { me: string; admin: boolean; people: Person[]; projects: Proj[]; phone?: boolean; native?: boolean }) {
   // Google Calendar-style views; the choice is remembered on this device
   const [savedView, setViewRaw] = useState<View>(() => { try { const v = localStorage.getItem('abaya:cal-view'); return (VIEWS.some(([k]) => k === v) ? v : 'month') as View } catch { return 'month' } })
   // phone: List (grouped days) / Day (timeline) / Month (compact grid + that day), remembered on this device
@@ -739,8 +742,9 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
     return () => window.removeEventListener('abaya:cal-new', go)
   })
   const day0 = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())
-  const start = view === 'month' ? addDays(month, -month.getDay()) : view === 'week' || phone ? addDays(day0, -day0.getDay()) : day0 // Sunday-first weeks (phone: from the week strip's Sunday)
-  const span = view === 'month' ? 42 : view === 'week' ? 7 * weeks : phone ? 35 : view === 'day' ? 1 : SCHEDULE_DAYS
+  // native app: one wide range (the month grid plus five weeks past it), so List, Day and Month switch without waiting
+  const start = native || view === 'month' ? addDays(month, -month.getDay()) : view === 'week' || phone ? addDays(day0, -day0.getDay()) : day0 // Sunday-first weeks (phone: from the week strip's Sunday)
+  const span = native ? 77 : view === 'month' ? 42 : view === 'week' ? 7 * weeks : phone ? 35 : view === 'day' ? 1 : SCHEDULE_DAYS
   const cells = useMemo(() => Array.from({ length: span }, (_, i) => addDays(start, i)), [start.getTime(), span]) // eslint-disable-line react-hooks/exhaustive-deps
   const from = isoDate(cells[0]), to = isoDate(cells[span - 1])
   const tasks = useTasks(from, to)
@@ -859,6 +863,62 @@ export function MonthCalendar({ me, admin, people, projects, phone }: { me: stri
   const busyOn = (k: string) => { const x = itemsFor(k); return x.bills.length + x.marks.length + x.evs.length + x.gAll.length + x.gTimed.length + x.tAll.length + x.tTimed.length > 0 }
   const day0k = isoDate(day0)
   const swipe = useRef<number | null>(null)
+
+  // ---- native calendar (iPhone app) -------------------------------------------------------------
+  const sent = useRef('')
+  useEffect(() => { // after every render: send the app a snapshot when anything it shows has changed
+    if (!native) return
+    const P = (p?: { number: string; name: string; sector?: string | null } | null) => (p ? { pn: p.number, pname: p.name, pc: sectorColor(p.sector) } : {})
+    const first = (ids: (string | null | undefined)[]) => ids.filter(Boolean).map((id) => firstName(people.find((x) => x.id === id)))
+    const task = (t: Task) => ({ id: 't:' + t.id, kind: 'task', title: t.title, day: t.due_on, at: t.due_time ? t.due_time.slice(0, 5) : null, done: !!t.done_at, canToggle: true, canEdit: true,
+      color: colorOf(t.assignee, people) ?? (t.projects ? sectorColor(t.projects.sector) : '#9aa4b2'), who: first([t.assignee]), notes: t.notes ?? '', projectId: t.project_id, ...P(t.projects) })
+    const days = cells.map((d) => { const k = isoDate(d), x = itemsFor(k)
+      const g = (e: GM) => { const pr = projOf(e), s = new Date(e.start), en = new Date(e.end)
+        return { id: 'g:' + e.key, kind: 'event', title: e.title, day: k, at: e.all_day || isoDate(s) < k ? null : hhmm(e.start), end: e.all_day ? null : isoDate(en) > k ? '24:00' : hhmm(e.end), done: false, canToggle: false, canEdit: e.can_edit,
+          color: ownerColor(e, people) ?? (pr ? sectorColor(pr.sector) : '#9aa4b2'), tag: e.personal ?? null, who: first(e.people), when: whenText(e), location: e.location ?? '', link: e.link ?? '', projectId: pr?.id ?? null, ...P(pr) } }
+      const timed = [...x.gTimed.map(g), ...x.tTimed.map(task)].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
+      return { k, items: [
+        ...x.bills.map((b) => ({ id: 'b:' + b.id, kind: 'bill', title: `${b.name} · ${money(b.amount)}`, day: k, at: null, done: !!b.paid_on, canToggle: false, canEdit: false, color: '#b54708', who: [] as string[] })),
+        ...x.marks.map((m) => ({ id: (m.kind === 'milestone' ? 'm:' : 'd:') + m.id, kind: m.kind, title: m.title, day: k, at: null, done: m.done, canToggle: true, canEdit: false,
+          color: (m.kind === 'deliverable' ? colorOf(m.assignee, people) : null) ?? (m.projects ? sectorColor(m.projects.sector) : '#9aa4b2'), who: first([m.assignee]), projectId: m.project_id, ...P(m.projects) })),
+        ...x.gAll.map(g),
+        ...x.evs.map((e) => ({ id: 'e:' + e.id, kind: 'event', title: e.title, day: k, at: e.start_time && e.starts_on === k ? e.start_time.slice(0, 5) : null, done: false, canToggle: false, canEdit: false,
+          color: colorOf(e.profile_id, people) ?? (e.projects ? sectorColor(e.projects.sector) : '#9aa4b2'), who: first([e.profile_id]), projectId: e.project_id ?? null, ...P(e.projects) })),
+        ...timed, ...x.tAll.map(task)] } })
+    const snap = { type: 'cal', today, cursor: day0k, view: phoneView, who, people: order.map((x) => ({ id: x.id, name: x.id === me ? 'Me' : nameOf(x) })),
+      days, late: (late.data ?? []).map(task), loading: !tasks.data || !feed.data }
+    const j = JSON.stringify(snap)
+    if (j !== sent.current) { sent.current = j; toNative(snap) }
+  })
+  // what the app asks for (it has already shown the change; a failure is sent back so it can undo it)
+  const act = useRef<(m: Record<string, any>) => void>(() => {}) // eslint-disable-line @typescript-eslint/no-explicit-any
+  act.current = async (m) => {
+    const at = document.body
+    if (m.act === 'hello') { sent.current = ''; setMsg((x) => x) ; return setCursor((c) => new Date(c)) }
+    if (m.act === 'cursor' && m.day) return setCursor(parseDate(String(m.day)))
+    if (m.act === 'view' && (m.view === 'list' || m.view === 'day' || m.view === 'month')) return setPhoneView(m.view)
+    if (m.act === 'who') return setWho(String(m.id || 'all'))
+    if (m.act === 'new') return pop({ kind: 'new', day: String(m.day || day0k) }, at)
+    if (m.act === 'filters') return setCalsOpen(new DOMRect(window.innerWidth - 60, 120, 44, 44))
+    const [k, id] = [String(m.id ?? '').slice(0, 1), String(m.id ?? '').slice(2)]
+    if (m.act === 'edit') {
+      if (k === 't') { const t = [...(tasks.data ?? []), ...(late.data ?? [])].find((x) => x.id === id); if (t) pop({ kind: 'task', task: t }, at) }
+      else if (k === 'g') { const e = [...gByDay.values()].flat().find((x) => x.key === id); if (e) pop({ kind: e.can_edit ? 'edit' : 'event', ev: e }, at) }
+      return
+    }
+    if (m.act === 'toggle') {
+      const next = !!m.done
+      const r = k === 't' ? await supabase.from('tasks').update({ done_at: next ? new Date().toISOString() : null }).eq('id', id)
+        : k === 'm' ? await supabase.from('milestones').update({ done: next }).eq('id', id)
+        : await supabase.from('deliverables').update({ status: next ? 'done' : 'todo' }).eq('id', id)
+      if (r.error) { sent.current = ''; toNative({ type: 'calError', id: m.id, msg: r.error.message }); return setCursor((c) => new Date(c)) }
+      if (k === 't') syncTask(id, 'upsert')
+      calendarChanged('tasks')
+    }
+  }
+  useEffect(() => (native ? onNative((m) => { if (m.type === 'calAct') act.current(m) }) : undefined), [native])
+  // while one of this component's sheets is open, the app steps aside so the sheet can be seen
+  useEffect(() => { if (native) window.dispatchEvent(new CustomEvent('abaya:cal-overlay', { detail: !!open || !!calsOpen })) }, [native, open, calsOpen])
   const gItem = (e: GM) => <GEventItem key={e.key} e={e} me={me} people={people} project={projOf(e)} onOpen={(x, el) => pop({ kind: 'event', ev: x }, el)} />
   const tItem = (t: Task) => <TaskItem key={t.id} t={t} me={me} admin={admin} people={people} prefixName onChange={reload} onEdit={(x, el) => pop({ kind: 'task', task: x }, el)} />
   /** the untimed things on a day (all = also the timed ones, in time order, for the schedule list) */

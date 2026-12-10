@@ -77,6 +77,9 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
     /// Native Time tab, drawn over the portal's Time tab between its header and tab bar.
     private var timeHost: UIHostingController<TimeScreen>?
     private var timeInsets: (top: CGFloat, bottom: CGFloat) = (0, 0)
+    /// Native Calendar tab: a full-screen, see-through layer whose own area sits between the portal's header and tab bar.
+    private var calHost: UIHostingController<CalScreen>?
+    private var calBox: CalContainer?
     private let hapticTap = UIImpactFeedbackGenerator(style: .light)
 
     override func viewDidLoad() {
@@ -133,7 +136,7 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
         web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('abaya-native',{detail:\(s)}))", completionHandler: nil)
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { pageReady = false; showTime(false) }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { pageReady = false; showTime(false); showCal(false) }
 
     // MARK: theme (navy by default; the portal's account menu switches it)
 
@@ -147,6 +150,32 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
         let isNavy = UserDefaults.standard.object(forKey: "navyTheme") as? Bool ?? true
         host.overrideUserInterfaceStyle = isNavy ? .dark : .light
         host.view.backgroundColor = isNavy ? UIColor(red: 2 / 255, green: 37 / 255, blue: 61 / 255, alpha: 1) : UIColor(red: 231 / 255, green: 231 / 255, blue: 228 / 255, alpha: 1)
+    }
+
+    // MARK: native Calendar tab
+
+    private func showCal(_ show: Bool, top: CGFloat = 0, bottom: CGFloat = 0) {
+        let m = CalModel.shared
+        if show && calBox == nil {
+            let box = CalContainer(frame: view.bounds)
+            box.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            box.backgroundColor = .clear
+            box.isHidden = true
+            let host = UIHostingController(rootView: CalScreen(m: m))
+            host.view.backgroundColor = .clear
+            host.view.frame = box.bounds
+            host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addChild(host); box.addSubview(host.view); view.addSubview(box); host.didMove(toParent: self)
+            m.onModal = { [weak box] on in box?.modal = on }
+            calHost = host; calBox = box
+        }
+        guard let box = calBox else { return }
+        if show {
+            m.top = top; m.bottom = bottom
+            box.top = top; box.bottom = bottom
+            if box.isHidden { m.act("hello") } // ask the portal for a fresh snapshot
+        } else if m.detail != nil { m.detail = nil }
+        box.isHidden = !show
     }
 
     // MARK: native Time tab
@@ -232,10 +261,16 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
             let show = (body["show"] as? Bool) ?? false
             timeInsets = (CGFloat((body["top"] as? NSNumber)?.doubleValue ?? 0), CGFloat((body["bottom"] as? NSNumber)?.doubleValue ?? 0))
             showTime(show)
+        case "nativeCal":
+            showCal((body["show"] as? Bool) ?? false, top: CGFloat((body["top"] as? NSNumber)?.doubleValue ?? 0), bottom: CGFloat((body["bottom"] as? NSNumber)?.doubleValue ?? 0))
+        case "cal":
+            CalModel.shared.apply(body)
+        case "calError":
+            CalModel.shared.failed((body["id"] as? String) ?? "", (body["msg"] as? String) ?? "")
         case "theme":
             let isNavy = (body["navy"] as? Bool) ?? true
             UserDefaults.standard.set(isNavy, forKey: "navyTheme")
-            Task { @MainActor in TimeModel.shared.navyTheme = isNavy }
+            Task { @MainActor in TimeModel.shared.navyTheme = isNavy; CalModel.shared.navyTheme = isNavy }
             applyTheme()
         case "haptic":
             // "error" / "success" use the system notification feel (UX standard M15, M6); anything else is a light tap
@@ -248,7 +283,7 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
             reloadTimeSoon()
         case "ready":
             pageReady = true
-            send(["type": "caps", "nativeTime": true])
+            send(["type": "caps", "nativeTime": true, "nativeCal": true])
             TripTracker.shared.emit(); Recorder.shared.emit()
             send(["type": "widget", "linked": WidgetLink.token != nil])
             if let a = pendingAction { pendingAction = nil; send(["type": "action", "action": a]) }
