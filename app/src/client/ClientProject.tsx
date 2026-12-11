@@ -6,7 +6,7 @@ import AgreementGlance from '../components/AgreementGlance'
 import { GLANCE_SELECT, type Glance } from '../lib/agreementGlance'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
-import { sortPhases, fmtDate, signedPhotoUrls, drawingLink, fileExt,
+import { sortPhases, fmtDate, signedPhotoUrls, drawingLink, fileExt, DISCIPLINES,
   type PhaseRow, type Update, type Drawing, type ContractItem, type Meeting, type ServiceRequest } from '../lib/projectContent'
 import ClientGantt from './ClientGantt'
 import UpdateCard from './UpdateCard'
@@ -172,24 +172,18 @@ function ModelPanel({ projectId, files }: { projectId: string; files: { name: st
 
 function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; drawings: Drawing[]; invById: Record<string, Inv>; onOpen: (d: Drawing, dl?: boolean) => void }) {
   if (!drawings.length) return <section className="card pad"><h2>Drawings</h2><p className="muted" style={{ margin: '8px 0 0' }}><em>No drawings have been issued yet.</em></p></section>
-  // several trades on the project: name each file's trade
-  const multi = new Set(drawings.map((d) => d.discipline)).size > 1
-  // "Latest issue" = each trade's newest issue date (every file issued that day); everything older is listed under its phase
-  const newest: Record<string, string> = {}
-  for (const d of drawings) if (!newest[d.discipline] || d.issued_on > newest[d.discipline]) newest[d.discipline] = d.issued_on
-  const latest = drawings.filter((d) => d.issued_on === newest[d.discipline])
-  const earlier = drawings.filter((d) => d.issued_on !== newest[d.discipline])
+  // Broken down by trade (Architecture first, then the usual order, then any other). Within a trade:
+  // "Latest issue" = every file from its newest issue date; everything older under "Earlier issues". The phase is on each file.
+  const trades = [...new Set(drawings.map((d) => d.discipline))].sort((x, y) => {
+    const i = (t: string) => { const n = DISCIPLINES.indexOf(t); return n < 0 ? DISCIPLINES.length : n }
+    return i(x) - i(y) || x.localeCompare(y) })
   const phaseName = (ph: PhaseRow) => ph.code === 'CU' ? phaseLabel(ph) : `${ph.code} · ${PHASE_NAME[ph.code]}`
-  const phaseOf = (d: Drawing) => phases.find((p) => p.id === d.phase_id)
-  // latest phase first, so the newest work is at the top
-  const groups = [...phases].reverse().map((ph) => ({ ph, list: earlier.filter((d) => d.phase_id === ph.id) })).filter((g) => g.list.length)
-  const loose = earlier.filter((d) => !phaseOf(d))
-  const Row = ({ d, withPhase }: { d: Drawing; withPhase?: boolean }) => {
+  const Row = ({ d }: { d: Drawing }) => {
     const inv = d.locked_until_invoice ? invById[d.locked_until_invoice] : null
     const locked = !!inv && inv.status !== 'paid'
     const pdf = fileExt(d.storage_path) === 'pdf'
-    const ph = withPhase ? phaseOf(d) : undefined
-    const meta = [multi ? d.discipline : '', ph ? phaseName(ph) : '', `Issued ${fmtDate(d.issued_on)}`, d.sheet_count ? `${d.sheet_count} sheets` : '', pdf ? '' : `${fileExt(d.storage_path).toUpperCase()} file`].filter(Boolean).join(' · ')
+    const ph = phases.find((p) => p.id === d.phase_id)
+    const meta = [ph ? phaseName(ph) : '', `Issued ${fmtDate(d.issued_on)}`, d.sheet_count ? `${d.sheet_count} sheets` : '', pdf ? '' : `${fileExt(d.storage_path).toUpperCase()} file`].filter(Boolean).join(' · ')
     return (
       <li className="card cl-sub">
         <div className="row between">
@@ -202,14 +196,19 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
         </div>
       </li>)
   }
-  const List = ({ title, list, withPhase }: { title: string; list: Drawing[]; withPhase?: boolean }) =>
-    <div><h3 className="cl-subhead">{title}</h3><ul className="cl-sublist">{list.map((d) => <Row key={d.id} d={d} withPhase={withPhase} />)}</ul></div>
+  const List = ({ title, list }: { title: string; list: Drawing[] }) =>
+    <div><h4 className="cl-subhead">{title}</h4><ul className="cl-sublist">{list.map((d) => <Row key={d.id} d={d} />)}</ul></div>
   return (
     <section className="card pad stack" aria-labelledby="dr-h">
       <h2 id="dr-h">Drawings</h2>
-      <List title="Latest issue" list={latest} withPhase />
-      {groups.map(({ ph, list }) => <List key={ph.id} title={phaseName(ph)} list={list} />)}
-      {loose.length > 0 && <List title="Other" list={loose} />}
+      {trades.map((t) => { const mine = drawings.filter((d) => d.discipline === t) // newest first already
+        const newest = mine.reduce((m, d) => d.issued_on > m ? d.issued_on : m, '')
+        const earlier = mine.filter((d) => d.issued_on !== newest)
+        return <div key={t} className="cl-trade">
+          <h3>{t}</h3>
+          <List title="Latest issue" list={mine.filter((d) => d.issued_on === newest)} />
+          {earlier.length > 0 && <List title="Earlier issues" list={earlier} />}
+        </div> })}
     </section>
   )
 }

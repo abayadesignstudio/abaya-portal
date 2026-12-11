@@ -116,5 +116,8 @@
    Radius: card 10, gap (1 border + 20 pad) is past 2R, so the sub-card keeps its own 8 (V1). */
 .cl-feed>.card,.cl-sub{background:#f8f6f1;box-shadow:none;border-radius:8px;padding:14px 16px}
 .cl-sublist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.cl-subhead{margin:0 0 8px;font-size:15px}
+.cl-subhead{margin:0 0 6px;font-size:13px;font-weight:700;color:var(--muted)}
+.cl-trade{display:flex;flex-direction:column;gap:10px;padding-top:14px;border-top:1px solid var(--line)}
+.cl-trade:first-of-type{padding-top:0;border-top:0}
+.cl-trade>h3{margin:0;font-size:15px}
 .cl-feed>.card.up-email.link:hover{background:#f3f0e8;box-shadow:none}
