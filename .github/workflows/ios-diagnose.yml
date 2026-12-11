@@ -27,10 +27,14 @@ jobs:
           APP=$(find build/Build/Products -name 'Abaya.app' -maxdepth 3 | head -1); echo "APP=$APP" >> $GITHUB_ENV
           echo "== PlugIns"; ls -la "$APP/PlugIns" || echo "NO PLUGINS FOLDER"
           for X in "$APP/PlugIns/"*.appex; do echo "== $X"; plutil -p "$X/Info.plist"; done
+          echo "== WebKit linkage"; otool -L "$APP/Abaya.debug.dylib" | grep -i webkit || true
+          otool -l "$APP/Abaya.debug.dylib" | grep -B3 -A3 libswiftWebKit | grep -E "cmd |name " || true
+          echo "== symbols taken from the Swift WebKit overlay"; nm -m -u "$APP/Abaya.debug.dylib" | grep -i "libswiftWebKit" | awk '{print $NF, $0}' | cut -c1-200 | xcrun swift-demangle | head -20 || true
           echo "== app Info.plist (selected)"; plutil -p "$APP/Info.plist" | grep -E "NSSupportsLiveActivities|CFBundleIdentifier|UIBackgroundModes" -A2
       - name: Run in the simulator
         run: |
           DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone 16') or x['name'].startswith('iPhone 17')))")
+          echo "== simulator"; xcrun simctl list devices available | grep -B40 "$DEV" | grep -E "^-- |$DEV" | tail -2
           xcrun simctl boot "$DEV"; sleep 20
           xcrun simctl install "$DEV" "$APP"
           echo "== widget extensions registered"
