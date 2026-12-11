@@ -64,7 +64,19 @@ jobs:
               for y in range(int(H * .43), int(H * .57)):
                   print("  " + "".join(" .:-=+*#%@"[min(9, (f[(y * W + x) * 3] + f[(y * W + x) * 3 + 1] + f[(y * W + x) * 3 + 2]) // 77)] for x in range(W)))
           PY
-          sleep 20
+          sleep 6
           echo "== app log"
           xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "ABAYA-LIVE" OR process == "AbayaWidgets" OR (subsystem == "com.apple.activitykit")' | tail -60
           echo "== crash reports"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i abaya || echo none
+          for R in ~/Library/Logs/DiagnosticReports/Abaya*.ips; do [ -f "$R" ] || continue; echo "== $R"; python3 - "$R" <<'PY'
+          import json, sys
+          t = open(sys.argv[1]).read(); body = json.loads(t[t.index("\n") + 1:])
+          print("exception:", body.get("exception"), "| termination:", body.get("termination"))
+          print("asi:", body.get("asi"))
+          imgs = body.get("usedImages", [])
+          for th in body.get("threads", []):
+              if th.get("triggered"):
+                  for fr in th.get("frames", [])[:22]:
+                      print("  ", imgs[fr["imageIndex"]].get("name", "?") if fr.get("imageIndex", -1) < len(imgs) else "?", fr.get("symbol", ""), fr.get("sourceFile", ""), fr.get("sourceLine", ""))
+          PY
+          done
