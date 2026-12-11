@@ -404,6 +404,9 @@ struct FeedScreen: View {
                         ForEach(Array(m.posts.enumerated()), id: \.element.id) { _, p in
                             PostCard(p: p, m: m, web: web, more: { acting = p })
                         }
+                        if m.loaded && !m.ended && !m.posts.isEmpty {
+                            ProgressView().tint(T.muted).padding(20).task(id: m.rowLimit) { await m.more() }.accessibilityIdentifier("feed-more")
+                        }
                         Color.clear.frame(height: 110)
                     }
                 }
@@ -412,6 +415,7 @@ struct FeedScreen: View {
             }
         }
         .background(T.paper.ignoresSafeArea())
+        .overlay { if m.outdated { UpdateWall() } }
         .task { await m.load() }
         .sheet(item: $acting) { p in
             PostActions(p: p, m: m, web: web, close: { acting = nil }, report: { acting = nil; reporting = p; reason = "" }, delete: { acting = nil; deleting = p })
@@ -1009,3 +1013,17 @@ struct PostActions: View {
 }
 
 /// The club chat slides in over everything (from the Feed's chat button, or a chat notification).
+
+/// Shown in place of the feed on a build the club no longer allows.
+struct UpdateWall: View {
+    var body: some View {
+        VStack(spacing: 14) {
+            Text("Update the app").font(.serif(26, .semibold)).foregroundStyle(T.ink)
+            Text("This copy of Life of the Mind is out of date. Open TestFlight and update it to keep reading and posting.")
+                .font(.sans(16)).foregroundStyle(T.muted).multilineTextAlignment(.center)
+            if let u = URL(string: "itms-beta://") { Link("Open TestFlight", destination: u).font(.sans(16, .semibold)).foregroundStyle(T.ink).padding(.top, 6) }
+        }
+        .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity).background(T.paper.ignoresSafeArea())
+        .accessibilityIdentifier("update-wall")
+    }
+}

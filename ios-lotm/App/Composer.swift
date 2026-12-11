@@ -22,6 +22,11 @@ struct DraftPost: Identifiable, Equatable {
     static func == (a: DraftPost, b: DraftPost) -> Bool { a.id == b.id && a.text == b.text && a.images.count == b.images.count }
 }
 
+/// The words left once list and quote marks ("• ", "1. ", "> ") are taken away: a draft of marks alone is empty.
+func wordsOnly(_ t: String) -> String {
+    t.split(separator: "\n").map { $0.replacingOccurrences(of: #"^(\s*(•|>|\d+\.(?=\s|$)))+\s*"#, with: "", options: .regularExpression) }
+        .joined().trimmingCharacters(in: .whitespacesAndNewlines)
+}
 private func words(_ t: String) -> Int { t.split(whereSeparator: { $0.isWhitespace }).count }
 /// Split after the first n words, keeping the writer's own spacing and line breaks.
 private func split(_ t: String, after n: Int) -> (String, String) {
@@ -79,7 +84,7 @@ final class ComposeModel: ObservableObject {
         posts = texts.isEmpty ? [DraftPost()] : texts.map { DraftPost(text: $0) }
         policy = (saved?["policy"] as? String) ?? "everyone"
     }
-    var hasContent: Bool { posts.contains { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !$0.images.isEmpty } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+    var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || !$0.images.isEmpty } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     var canPost: Bool { hasContent && !busy && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
     func saveDraft() { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) }
     func clearDraft() { UserDefaults.standard.removeObject(forKey: Self.key) }

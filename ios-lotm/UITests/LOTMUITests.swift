@@ -233,4 +233,66 @@ final class LOTMUITests: XCTestCase {
         if settings.waitForExistence(timeout: 5) && settings.isHittable { settings.tap(); pause(2); shot("settings") }
         XCTAssertFalse(app.alerts.firstMatch.exists, "An error alert was showing: \(app.alerts.firstMatch.label)")
     }
+
+    // MARK: likes across relaunches, a draft of marks alone, older posts
+
+    func likeState(_ words: String) -> String {
+        let c = card(words)
+        if !c.exists { return "no-card" }
+        if c.buttons["Liked"].exists { return "Liked" }
+        if c.buttons["Like"].exists { return "Like" }
+        return "no-button"
+    }
+    /// Closes and reopens the app, and returns every state the card's heart showed, in order.
+    func relaunchAndWatch(_ words: String, secs: Double = 12) -> [String] {
+        app.terminate(); app.launch()
+        let t0 = Date(); var seen: [String] = []
+        while Date().timeIntervalSince(t0) < secs {
+            let s = likeState(words)
+            if (s == "Like" || s == "Liked") && seen.last != s { seen.append(s) }
+            pause(0.3)
+        }
+        print("TREE[likes] \(words): " + seen.joined(separator: " -> "))
+        return seen
+    }
+    /// The heart shows what was last done from the first moment the app reopens: never the state before it.
+    func testLikeSurvivesRelaunch() throws {
+        try signedIn()
+        let words = mark("heart")
+        write(words); refreshFeed()
+        XCTAssert(card(words).waitForExistence(timeout: 20), "The new post isn't in the feed")
+        card(words).buttons["Like"].tap(); pause(3)
+        XCTAssertEqual(relaunchAndWatch(words), ["Liked"], "After a like, the reopened app showed something other than Liked throughout")
+        card(words).buttons["Liked"].tap(); pause(3)
+        XCTAssertEqual(relaunchAndWatch(words), ["Like"], "After an unlike, the reopened app showed something other than not-liked throughout")
+        card(words).buttons["Like"].tap()
+        XCTAssertEqual(relaunchAndWatch(words), ["Liked"], "A like made just before closing the app was lost or shown late")
+        deletePost(words)
+    }
+    /// A bullet, a number or a quote mark with no words can't be posted.
+    func testMarksAloneCantPost() throws {
+        try signedIn()
+        dock.tap()
+        let send = app.buttons["compose-send"]
+        XCTAssert(send.waitForExistence(timeout: 10), "The writer didn't open")
+        XCTAssertFalse(send.isEnabled, "Post is lit on an empty writer")
+        for name in ["Bullet list", "Numbered list"] {
+            let b = app.buttons[name]
+            XCTAssert(b.waitForExistence(timeout: 5), "No \(name) button")
+            b.tap(); pause(1); shot("marks-" + name)
+            XCTAssertFalse(send.isEnabled, "Post is lit with only a \(name) mark in the box")
+            b.tap(); pause(0.5)
+        }
+    }
+    /// Older posts keep arriving as the feed is scrolled (five at a time here, so the club's own posts are enough to need it).
+    func testOlderPostsLoad() throws {
+        try signedIn()
+        app.terminate(); app.launchArguments += ["-lotmPage", "5"]; app.launch()
+        XCTAssert(dock.waitForExistence(timeout: 40), "The app didn't reopen to the feed")
+        let oldest = card("For Consideration")
+        var swipes = 0
+        while !oldest.exists && swipes < 70 { app.swipeUp(velocity: .fast); swipes += 1 }
+        print("TREE[older] oldest post found: \(oldest.exists) after \(swipes) swipes")
+        XCTAssert(oldest.exists, "Scrolling never reached the club's oldest post: older pages didn't load")
+    }
 }

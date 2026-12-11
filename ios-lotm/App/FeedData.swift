@@ -41,6 +41,12 @@ final class FeedModel: ObservableObject {
     @Published var people: [String: Person] = [:]
     @Published var unread = 0
     @Published var loaded = false
+    /// Paging: how many rows are loaded so far, whether the end is reached, and whether this build is too old to run.
+    @Published var rowLimit = FeedModel.page
+    @Published var ended = false
+    @Published var outdated = false
+    private var loadingMore = false
+    static var page: Int { let v = UserDefaults.standard.integer(forKey: "lotmPage"); return v > 0 ? v : 60 }
     @Published var failed: String?
     @Published var scrollTop = 0
     @Published var detail: FPin?
@@ -87,13 +93,15 @@ final class FeedModel: ObservableObject {
         }
         me = a.me; UserDefaults.standard.set(a.me, forKey: "lotm.me")
         let db = Supa(a: a)
-        Task { await Seasons.shared.load(db) }      // the seasonal header's calendar (on its own, so it can't hold the feed up)
+        Task { await Seasons.shared.load(db) }
+        Task { await self.checkBuild(db) }      // the seasonal header's calendar (on its own, so it can't hold the feed up)
         do {
             async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status,role")
             async let feed = loadPosts(db)
             async let pinList = loadPins(db)
             async let notes = db.rows("/rest/v1/notifications?user_id=eq.\(a.me)&read_at=is.null&select=id&limit=99")
-            let (Pr, Fe, Pi, Nn) = try await (profiles, feed, pinList, notes)
+            let (Pr, got, Pi, Nn) = try await (profiles, feed, pinList, notes)
+            let Fe = got.posts; ended = got.rows < rowLimit
             var map: [String: [String: String]] = [:]
             for p in Pr { if let id = p["id"] as? String { map[id] = ["name": p["display_name"] as? String ?? "", "avatar": p["avatar_url"] as? String ?? ""] } }
             admin = Pr.first { $0["id"] as? String == a.me }?["role"] as? String == "administrator"
@@ -106,13 +114,37 @@ final class FeedModel: ObservableObject {
     }
 
     private static let cols = "id,user_id,title,subtitle,body,body_html,aside_type,link_url,thumbnail_url,image_urls,created_at,edited_at,allow_comments,reply_policy,thread_parent_id,quote_of_id,post_format,selected_edition_id,related_edition_id,audio_url,publish_at"
-    private func loadPosts(_ db: Supa) async throws -> [FPost] {
+    /// The saved copy the app opens on. Kept in step with every like, save and vote, so the next opening shows what was last done.
+    @MainActor private func stash() {
+        guard only == nil, !me.isEmpty, let d = try? JSONEncoder().encode(Array(posts.prefix(25))) else { return }
+        UserDefaults.standard.set(d, forKey: cacheKey)
+    }
+    /// A build older than the club allows shows "Update the app" instead of the feed.
+    @MainActor private func checkBuild(_ db: Supa) async {
+        guard let r = try? await db.rows("/rest/v1/app_min_build?platform=eq.ios&select=build"), let min = r.first?["build"] as? Int else { return }
+        let mine = Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
+        outdated = mine > 1 && mine < min
+    }
+    /// The next page of older posts, added below the ones already shown.
+    @MainActor func more() async {
+        guard loaded, !ended, !loadingMore else { return }
+        loadingMore = true; defer { loadingMore = false }
+        guard let a = await auth() else { return }
+        do {
+            let r = try await loadPosts(Supa(a: a), offset: rowLimit, limit: Self.page)
+            let have = Set(posts.map(\.id))
+            posts += r.posts.filter { !have.contains($0.id) && doomed[$0.id] == nil }
+            ended = r.rows < Self.page; rowLimit += Self.page
+        } catch { say("Couldn’t load more: \(error.localizedDescription)") }
+    }
+    private func loadPosts(_ db: Supa, offset: Int = 0, limit: Int? = nil) async throws -> (posts: [FPost], rows: Int) {
+        let limit = limit ?? rowLimit
         let me = db.a.me
-        let rows = try await db.rows("/rest/v1/asides?select=\(Self.cols)&or=(visibility.eq.public,visibility.is.null,and(user_id.eq.\(me),publish_at.not.is.null))\(only.map { "&user_id=eq.\($0)" } ?? "")&order=created_at.desc&limit=60")
+        let rows = try await db.rows("/rest/v1/asides?select=\(Self.cols)&or=(visibility.eq.public,visibility.is.null,and(user_id.eq.\(me),publish_at.not.is.null))\(only.map { "&user_id=eq.\($0)" } ?? "")&order=created_at.desc&limit=\(limit)&offset=\(offset)")
         let muted = Set(try await db.rows("/rest/v1/member_mutes?user_id=eq.\(me)&select=muted_user_id").compactMap { $0["muted_user_id"] as? String })
         let top = rows.filter { ($0["thread_parent_id"] as? String) == nil && !muted.contains($0["user_id"] as? String ?? "") }
         let ids = top.compactMap { $0["id"] as? String }
-        guard !ids.isEmpty else { return [] }
+        guard !ids.isEmpty else { return ([], rows.count) }
         let list = ids.joined(separator: ",")
         let qids = top.compactMap { $0["quote_of_id"] as? String }, eids = Set(top.compactMap { ($0["selected_edition_id"] as? String) ?? ($0["related_edition_id"] as? String) })
         async let L = db.rows("/rest/v1/aside_likes?aside_id=in.(\(list))&select=aside_id,user_id")
@@ -125,7 +157,7 @@ final class FeedModel: ObservableObject {
         async let E = db.rowsIf(!eids.isEmpty, "/rest/v1/editions?id=in.(\(eids.joined(separator: ",")))&select=id,title,author,cover_url")
         let (likes, cs, saved, polls, conts, quotes, eds, tagRows) = try await (L, C, S, PO, T, Q, E, TG)
         func count(_ a: [[String: Any]], _ k: String, _ id: String) -> Int { a.filter { $0[k] as? String == id }.count }
-        return top.map { r in
+        let out: [FPost] = top.map { r in
             let id = r["id"] as? String ?? "", body = r["body"] as? String ?? ""
             let photos = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
             let fmt = r["post_format"] as? String
@@ -154,6 +186,7 @@ final class FeedModel: ObservableObject {
                          poll: poll, book: book, tags: tagRows.filter { $0["aside_id"] as? String == id }.compactMap { $0["tag"] as? String },
                          thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)))
         }
+        return (out, rows.count)
     }
 
     private func loadPins(_ db: Supa) async throws -> [FPin] {
@@ -202,6 +235,7 @@ final class FeedModel: ObservableObject {
     @MainActor private func send(_ what: String, back: @escaping @MainActor () -> Void, _ run: (Supa) async throws -> Void) async {
         do { guard let a = await auth() else { throw Self.signedOut() }; try await run(Supa(a: a)) }
         catch { back(); say("Couldn’t \(what): \(error.localizedDescription)") }
+        stash()
     }
     @MainActor private func flip(_ id: String, _ f: (inout FPost) -> Void) { if let k = posts.firstIndex(where: { $0.id == id }) { f(&posts[k]) } }
 
@@ -209,6 +243,7 @@ final class FeedModel: ObservableObject {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
         posts[k].liked.toggle(); posts[k].likes += posts[k].liked ? 1 : -1
         let on = posts[k].liked; if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        stash()
         await send(on ? "like it" : "take the like back", back: { [weak self] in self?.flip(p.id) { $0.liked = !on; $0.likes += on ? -1 : 1 } }) { db in
             if on { try await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": p.id, "user_id": db.a.me]) }
             else { try await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
