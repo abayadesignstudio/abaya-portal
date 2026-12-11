@@ -33,7 +33,8 @@ jobs:
           echo "== app Info.plist (selected)"; plutil -p "$APP/Info.plist" | grep -E "NSSupportsLiveActivities|CFBundleIdentifier|UIBackgroundModes" -A2
       - name: Run in the simulator
         run: |
-          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone 16') or x['name'].startswith('iPhone 17')))")
+          # newest iOS runtime on the Mac (the app is built with the newest SDK), an iPhone 16 or 17
+          DEV=$(xcrun simctl list devices available -j | python3 -c "import json,sys,re;d=json.load(sys.stdin)['devices'];ks=sorted((k for k in d if 'iOS' in k),key=lambda k:[int(n) for n in re.findall(r'\d+',k.split('iOS')[-1])],reverse=True);print(next(x['udid'] for k in ks for x in d[k] if x['name'].startswith(('iPhone 17','iPhone 16'))))")
           echo "== simulator"; xcrun simctl list devices available | grep -B40 "$DEV" | grep -E "^-- |$DEV" | tail -2
           xcrun simctl boot "$DEV"; sleep 20
           xcrun simctl install "$DEV" "$APP"
