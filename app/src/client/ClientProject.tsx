@@ -113,9 +113,9 @@ export function ClientProjectView({ projectId, preview: pv }: { projectId: strin
         <div className="stack">
           <Ed pv={pv} s="drawings"><Drawings phases={phases} drawings={drawings} invById={invById} onOpen={openDrawing} /></Ed>
           {err && <p className="err" role="alert">{err}</p>}
-          <Ed pv={pv} s="updates"><section className="stack" aria-labelledby="feed-h">
+          <Ed pv={pv} s="updates"><section className="card pad stack cl-feed" aria-labelledby="feed-h">
             <h2 id="feed-h">Project updates</h2>
-            {updates.length === 0 && <p className="muted card pad"><em>No updates yet.</em></p>}
+            {updates.length === 0 && <p className="muted" style={{ margin: 0 }}><em>No updates yet.</em></p>}
             {updates.map((u) => <UpdateCard key={u.id} u={u} urls={urls} />)}
           </section></Ed>
         </div>
@@ -171,21 +171,29 @@ function ModelPanel({ projectId, files }: { projectId: string; files: { name: st
 }
 
 function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; drawings: Drawing[]; invById: Record<string, Inv>; onOpen: (d: Drawing, dl?: boolean) => void }) {
-  // latest phase first, so the newest work is at the top
-  const groups = [...phases].reverse().map((ph) => ({ ph, list: drawings.filter((d) => d.phase_id === ph.id) })).filter((g) => g.list.length)
-  const loose = drawings.filter((d) => !d.phase_id || !phases.some((p) => p.id === d.phase_id))
   if (!drawings.length) return <section className="card pad"><h2>Drawings</h2><p className="muted" style={{ margin: '8px 0 0' }}><em>No drawings have been issued yet.</em></p></section>
-  // several trades on the project: name each file's trade, and mark the newest issue of a trade that has issued more than once in a phase
+  // several trades on the project: name each file's trade
   const multi = new Set(drawings.map((d) => d.discipline)).size > 1
-  const Row = ({ d, latest }: { d: Drawing; latest?: boolean }) => {
+  // "Latest issue" = each trade's newest issue date (every file issued that day); everything older is listed under its phase
+  const newest: Record<string, string> = {}
+  for (const d of drawings) if (!newest[d.discipline] || d.issued_on > newest[d.discipline]) newest[d.discipline] = d.issued_on
+  const latest = drawings.filter((d) => d.issued_on === newest[d.discipline])
+  const earlier = drawings.filter((d) => d.issued_on !== newest[d.discipline])
+  const phaseName = (ph: PhaseRow) => ph.code === 'CU' ? phaseLabel(ph) : `${ph.code} · ${PHASE_NAME[ph.code]}`
+  const phaseOf = (d: Drawing) => phases.find((p) => p.id === d.phase_id)
+  // latest phase first, so the newest work is at the top
+  const groups = [...phases].reverse().map((ph) => ({ ph, list: earlier.filter((d) => d.phase_id === ph.id) })).filter((g) => g.list.length)
+  const loose = earlier.filter((d) => !phaseOf(d))
+  const Row = ({ d, withPhase }: { d: Drawing; withPhase?: boolean }) => {
     const inv = d.locked_until_invoice ? invById[d.locked_until_invoice] : null
     const locked = !!inv && inv.status !== 'paid'
     const pdf = fileExt(d.storage_path) === 'pdf'
+    const ph = withPhase ? phaseOf(d) : undefined
+    const meta = [multi ? d.discipline : '', ph ? phaseName(ph) : '', `Issued ${fmtDate(d.issued_on)}`, d.sheet_count ? `${d.sheet_count} sheets` : '', pdf ? '' : `${fileExt(d.storage_path).toUpperCase()} file`].filter(Boolean).join(' · ')
     return (
-      <li style={{ padding: latest ? '12px 14px' : '10px 0', margin: latest ? '6px 0 10px' : 0, background: latest ? '#f4f7fa' : 'transparent', borderLeft: latest ? '4px solid var(--navy)' : 0, borderTop: latest ? 0 : '1px solid #efece6', borderRadius: latest ? 6 : 0 }}>
+      <li className="card cl-sub">
         <div className="row between">
-          <div>{latest && <span className="pill" style={{ marginRight: 8, borderColor: 'var(--navy)', color: 'var(--navy)' }}>Latest issue</span>}<strong>{d.title}</strong>
-            <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{multi ? `${d.discipline} · ` : ''}Issued {fmtDate(d.issued_on)}{d.sheet_count ? ` · ${d.sheet_count} sheets` : ''}{pdf ? '' : ` · ${fileExt(d.storage_path).toUpperCase()} file`}</div></div>
+          <div><strong>{d.title}</strong><div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{meta}</div></div>
           <div className="row" style={{ gap: 6 }}>
             {locked && <span style={{ color: 'var(--red)', fontWeight: 700, fontSize: 13 }}>🔒 Held until {inv!.number} is paid</span>}
             {pdf && <button className="btn small secondary" onClick={() => onOpen(d)}>{locked ? '🔒 View' : 'View'}</button>}
@@ -194,13 +202,14 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
         </div>
       </li>)
   }
+  const List = ({ title, list, withPhase }: { title: string; list: Drawing[]; withPhase?: boolean }) =>
+    <div><h3 className="cl-subhead">{title}</h3><ul className="cl-sublist">{list.map((d) => <Row key={d.id} d={d} withPhase={withPhase} />)}</ul></div>
   return (
     <section className="card pad stack" aria-labelledby="dr-h">
       <h2 id="dr-h">Drawings</h2>
-      {groups.map(({ ph, list }) => (
-        <div key={ph.id}><h3 style={{ margin: '4px 0', fontSize: 15 }}>{ph.code === 'CU' ? phaseLabel(ph) : `${ph.code} · ${PHASE_NAME[ph.code]}`}</h3>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((d, i) => <Row key={d.id} d={d} latest={multi ? list.findIndex((x) => x.discipline === d.discipline) === i && list.filter((x) => x.discipline === d.discipline).length > 1 : i === 0} />)}</ul></div>))}
-      {loose.length > 0 && <div><h3 style={{ margin: '4px 0', fontSize: 15 }}>Other</h3><ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{loose.map((d) => <Row key={d.id} d={d} />)}</ul></div>}
+      <List title="Latest issue" list={latest} withPhase />
+      {groups.map(({ ph, list }) => <List key={ph.id} title={phaseName(ph)} list={list} />)}
+      {loose.length > 0 && <List title="Other" list={loose} />}
     </section>
   )
 }

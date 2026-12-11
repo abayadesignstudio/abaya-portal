@@ -112,3 +112,9 @@
 .cg-mark:focus-visible{outline:2px solid var(--navy);outline-offset:2px;border-radius:4px}
 .cg-mark.in-key{position:static;margin:0;top:auto}
 .cg-note{margin:10px 0 0;font-size:12.5px}
+/* Project updates and Drawings: one card like the others on the page; each update or file is a sub-card in a slightly warmer tone.
+   Radius: card 10, gap (1 border + 20 pad) is past 2R, so the sub-card keeps its own 8 (V1). */
+.cl-feed>.card,.cl-sub{background:#f8f6f1;box-shadow:none;border-radius:8px;padding:14px 16px}
+.cl-sublist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.cl-subhead{margin:0 0 8px;font-size:15px}
+.cl-feed>.card.up-email.link:hover{background:#f3f0e8;box-shadow:none}
