@@ -130,7 +130,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       </header>
       <main className="mapp-main">
         {/* the calendar stays loaded once opened, so coming back to it is instant */}
-        {calSeen && <div hidden={!!detail || tab !== 'calendar'}><CalendarScreen me={me} admin={profile!.role === 'admin'} native={nativeCal} /></div>}
+        {calSeen && <div hidden={!!detail || tab !== 'calendar'} style={showNativeCal ? { visibility: 'hidden' } : undefined}><CalendarScreen me={me} admin={profile!.role === 'admin'} native={nativeCal} /></div>}
         {detail ? <div className="mapp-detail"><Outlet /></div>
           : tab === 'calendar' ? null
           : tab === 'time' ? (showNative ? <div aria-hidden="true" /> : <TimeScreen api={api} me={me} onEdit={(c) => setSheet({ edit: c })} />)

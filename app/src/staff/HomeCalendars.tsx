@@ -5,7 +5,7 @@ import { supabase, SECTOR_COLOR, money, phaseLabel } from '../lib/supabase'
 import { sortPhases } from '../lib/projectContent'
 import { useLoad, must } from '../lib/useQuery'
 import { isoDate, parseDate } from './workload'
-import Avatar from '../components/Avatar'
+import Avatar, { initialsOf } from '../components/Avatar'
 import MarkIcon, { type MarkKind } from '../components/MarkIcon'
 import RowMenu from '../components/RowMenu'
 import { onNative, toNative } from '../lib/native'
@@ -870,22 +870,25 @@ export function MonthCalendar({ me, admin, people, projects, phone, native }: { 
     if (!native) return
     const P = (p?: { number: string; name: string; sector?: string | null } | null) => (p ? { pn: p.number, pname: p.name, pc: sectorColor(p.sector) } : {})
     const first = (ids: (string | null | undefined)[]) => ids.filter(Boolean).map((id) => firstName(people.find((x) => x.id === id)))
+    // round profile pictures shown at the start of a line (same people the website shows), and the icon's outline colour
+    const faces = (ids: (string | null | undefined)[]) => ids.map((id) => people.find((x) => x.id === id)).filter(Boolean).slice(0, 3).map((x) => ({ url: x!.avatar_url ?? '', ini: initialsOf(x!.full_name || x!.email, x!.initials) }))
+    const mc = (p?: { sector?: string | null } | null) => (p ? sectorColor(p.sector) : '#02253d')
     const task = (t: Task) => ({ id: 't:' + t.id, kind: 'task', title: t.title, day: t.due_on, at: t.due_time ? t.due_time.slice(0, 5) : null, done: !!t.done_at, canToggle: true, canEdit: true,
-      color: colorOf(t.assignee, people) ?? (t.projects ? sectorColor(t.projects.sector) : '#9aa4b2'), who: first([t.assignee]), notes: t.notes ?? '', projectId: t.project_id, ...P(t.projects) })
+      color: colorOf(t.assignee, people) ?? (t.projects ? sectorColor(t.projects.sector) : '#9aa4b2'), who: first([t.assignee]), faces: who === 'all' || t.assignee !== me ? faces([t.assignee]) : [], notes: t.notes ?? '', projectId: t.project_id, ...P(t.projects) })
     const days = cells.map((d) => { const k = isoDate(d), x = itemsFor(k)
       const g = (e: GM) => { const pr = projOf(e), s = new Date(e.start), en = new Date(e.end)
         return { id: 'g:' + e.key, kind: 'event', title: e.title, day: k, at: e.all_day || isoDate(s) < k ? null : hhmm(e.start), end: e.all_day ? null : isoDate(en) > k ? '24:00' : hhmm(e.end), done: false, canToggle: false, canEdit: e.can_edit,
-          color: ownerColor(e, people) ?? (pr ? sectorColor(pr.sector) : '#9aa4b2'), tag: e.personal ?? null, who: first(e.people), when: whenText(e), location: e.location ?? '', link: e.link ?? '', projectId: pr?.id ?? null, ...P(pr) } }
+          color: ownerColor(e, people) ?? (pr ? sectorColor(pr.sector) : '#9aa4b2'), tag: e.personal ?? null, who: first(e.people), faces: faces(e.people), mc: mc(pr), when: whenText(e), location: e.location ?? '', link: e.link ?? '', projectId: pr?.id ?? null, ...P(pr) } }
       const timed = [...x.gTimed.map(g), ...x.tTimed.map(task)].sort((a, b) => (a.at ?? '').localeCompare(b.at ?? ''))
       return { k, items: [
-        ...x.bills.map((b) => ({ id: 'b:' + b.id, kind: 'bill', title: `${b.name} · ${money(b.amount)}`, day: k, at: null, done: !!b.paid_on, canToggle: false, canEdit: false, color: '#b54708', who: [] as string[] })),
+        ...x.bills.map((b) => ({ id: 'b:' + b.id, kind: 'bill', title: `${b.name} · ${money(b.amount)}`, day: k, at: null, done: !!b.paid_on, canToggle: false, canEdit: false, color: '#b54708', who: [] as string[], faces: [] as { url: string; ini: string }[] })),
         ...x.marks.map((m) => ({ id: (m.kind === 'milestone' ? 'm:' : 'd:') + m.id, kind: m.kind, title: m.title, day: k, at: null, done: m.done, canToggle: true, canEdit: false,
-          color: (m.kind === 'deliverable' ? colorOf(m.assignee, people) : null) ?? (m.projects ? sectorColor(m.projects.sector) : '#9aa4b2'), who: first([m.assignee]), projectId: m.project_id, ...P(m.projects) })),
+          color: (m.kind === 'deliverable' ? colorOf(m.assignee, people) : null) ?? (m.projects ? sectorColor(m.projects.sector) : '#9aa4b2'), who: first([m.assignee]), faces: faces([m.assignee]), mc: !m.done && m.date < today ? '#d92d20' : mc(m.projects), projectId: m.project_id, ...P(m.projects) })),
         ...x.gAll.map(g),
         ...x.evs.map((e) => ({ id: 'e:' + e.id, kind: 'event', title: e.title, day: k, at: e.start_time && e.starts_on === k ? e.start_time.slice(0, 5) : null, done: false, canToggle: false, canEdit: false,
-          color: colorOf(e.profile_id, people) ?? (e.projects ? sectorColor(e.projects.sector) : '#9aa4b2'), who: first([e.profile_id]), projectId: e.project_id ?? null, ...P(e.projects) })),
+          color: colorOf(e.profile_id, people) ?? (e.projects ? sectorColor(e.projects.sector) : '#9aa4b2'), who: first([e.profile_id]), faces: faces([e.profile_id]), mc: mc(e.projects), projectId: e.project_id ?? null, ...P(e.projects) })),
         ...timed, ...x.tAll.map(task)] } })
-    const snap = { type: 'cal', today, cursor: day0k, view: phoneView, who, people: order.map((x) => ({ id: x.id, name: x.id === me ? 'Me' : nameOf(x) })),
+    const snap = { type: 'cal', today, cursor: day0k, view: phoneView, who, people: order.map((x) => ({ id: x.id, name: x.id === me ? 'Me' : nameOf(x), url: x.avatar_url ?? '', ini: initialsOf(x.full_name || x.email, x.initials) })),
       days, late: (late.data ?? []).map(task), loading: !tasks.data || !feed.data }
     const j = JSON.stringify(snap)
     if (j !== sent.current) { sent.current = j; toNative(snap) }

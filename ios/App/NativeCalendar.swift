@@ -57,6 +57,10 @@ private func minutes(_ t: String?) -> Int? {
     return p.count >= 2 ? p[0] * 60 + p[1] : nil
 }
 
+struct Face: Equatable {
+    let url: String, ini: String
+    init(_ o: [String: Any]) { url = (o["url"] as? String) ?? ""; ini = (o["ini"] as? String) ?? "" }
+}
 struct CalItem: Identifiable, Equatable {
     let id: String, kind: String, title: String, day: String
     let at: String?, end: String?
@@ -64,6 +68,7 @@ struct CalItem: Identifiable, Equatable {
     let canToggle: Bool, canEdit: Bool
     let colorHex: String?, tag: String?, who: [String], when: String?, location: String?, notes: String?, link: String?
     let projectId: String?, pn: String?, pname: String?, pcHex: String?
+    let faces: [Face], mcHex: String?
     var color: Color { hexColor(colorHex) }
     /// One row on screen (an event that spans days has a row on each)
     var key: String { id + "@" + day }
@@ -78,6 +83,7 @@ struct CalItem: Identifiable, Equatable {
         colorHex = text(o["color"]); tag = text(o["tag"]); who = (o["who"] as? [String]) ?? []
         when = text(o["when"]); location = text(o["location"]); notes = text(o["notes"]); link = text(o["link"])
         projectId = text(o["projectId"]); pn = text(o["pn"]); pname = text(o["pname"]); pcHex = text(o["pc"])
+        faces = ((o["faces"] as? [[String: Any]]) ?? []).map { Face($0) }; mcHex = text(o["mc"])
     }
     var kindWord: String {
         switch kind { case "task": return "Task"; case "milestone": return "Milestone"; case "deliverable": return "Deliverable"; case "bill": return "Bill"; default: return "Event" }
@@ -87,7 +93,7 @@ struct CalItem: Identifiable, Equatable {
     }
 }
 struct CalDay: Identifiable, Equatable { let k: String; var items: [CalItem]; var id: String { k } }
-struct CalPerson: Identifiable, Equatable { let id: String, name: String }
+struct CalPerson: Identifiable, Equatable { let id: String, name: String, face: Face }
 
 @MainActor final class CalModel: ObservableObject {
     static let shared = CalModel()
@@ -121,7 +127,7 @@ struct CalPerson: Identifiable, Equatable { let id: String, name: String }
         }
         people = ((o["people"] as? [[String: Any]]) ?? []).compactMap { p in
             guard let id = p["id"] as? String else { return nil }
-            return CalPerson(id: id, name: (p["name"] as? String) ?? "")
+            return CalPerson(id: id, name: (p["name"] as? String) ?? "", face: Face(p))
         }
         var seen: [String: Bool] = [:]
         func parse(_ raw: Any?) -> [CalItem] {
@@ -253,6 +259,96 @@ struct ProjectPill: View {
     }
 }
 
+// MARK: - Item icons and faces (the same drawings as the website's calendar: components/MarkIcon.tsx)
+
+private func rgb(_ hex: String?) -> (Double, Double, Double) {
+    let h = (hex ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+    guard h.count == 6, let v = UInt32(h, radix: 16) else { return (2 / 255, 37 / 255, 61 / 255) }
+    return (Double((v >> 16) & 255) / 255, Double((v >> 8) & 255) / 255, Double(v & 255) / 255)
+}
+/// `part` of the colour, the rest black (toward: 0) or white (toward: 1)
+private func mix(_ hex: String?, _ part: Double, toward: Double) -> Color {
+    let c = rgb(hex)
+    return Color(red: c.0 * part + toward * (1 - part), green: c.1 * part + toward * (1 - part), blue: c.2 * part + toward * (1 - part))
+}
+private struct Glyph: Shape {
+    let kind: String
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        if kind == "deliverable" { // paper airplane
+            p.move(to: CGPoint(x: 17.6, y: 6.4)); p.addLine(to: CGPoint(x: 5.8, y: 11.2)); p.addLine(to: CGPoint(x: 10.2, y: 12.9)); p.addLine(to: CGPoint(x: 11.9, y: 17.3)); p.closeSubpath()
+            p.move(to: CGPoint(x: 17.6, y: 6.4)); p.addLine(to: CGPoint(x: 10.2, y: 12.9))
+        } else if kind == "pin" { // map pin, drawn in a 24 x 30 box
+            p.move(to: CGPoint(x: 12, y: 28.5))
+            p.addCurve(to: CGPoint(x: 3, y: 11.5), control1: CGPoint(x: 12, y: 28.5), control2: CGPoint(x: 3, y: 18.6))
+            p.addArc(center: CGPoint(x: 12, y: 11.5), radius: 9, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+            p.addCurve(to: CGPoint(x: 12, y: 28.5), control1: CGPoint(x: 21, y: 18.6), control2: CGPoint(x: 12, y: 28.5))
+            p.closeSubpath()
+        } else if kind == "pincheck" {
+            p.move(to: CGPoint(x: 8.2, y: 11.6)); p.addLine(to: CGPoint(x: 10.8, y: 14.2)); p.addLine(to: CGPoint(x: 15.8, y: 9))
+        } else { // calendar page
+            p.addRoundedRect(in: CGRect(x: 7, y: 8, width: 10, height: 9), cornerSize: CGSize(width: 1.5, height: 1.5))
+            p.move(to: CGPoint(x: 7, y: 11)); p.addLine(to: CGPoint(x: 17, y: 11))
+            p.move(to: CGPoint(x: 9.5, y: 6.5)); p.addLine(to: CGPoint(x: 9.5, y: 9.5))
+            p.move(to: CGPoint(x: 14.5, y: 6.5)); p.addLine(to: CGPoint(x: 14.5, y: 9.5))
+        }
+        let k = r.width / 24
+        return p.applying(CGAffineTransform(scaleX: k, y: k))
+    }
+}
+/// Event = calendar page in a ring, deliverable = paper airplane in a ring (both fill once done), milestone = map pin.
+struct MarkIcon: View {
+    let it: CalItem
+    var size: CGFloat = 24
+    var body: some View {
+        let mc = mix(it.mcHex, 0.85, toward: 0)
+        let line = StrokeStyle(lineWidth: 1.5 * size / 24, lineCap: .round, lineJoin: .round)
+        Group {
+            if it.kind == "milestone" {
+                ZStack {
+                    Glyph(kind: "pin").fill(it.done ? hexColor(it.mcHex ?? "#02253d") : mix(it.mcHex, 0.7, toward: 1))
+                    Glyph(kind: "pin").stroke(Color(red: 0.11, green: 0.12, blue: 0.14), style: StrokeStyle(lineWidth: 2 * size / 24, lineJoin: .round))
+                    if it.done { Glyph(kind: "pincheck").stroke(.white, style: StrokeStyle(lineWidth: 2.4 * size / 24, lineCap: .round, lineJoin: .round)) }
+                    else { Circle().fill(.white).overlay(Circle().stroke(Color(red: 0.11, green: 0.12, blue: 0.14), lineWidth: 2 * size / 24)).frame(width: 7.2 * size / 24, height: 7.2 * size / 24).position(x: size / 2, y: 11.5 * size / 24) }
+                }
+                .frame(width: size, height: size * 1.25)
+            } else if it.kind == "bill" {
+                Image(systemName: "dollarsign.circle").font(.system(size: size * 0.9)).foregroundStyle(.secondary)
+            } else {
+                ZStack {
+                    Circle().fill(it.done ? mc : .white).padding(size / 24)
+                    Circle().strokeBorder(mc, lineWidth: 1.6 * size / 24).padding(size / 48)
+                    if it.kind == "deliverable" && it.done { Glyph(kind: "deliverable").fill(.white) }
+                    Glyph(kind: it.kind == "deliverable" ? "deliverable" : "event").stroke(it.done ? .white : mc, style: line)
+                }
+                .frame(width: size, height: size)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+/// Round profile pictures (initials until the picture loads, or when there is none)
+struct Faces: View {
+    let faces: [Face]
+    var size: CGFloat = 22
+    var body: some View {
+        HStack(spacing: -6) {
+            ForEach(Array(faces.enumerated()), id: \.offset) { _, f in
+                ZStack {
+                    Circle().fill(navy)
+                    Text(f.ini).font(.system(size: size * 0.4, weight: .bold)).foregroundStyle(.white)
+                    if let u = URL(string: f.url), !f.url.isEmpty {
+                        AsyncImage(url: u) { img in img.resizable().scaledToFill() } placeholder: { Color.clear }
+                    }
+                }
+                .frame(width: size, height: size).clipShape(Circle())
+                .overlay(Circle().strokeBorder(surface, lineWidth: 1.5))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - A row
 
 struct CalRow: View {
@@ -277,6 +373,7 @@ struct CalRow: View {
                     }
                 }
                 HStack(spacing: 8) {
+                    if !it.faces.isEmpty { Faces(faces: it.faces) }
                     Text(it.title).font(.system(size: 17)).strikethrough(it.done).foregroundStyle(it.done ? Color.secondary : ink).lineLimit(1)
                     if let tag = it.tag {
                         Text(tag).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
@@ -318,8 +415,7 @@ struct CalRow: View {
             .padding(.horizontal, -8)
             .accessibilityLabel(it.done ? "Mark not done" : "Mark done")
         } else {
-            Image(systemName: it.done && it.canToggle ? "checkmark.circle.fill" : it.symbol)
-                .font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 28)
+            MarkIcon(it: it).frame(width: 28)
         }
     }
 }
@@ -408,8 +504,11 @@ struct CalScreen: View {
                     Button { m.setWho(p.id) } label: { if m.who == p.id { Label(p.name, systemImage: "checkmark") } else { Text(p.name) } }
                 }
             } label: {
-                Image(systemName: m.who == "all" ? "person.2" : "person.crop.circle.badge.checkmark").font(.system(size: 20))
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                Group {
+                    if let p = m.people.first(where: { $0.id == m.who }) { Faces(faces: [p.face], size: 30) }
+                    else { Image(systemName: "person.2").font(.system(size: 20)) }
+                }
+                .frame(width: 44, height: 44).contentShape(Rectangle())
             }
             .accessibilityLabel("Whose calendar")
             Spacer(minLength: 4)
@@ -680,7 +779,13 @@ struct CalDetail: View {
         let more = Array(acts.dropFirst(shownActs.count))
         return VStack(alignment: .leading, spacing: 0) {
             Capsule().fill(Color.secondary.opacity(0.5)).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, 6).padding(.bottom, 14)
-            Label(it.kindWord, systemImage: it.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if it.kind == "task" { Image(systemName: "circle").font(.system(size: 13, weight: .semibold)) } else { MarkIcon(it: it, size: 20) }
+                Text(it.kindWord).font(.system(size: 13, weight: .semibold))
+                Spacer()
+                Faces(faces: it.faces, size: 28)
+            }
+            .foregroundStyle(.secondary)
             Text(it.title).font(.system(size: 24, weight: .bold)).foregroundStyle(ink).padding(.top, 4).fixedSize(horizontal: false, vertical: true)
             if let pn = it.pn {
                 HStack(spacing: 8) { ProjectPill(number: pn, colorHex: it.pcHex, size: 13); Text(it.pname ?? "").font(.system(size: 16)).foregroundStyle(.secondary).lineLimit(1) }.padding(.top, 8)
