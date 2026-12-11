@@ -313,13 +313,10 @@ struct NotesPane: View {
                     .padding(.horizontal, 20).padding(.top, 12)
                 }
                 ForEach(shown) { n in
-                    Button { openNote(web, id: n.id) } label: { NoteCard(n: n, all: m.notes) }
-                        .buttonStyle(Press(scale: 0.985))
+                    NoteCard(n: n, all: m.notes) { openNote(web, id: n.id) }
                         .contextMenu { Button(role: .destructive) { m.delete(n) } label: { Label("Delete", systemImage: "trash") } }
                         .padding(.horizontal, 16).padding(.top, 10)
                         .transition(.opacity)
-                    // its pictures, on a card of their own under the words; a tap opens one to zoom
-                    if !n.pictureURLs.isEmpty { NotePictures(urls: n.pictureURLs, compact: true).padding(.horizontal, 16).padding(.top, 6).transition(.opacity) }
                 }
                 if shown.isEmpty {
                     Text(!m.loaded ? "Loading…" : m.notes.isEmpty ? "Your commonplace book is empty. Save a passage worth keeping." : "Nothing matches.")
@@ -346,7 +343,19 @@ struct NotesPane: View {
 
 private struct NoteCard: View {
     let n: NNote, all: [NNote]
+    let open: () -> Void
     var body: some View {
+        // One card, like a post: the words (a tap opens the note), and its pictures in a row along the foot (a tap on
+        // one opens that picture).
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: open) { words.padding(.horizontal, 16).padding(.top, 14).padding(.bottom, n.pictureURLs.isEmpty ? 14 : 10).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
+                .buttonStyle(Press(scale: 0.985))
+            if !n.pictureURLs.isEmpty { PictureStrip(urls: n.pictureURLs).padding(.bottom, 14) }
+        }
+        .background(RoundedRectangle(cornerRadius: 16).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(n.kindName + (n.isPrivate ? "" : " · Shared")).font(.sans(11, .bold)).tracking(0.9).textCase(.uppercase)
@@ -380,9 +389,6 @@ private struct NoteCard: View {
                 Text("Linked to \(n.linked.count) \(n.linked.count == 1 ? "entry" : "entries")" + (names.isEmpty ? "" : " · " + names.joined(separator: ", "))).font(.sans(13)).foregroundStyle(T.sub).padding(.top, 8)
             }
         }
-        .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
-        .contentShape(RoundedRectangle(cornerRadius: 16))
     }
 }
 
@@ -557,7 +563,7 @@ struct NoteEntry: View {
                                 if n.kind == "quote", !n.quotation.isEmpty { Text(n.quotation).font(.serif(21, italic: true)).padding(.leading, 12).overlay(alignment: .leading) { T.ink.frame(width: 3) } }
                                 if !n.body.isEmpty { Paras(text: n.readable, size: 20) }
                             }
-                            .foregroundStyle(T.ink).tint(T.ink).lineSpacing(5).frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+                            .foregroundStyle(T.ink).tint(T.ink).lineSpacing(5).frame(maxWidth: .infinity, minHeight: hasPictures ? 0 : 120, alignment: .topLeading)   // (no empty block above pictures)
                             .textSelection(.enabled).environment(\.openURL, OpenURLAction { openInApp($0); return .handled })
                         } else if n.kind == "vocab" {
                             // a vocabulary word: the word, and under it what it means or the sentence it was met in
@@ -572,7 +578,7 @@ struct NoteEntry: View {
                             WriteField(text: $n.body, hint: "Your thought on it (optional)", size: 19, color: T.sub, minHeight: 44).padding(.top, 10)
                             Color.clear.frame(height: 1).id("typing")
                         } else {
-                            WriteField(text: $n.body, hint: "What’s on your mind?", size: 20, minHeight: 160, focus: tick)
+                            WriteField(text: $n.body, hint: "What’s on your mind?", size: 20, minHeight: hasPictures ? 72 : 160, focus: tick)
                             Color.clear.frame(height: 1).id("typing")
                         }
                         if let u = n.firstLink { LinkCard(url: u).id(u).padding(.top, 10) }
@@ -592,6 +598,11 @@ struct NoteEntry: View {
                             Spacer(minLength: 0)
                         }
                         .foregroundStyle(T.muted).buttonStyle(.plain).padding(.leading, -8).padding(.top, 6) }
+                        // The note's pictures: always the last thing in its card, a row to slide through, read or edited.
+                        if hasPictures {
+                            PictureStrip(urls: n.pictureURLs, adding: addingPicture, remove: editing ? { u in n.images.removeAll { $0 == u.absoluteString } } : nil)
+                                .padding(.horizontal, -16).padding(.top, 12)
+                        }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 16).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule)).padding(.horizontal, 16).padding(.top, 14)
@@ -610,9 +621,10 @@ struct NoteEntry: View {
                             .onChange(of: m.notes.first(where: { $0.id == n.id })?.definition) { _, d in n.definition = d; saved?.definition = d }
                     }
 
-                    // The note's pictures keep to a card of their own, under the words, so they never push the text about.
-                    if !n.pictureURLs.isEmpty || addingPicture {
-                        NotePictures(urls: n.pictureURLs, adding: addingPicture, remove: editing ? { u in n.images.removeAll { $0 == u.absoluteString } } : nil)
+                    // (a vocabulary word being read has no card of words above: its pictures get a slim card of their own)
+                    if asEntry, hasPictures {
+                        PictureStrip(urls: n.pictureURLs, adding: addingPicture).padding(.vertical, 12)
+                            .background(RoundedRectangle(cornerRadius: 16).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
                             .padding(.horizontal, 16).padding(.top, 10)
                     }
 
@@ -711,6 +723,7 @@ struct NoteEntry: View {
         }
         .background(T.card.ignoresSafeArea()).preferredColorScheme(.dark)
     }
+    private var hasPictures: Bool { !n.pictureURLs.isEmpty || addingPicture }
     /// A vocabulary word that is being read, not edited: shown as one dictionary-entry card.
     private var asEntry: Bool { n.kind == "vocab" && !editing && id != nil }
     private func keepDefinition(_ d: NDef?) { n.definition = d; saved?.definition = d; m.setDefinition(n.id, d) }
@@ -741,46 +754,38 @@ struct NoteEntry: View {
 }
 private extension View { func rowBox() -> some View { padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) } }
 
-/// A note's pictures on their own card: one large, or several in a grid. A tap opens the picture full screen, where
-/// it can be pinched and dragged; holding one offers Save, Copy and Share.
-struct NotePictures: View {
+/// A note's pictures: a row of thumbnails along the foot of its card, slid sideways when there are more than fit.
+/// A tap opens one full screen to zoom. While the note is being edited each carries a ✕.
+struct PictureStrip: View {
     let urls: [URL]
-    var compact = false                       // in the list: a single row
     var adding = false
     var remove: ((URL) -> Void)? = nil
     @State private var openAt: Int?
+    private let w: CGFloat = 148, h: CGFloat = 110
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !compact { Text(urls.count == 1 ? "PICTURE" : "PICTURES").font(.sans(11, .bold)).tracking(0.9).foregroundStyle(T.muted) }
-            if compact {
-                HStack(spacing: 6) { ForEach(Array(urls.prefix(3).enumerated()), id: \.offset) { i, u in
-                    tile(i, u, height: urls.count == 1 ? 180 : 110)
-                        .overlay(alignment: .bottomTrailing) { if i == 2, urls.count > 3 { Text("+\(urls.count - 3)").font(.sans(13, .bold)).foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Color.black.opacity(0.6))).padding(6) } }
-                } }
-            } else if urls.count == 1, let u = urls.first {
-                NetImage(url: u) { $0.resizable().scaledToFit() } placeholder: { T.soft.frame(height: 180) }
-                    .frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
-                    .onTapGesture { openAt = 0 }.imageMenu(u).overlay(alignment: .topTrailing) { cross(u) }
-            } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                    ForEach(Array(urls.enumerated()), id: \.offset) { i, u in tile(i, u, height: 150).overlay(alignment: .topTrailing) { cross(u) } }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(urls.enumerated()), id: \.offset) { i, u in
+                    Color(rgb: 0x2a2d1d).frame(width: w, height: h)
+                        .overlay(NetImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.clear })
+                        .clipShape(RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
+                        .onTapGesture { openAt = i }.imageMenu(u)
+                        .overlay(alignment: .topTrailing) { cross(u) }
+                        .accessibilityLabel("Picture \(i + 1) of \(urls.count)").accessibilityAddTraits(.isButton)
+                }
+                if adding {
+                    RoundedRectangle(cornerRadius: 10).fill(T.soft).frame(width: w, height: h).overlay { ProgressView().tint(T.muted) }.accessibilityLabel("Adding the picture")
                 }
             }
-            if adding { HStack(spacing: 8) { ProgressView().tint(T.muted); Text("Adding the picture…").font(.sans(13)).foregroundStyle(T.muted) } }
+            .padding(.horizontal, 16)
         }
-        .padding(compact ? 8 : 12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
+        // the row runs to the card's edges and fades out at the right when there is more to slide to
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.9), .init(color: .black.opacity(urls.count + (adding ? 1 : 0) > 2 ? 0 : 1), location: 1)], startPoint: .leading, endPoint: .trailing))
+        .accessibilityIdentifier("note-pictures")
         .fullScreenCover(item: Binding(get: { openAt.map { PhotoIndex(v: $0) } }, set: { openAt = $0?.v })) { b in Lightbox(urls: urls, start: b.v) }
     }
-    private func tile(_ i: Int, _ u: URL, height: CGFloat) -> some View {
-        Color(rgb: 0x2a2d1d).frame(height: height).frame(maxWidth: .infinity)
-            .overlay(NetImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color.clear })
-            .clipShape(RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
-            .onTapGesture { openAt = i }.imageMenu(u)
-            .accessibilityLabel("Picture \(i + 1) of \(urls.count)").accessibilityAddTraits(.isButton)
-    }
     @ViewBuilder private func cross(_ u: URL) -> some View {
-        if let remove { Button { remove(u) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).hit44(24, 24).background(Circle().fill(Color(rgb: 0x0a0c06, 0.72))) }.buttonStyle(.plain).padding(6).accessibilityLabel("Remove picture") }
+        if let remove { Button { remove(u) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).hit44(24, 24).background(Circle().fill(Color(rgb: 0x0c0e08, 0.6))) }.buttonStyle(.plain).padding(6).accessibilityLabel("Remove this picture") }
     }
 }
 
