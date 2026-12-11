@@ -19,12 +19,53 @@ import WidgetKit
 struct AbayaApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var phase
+    @State private var splash = true
     var body: some Scene {
         WindowGroup {
-            PortalView().ignoresSafeArea().background(Color(red: 2 / 255, green: 37 / 255, blue: 61 / 255))
-                .onOpenURL { NotificationCenter.default.post(name: .abayaOpenURL, object: $0) }
+            ZStack {
+                PortalView().ignoresSafeArea().background(Color.abayaNavy)
+                    .onOpenURL { NotificationCenter.default.post(name: .abayaOpenURL, object: $0) }
+                if splash { Splash { splash = false }.zIndex(10) }
+            }
         }
         .onChange(of: phase) { _, p in if p == .active { AppDelegate.refreshBrief() } }
+    }
+}
+
+extension Color { static let abayaNavy = Color(red: 2 / 255, green: 37 / 255, blue: 61 / 255) }
+
+/// The opening screen: on the navy ground the logo rises into place and fades in, holds, then the whole screen fades
+/// away to the portal (the LOTM app's opening, same timing: .8 s in, held to 1.7 s, .7 s out). Only when the app is opened.
+/// The launch screen is the same navy, so the logo appears out of it with no flash. It waits for the portal page to
+/// finish loading before it leaves, but never longer than 4 s. With Reduce Motion the logo only fades.
+struct Splash: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var markIn = false
+    @State private var out = false
+    @State private var held = false
+    @State private var loaded = false
+    let done: () -> Void
+    var body: some View {
+        ZStack {
+            Color.abayaNavy.ignoresSafeArea()
+            Image("abaya-logo-light").resizable().scaledToFit()
+                .frame(width: min(UIScreen.main.bounds.width * 0.62, 300))
+                .opacity(markIn ? 1 : 0).offset(y: markIn || reduceMotion ? 0 : 4)
+                .accessibilityLabel("Abaya Design Studio")
+        }
+        .opacity(out ? 0 : 1)
+        .allowsHitTesting(!out)
+        .onReceive(NotificationCenter.default.publisher(for: .abayaPageLoaded)) { _ in loaded = true; leave() }
+        .onAppear {
+            withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.8)) { markIn = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { held = true; leave() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { loaded = true; leave() }
+        }
+    }
+    private func leave() {
+        guard held, loaded, !out else { return }
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.2 : 0.7)) { out = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.25 : 0.8)) { done() }
     }
 }
 
@@ -34,7 +75,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ app: UIApplication, didFinishLaunchingWithOptions opts: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in if granted { AppDelegate.refreshBrief() } }
+        // CI diagnostics (-diagQuiet): no permission alert, so screenshots show the opening screen itself
+        if !ProcessInfo.processInfo.arguments.contains("-diagQuiet") {
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in if granted { AppDelegate.refreshBrief() } }
+        }
         return true
     }
 
@@ -137,6 +181,10 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { pageReady = false; showTime(false); showCal(false) }
+    // The opening screen leaves once the first page is in (or has failed, so it never hides an error).
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { NotificationCenter.default.post(name: .abayaPageLoaded, object: nil) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { NotificationCenter.default.post(name: .abayaPageLoaded, object: nil) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { NotificationCenter.default.post(name: .abayaPageLoaded, object: nil) }
 
     // MARK: theme (navy by default; the portal's account menu switches it)
 
@@ -375,7 +423,10 @@ private final class WeakHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) { target?.userContentController(c, didReceive: m) }
 }
 
-extension Notification.Name { static let abayaOpenURL = Notification.Name("abayaOpenURL") }
+extension Notification.Name {
+    static let abayaOpenURL = Notification.Name("abayaOpenURL")
+    static let abayaPageLoaded = Notification.Name("abayaPageLoaded")
+}
 
 /// Starts, updates and ends the timer's Live Activity to match the portal.
 final class LiveTimer {

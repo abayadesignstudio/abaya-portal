@@ -35,7 +35,21 @@ jobs:
           xcrun simctl install "$DEV" "$APP"
           echo "== widget extensions registered"
           xcrun simctl spawn "$DEV" pluginkit -m -A -v -p com.apple.widgetkit-extension | grep -i abaya || echo "ABAYA WIDGET EXTENSION NOT REGISTERED"
-          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagLive; sleep 25
+          mkdir -p "$GITHUB_WORKSPACE/shots"
+          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagLive -diagQuiet
+          python3 - "$DEV" "$GITHUB_WORKSPACE/shots" <<'PY'
+          import subprocess, sys, time
+          dev, out = sys.argv[1], sys.argv[2]; t0 = time.time()
+          for i in range(14):
+              t = time.time() - t0
+              subprocess.run(["xcrun", "simctl", "io", dev, "screenshot", "--type=png", f"{out}/{i:02d}-{t:05.2f}s.png"], capture_output=True)
+              time.sleep(0.12)
+          print("captured over", round(time.time() - t0, 2), "s")
+          PY
+          sleep 20
           echo "== app log"
           xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "ABAYA-LIVE" OR process == "AbayaWidgets" OR (subsystem == "com.apple.activitykit")' | tail -60
           echo "== crash reports"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i abaya || echo none
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: splash-shots, path: shots }
