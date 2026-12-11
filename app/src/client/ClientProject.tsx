@@ -6,7 +6,7 @@ import AgreementGlance from '../components/AgreementGlance'
 import { GLANCE_SELECT, type Glance } from '../lib/agreementGlance'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
-import { sortPhases, fmtDate, signedPhotoUrls, drawingLink,
+import { sortPhases, fmtDate, signedPhotoUrls, drawingLink, fileExt,
   type PhaseRow, type Update, type Drawing, type ContractItem, type Meeting, type ServiceRequest } from '../lib/projectContent'
 import ClientGantt from './ClientGantt'
 import UpdateCard from './UpdateCard'
@@ -64,9 +64,10 @@ export function ClientProjectView({ projectId, preview: pv }: { projectId: strin
 
   if (d.error) return <p className="err">{d.error}</p>
   if (!d.data) return <p>Loading…</p>
-  const { p, phases, drawings, items, meetings, requests, invoices, models, team, agreements, marks, feeChanges, glance } = d.data
+  const { p, phases, items, meetings, requests, invoices, models, team, agreements, marks, feeChanges, glance } = d.data
   // staff can read hidden updates; the preview shows only what the client sees
   const updates = d.data.updates.filter((u) => u.visible_to_client)
+  const drawings = d.data.drawings.filter((x) => x.visible_to_client)
   const invById = Object.fromEntries(invoices.map((i) => [i.id, i]))
 
   const openDrawing = async (dr: Drawing, download = false) => {
@@ -174,17 +175,20 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
   const groups = [...phases].reverse().map((ph) => ({ ph, list: drawings.filter((d) => d.phase_id === ph.id) })).filter((g) => g.list.length)
   const loose = drawings.filter((d) => !d.phase_id || !phases.some((p) => p.id === d.phase_id))
   if (!drawings.length) return <section className="card pad"><h2>Drawings</h2><p className="muted" style={{ margin: '8px 0 0' }}><em>No drawings have been issued yet.</em></p></section>
+  // several trades on the project: name each file's trade, and mark the newest issue of each trade in a phase
+  const multi = new Set(drawings.map((d) => d.discipline)).size > 1
   const Row = ({ d, latest }: { d: Drawing; latest?: boolean }) => {
     const inv = d.locked_until_invoice ? invById[d.locked_until_invoice] : null
     const locked = !!inv && inv.status !== 'paid'
+    const pdf = fileExt(d.storage_path) === 'pdf'
     return (
       <li style={{ padding: latest ? '12px 14px' : '10px 0', margin: latest ? '6px 0 10px' : 0, background: latest ? '#f4f7fa' : 'transparent', borderLeft: latest ? '4px solid var(--navy)' : 0, borderTop: latest ? 0 : '1px solid #efece6', borderRadius: latest ? 6 : 0 }}>
         <div className="row between">
           <div>{latest && <span className="pill" style={{ marginRight: 8, borderColor: 'var(--navy)', color: 'var(--navy)' }}>Latest issue</span>}<strong>{d.title}</strong>
-            <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>Issued {fmtDate(d.issued_on)}{d.sheet_count ? ` · ${d.sheet_count} sheets` : ''}</div></div>
+            <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{multi ? `${d.discipline} · ` : ''}Issued {fmtDate(d.issued_on)}{d.sheet_count ? ` · ${d.sheet_count} sheets` : ''}{pdf ? '' : ` · ${fileExt(d.storage_path).toUpperCase()} file`}</div></div>
           <div className="row" style={{ gap: 6 }}>
             {locked && <span style={{ color: 'var(--red)', fontWeight: 700, fontSize: 13 }}>🔒 Held until {inv!.number} is paid</span>}
-            <button className="btn small secondary" onClick={() => onOpen(d)}>{locked ? '🔒 View' : 'View'}</button>
+            {pdf && <button className="btn small secondary" onClick={() => onOpen(d)}>{locked ? '🔒 View' : 'View'}</button>}
             <button className="btn small secondary" onClick={() => onOpen(d, true)}>{locked ? '🔒 Download' : 'Download'}</button>
           </div>
         </div>
@@ -195,7 +199,7 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
       <h2 id="dr-h">Drawings</h2>
       {groups.map(({ ph, list }) => (
         <div key={ph.id}><h3 style={{ margin: '4px 0', fontSize: 15 }}>{ph.code === 'CU' ? phaseLabel(ph) : `${ph.code} · ${PHASE_NAME[ph.code]}`}</h3>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((d, i) => <Row key={d.id} d={d} latest={i === 0} />)}</ul></div>))}
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((d, i) => <Row key={d.id} d={d} latest={list.findIndex((x) => x.discipline === d.discipline) === i} />)}</ul></div>))}
       {loose.length > 0 && <div><h3 style={{ margin: '4px 0', fontSize: 15 }}>Other</h3><ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{loose.map((d) => <Row key={d.id} d={d} />)}</ul></div>}
     </section>
   )

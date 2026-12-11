@@ -3,7 +3,13 @@ import { supabase, PHASES } from './supabase'
 export type PhaseRow = { id: string; code: string; name?: string | null; fee: number; status: string; start_date: string | null; end_date: string | null; meetings_included: number | null }
 export type Update = { id: string; project_id: string; author: string | null; kind: string; title: string | null; body: string | null; items: string[]; photo_paths: string[]
   visible_to_client: boolean; notify: string; created_at: string; profiles?: { full_name: string | null } | null }
-export type Drawing = { id: string; project_id: string; phase_id: string | null; title: string; sheet_count: number | null; issued_on: string; storage_path: string; locked_until_invoice: string | null }
+export type Drawing = { id: string; project_id: string; phase_id: string | null; title: string; sheet_count: number | null; issued_on: string; storage_path: string; locked_until_invoice: string | null
+  discipline: string; visible_to_client: boolean }
+/** Trades offered for a project file; staff can type in any other (it is then offered firm-wide). */
+export const DISCIPLINES = ['Architecture', 'Structural', 'MEP', 'TAS', 'Civil', 'Landscape', 'Interiors']
+/** File types the Files tab takes. Only PDFs open in the browser and have a sheet count. */
+export const FILE_EXTS = ['pdf', 'dwg', 'dxf']
+export const fileExt = (path: string) => (path.split('.').pop() || 'pdf').toLowerCase()
 export type ContractItem = { id: string; project_id: string; phase_id: string | null; title: string; status: string; sort: number }
 export type Meeting = { id: string; project_id: string; phase_id: string | null; held_on: string; title: string | null }
 export type ServiceRequest = { id: string; project_id: string; description: string; status: string; quote: number | null; created_at: string; phase_id?: string | null; billing?: 'fixed' | 'hourly' }

@@ -30,8 +30,9 @@ Deno.serve(async (req) => {
     const { data: inv } = await admin.from('invoices').select('status, number').eq('id', d.locked_until_invoice).maybeSingle()
     if (!inv || inv.status !== 'paid') return json({ locked: true, invoice: inv?.number ?? null }, 402)
   }
+  const ext = /\.(pdf|dwg|dxf)$/i.exec(d.storage_path)?.[1].toLowerCase() ?? 'pdf'
   const download = new URL(req.url).searchParams.get('download') === '1'
-  const { data: signed, error: sErr } = await admin.storage.from('drawings').createSignedUrl(d.storage_path, 600, download ? { download: `${d.title}.pdf` } : undefined)
+  const { data: signed, error: sErr } = await admin.storage.from('drawings').createSignedUrl(d.storage_path, 600, download || ext !== 'pdf' ? { download: `${d.title}.${ext}` } : undefined)
   if (sErr) return json({ error: sErr.message }, 500)
   return json({ url: signed.signedUrl })
 })

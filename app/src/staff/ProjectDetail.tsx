@@ -9,8 +9,7 @@ import PickPerson from '../components/PickPerson'
 import DuplicateProject from './DuplicateProject'
 import { TRADES, contactName, backfillEmail, type LibContact } from '../lib/contacts'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import ModelUpload from './ModelUpload'
-import RenderingsUpload from './RenderingsUpload'
+import DrawingsTab from './FilesTab'
 import { supabase, money, SECTOR_COLOR, CATEGORY_NAME, PHASES, PHASE_NAME, phaseLabel } from '../lib/supabase'
 import { useLoad, must } from '../lib/useQuery'
 import { useAuth } from '../lib/auth'
@@ -22,7 +21,7 @@ import FeeChanges from './FeeChanges'
 import { ProjectSignedAgreements } from '../components/SignedCopy'
 import { projectEstimates, estimateAvg } from '../lib/feeSeed'
 import { sortPhases, fmtDate, signedPhotoUrls, uid, extOf,
-  type Update, type Drawing, type ContractItem, type Meeting, type ServiceRequest } from '../lib/projectContent'
+  type Update, type ContractItem, type Meeting, type ServiceRequest } from '../lib/projectContent'
 
 export type Phase = { id: string; code: string; sort?: number | null; name?: string | null; billing?: string; parent_phase_id?: string | null; service_id?: string | null; fee: number; fee_pct: number | null; status: string; start_date: string | null; end_date: string | null; meetings_included: number | null }
 type Entry = { phase_id: string | null; profile_id: string; minutes: number; profiles: { full_name: string | null; bill_rate: number | null } | null }
@@ -33,10 +32,6 @@ export type Inv = { id: string; number: string; status: string; total: number; a
 const NAV_MAIN = [['overview', 'Overview'], ['budget', 'Budget'], ['settings', 'Details'], ['drawings', 'Files']] as const
 const NAV_CLIENT = [['updates', 'Updates'], ['contacts', 'Contacts'], ['contract', 'Contract'], ['requests', 'Additional services']] as const
 type Tab = typeof NAV_MAIN[number][0] | typeof NAV_CLIENT[number][0] | 'client'
-/** Number of pages in a PDF (= sheets in a drawing set); null if it can't be read. */
-async function pageCount(f: Blob): Promise<number | null> {
-  try { const { PDFDocument } = await import('pdf-lib'); return (await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true, updateMetadata: false })).getPageCount() } catch { return null }
-}
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export default function ProjectDetail() {
@@ -384,84 +379,8 @@ export function UpdatesTab({ projectId }: { projectId: string }) {
   )
 }
 
-/* ---------------- Drawings ---------------- */
-export function DrawingsTab({ projectId, phases, invoices }: { projectId: string; phases: Phase[]; invoices: Inv[] }) {
-  const { profile } = useAuth()
-  const list = useLoad(async () => must(await supabase.from('drawings').select('*').eq('project_id', projectId).order('issued_on', { ascending: false })) as Drawing[], [projectId])
-  const [f, setF] = useState({ title: '', phase_id: '', issued_on: new Date().toISOString().slice(0, 10), lock: '' })
-  const [file, setFile] = useState<File | null>(null)
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState('')
-  const unpaid = invoices.filter((i) => i.status === 'open' || i.status === 'draft')
-  const invNum = Object.fromEntries(invoices.map((i) => [i.id, i]))
-  const upload = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr('')
-    if (!file) return setErr('Choose a PDF.')
-    setBusy(true)
-    try {
-      const path = `${projectId}/${uid()}.pdf`
-      const { error } = await supabase.storage.from('drawings').upload(path, file, { contentType: 'application/pdf' })
-      if (error) throw error
-      must(await supabase.from('drawings').insert({ project_id: projectId, phase_id: f.phase_id || null, title: f.title.trim() || file.name.replace(/\.pdf$/i, ''),
-        sheet_count: await pageCount(file), issued_on: f.issued_on, storage_path: path, locked_until_invoice: f.lock || null, uploaded_by: profile?.id }))
-      setF({ ...f, title: '' }); setFile(null); const fi = document.getElementById('d-f') as HTMLInputElement | null; if (fi) fi.value = ''; list.reload()
-    } catch (x) { setErr(errText(x)) }
-    setBusy(false)
-  }
-  const open = async (d: Drawing) => {
-    const { data, error } = await supabase.storage.from('drawings').createSignedUrl(d.storage_path, 600)
-    if (error) return setErr(error.message)
-    window.open(data.signedUrl, '_blank', 'noopener')
-  }
-  const setLock = async (d: Drawing, v: string) => { await supabase.from('drawings').update({ locked_until_invoice: v || null }).eq('id', d.id); list.reload() }
-  // sheets = pages in the PDF; older uploads without a count are counted once, in the background
-  useEffect(() => {
-    const missing = (list.data ?? []).filter((d) => d.sheet_count == null)
-    if (!missing.length) return
-    let live = true
-    ;(async () => { for (const d of missing) {
-      const { data } = await supabase.storage.from('drawings').download(d.storage_path); if (!live || !data) continue
-      const n = await pageCount(data); if (n != null) await supabase.from('drawings').update({ sheet_count: n }).eq('id', d.id)
-    } if (live) list.reload() })()
-    return () => { live = false }
-  }, [list.data?.map((d) => d.id + (d.sheet_count ?? '')).join()]) // eslint-disable-line react-hooks/exhaustive-deps
-  const remove = async (d: Drawing) => { if (!window.confirm(`Delete “${d.title}”? The client can no longer open it. This can’t be undone.`)) return; await supabase.storage.from('drawings').remove([d.storage_path]); await supabase.from('drawings').delete().eq('id', d.id); list.reload() }
-  const code = (pid: string | null) => phases.find((x) => x.id === pid)?.code
-  return (
-    <div className="stack">
-      <form onSubmit={upload} className="card pad stack" aria-label="Upload drawings">
-        <h2>Issue drawings</h2>
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(200px,2fr) minmax(160px,1fr) 160px', gap: 12 }}>
-          <div><label className="l" htmlFor="d-t">Title</label><input id="d-t" className="input" value={f.title} placeholder="e.g. 100% CD set" onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
-          <div><label className="l" htmlFor="d-ph">Phase</label><select id="d-ph" className="input" value={f.phase_id} onChange={(e) => setF({ ...f, phase_id: e.target.value })}><option value="">—</option>{phases.map((p) => <option key={p.id} value={p.id}>{p.code} · {phaseLabel(p)}</option>)}</select></div>
-          <div><label className="l" htmlFor="d-i">Issued</label><input id="d-i" type="date" className="input" value={f.issued_on} onChange={(e) => setF({ ...f, issued_on: e.target.value })} /></div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px,1fr) minmax(220px,1fr)', gap: 12 }}>
-          <div><label className="l" htmlFor="d-f">PDF</label><input id="d-f" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
-          <div><label className="l" htmlFor="d-l">Hold until paid</label><select id="d-l" className="input" value={f.lock} onChange={(e) => setF({ ...f, lock: e.target.value })}>
-            <option value="">Release now</option>{unpaid.map((i) => <option key={i.id} value={i.id}>Locked until invoice {i.number} ({money(i.total)}) is paid</option>)}</select></div>
-        </div>
-        {err && <p className="err" role="alert">{err}</p>}
-        <div><button className="btn" disabled={busy}>{busy ? 'Uploading…' : 'Upload'}</button></div>
-      </form>
-      <section className="card" style={{ overflowX: 'auto' }}>
-        <table className="table" style={{ minWidth: 820 }}>
-          <thead><tr><th>Drawing</th><th>Phase</th><th className="r">Sheets</th><th>Issued</th><th>Client access</th><th></th></tr></thead>
-          <tbody>
-            {list.data?.map((d) => { const inv = d.locked_until_invoice ? invNum[d.locked_until_invoice] : null; const locked = inv && inv.status !== 'paid'
-              return <tr key={d.id}>
-                <td><button className="linkbtn" onClick={() => open(d)}>{d.title}</button></td><td>{code(d.phase_id) ?? '—'}</td><td className="r num">{d.sheet_count ?? '—'}</td><td>{fmtDate(d.issued_on)}</td>
-                <td><label className="sr" htmlFor={'lk' + d.id}>Hold until paid</label><select id={'lk' + d.id} className="input" style={{ minHeight: 36, color: locked ? 'var(--red)' : 'var(--green)', fontWeight: 700 }} value={d.locked_until_invoice ?? ''} onChange={(e) => setLock(d, e.target.value)}>
-                  <option value="">Released</option>{invoices.map((i) => <option key={i.id} value={i.id}>{i.status === 'paid' ? `Released — ${i.number} paid` : `Locked until ${i.number} is paid`}</option>)}</select></td>
-                <td><RowMenu label={`Actions for ${d.title}`} items={[{ label: 'Delete', danger: true, onSelect: () => remove(d) }]} /></td></tr> })}
-            {list.data?.length === 0 && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center', padding: 24 }}><em>No drawings issued yet.</em></td></tr>}
-          </tbody>
-        </table>
-      </section>
-      <ModelUpload projectId={projectId} />
-      <RenderingsUpload projectId={projectId} />
-    </div>
-  )
-}
+/* ---------------- Files (drawings by trade, 3D model, renderings): see FilesTab.tsx ---------------- */
+export { DrawingsTab }
 
 /* ---------------- Contract scope ---------------- */
 export function ContractTab({ projectId, phases: allPhases, onSaved }: { projectId: string; phases: Phase[]; onSaved: () => void }) {

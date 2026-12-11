@@ -6,6 +6,7 @@ const HOSTS: [string, string][] = [
   ['.cvp-seg', '[aria-pressed="true"]'],
   ['.ios-seg', '[aria-pressed="true"]'],
   ['.m-chips', '[aria-selected="true"]'],
+  ['.disc-chips', '[aria-selected="true"]'],
   ['.mapp-pill', '.on > .ic'],
 ]
 const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
