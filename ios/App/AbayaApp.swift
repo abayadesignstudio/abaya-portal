@@ -183,7 +183,13 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { pageReady = false; showTime(false); showCal(false) }
     // The opening screen leaves once the first page is in (or has failed, so it never hides an error).
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { NotificationCenter.default.post(name: .abayaPageLoaded, object: nil) }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        NotificationCenter.default.post(name: .abayaPageLoaded, object: nil)
+        // CI diagnostics (-diagAuth): ask the page for the session once, to prove the bridge round trip (signed out = none)
+        if ProcessInfo.processInfo.arguments.contains("-diagAuth") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Task { @MainActor in _ = await portalAuth() } }
+        }
+    }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { NotificationCenter.default.post(name: .abayaPageLoaded, object: nil) }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { NotificationCenter.default.post(name: .abayaPageLoaded, object: nil) }
 
@@ -306,6 +312,9 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
             if let t = body["token"] as? String, t.count == 64 { WidgetLink.save(t); WidgetCenter.shared.reloadAllTimelines() }
             send(["type": "widget", "linked": WidgetLink.token != nil])
         case "oauth": if let s = body["url"] as? String, let url = URL(string: s) { signIn(with: url) }
+        case "nativeAuth":
+            let id = (body["id"] as? String) ?? "", auth = body["auth"] as? String
+            Task { @MainActor in AuthBridge.answer(id, auth) }
         case "nativeTime":
             let show = (body["show"] as? Bool) ?? false
             timeInsets = (CGFloat((body["top"] as? NSNumber)?.doubleValue ?? 0), CGFloat((body["bottom"] as? NSNumber)?.doubleValue ?? 0))

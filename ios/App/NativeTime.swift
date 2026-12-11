@@ -10,17 +10,37 @@ import WebKit
 
 struct SupaAuth { let token: String, me: String, url: String, key: String }
 
-@MainActor func portalAuth() async -> SupaAuth? {
-    guard let web = PortalController.current?.webView else { return nil }
-    return await withCheckedContinuation { (k: CheckedContinuation<SupaAuth?, Never>) in
-        web.callAsyncJavaScript("return window.abayaNativeAuth ? await window.abayaNativeAuth() : ''", arguments: [:], in: nil, in: .page) { r in
-            guard case .success(let v) = r, let s = v as? String, let d = s.data(using: .utf8),
-                  let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
-                  let t = o["token"] as? String, let me = o["me"] as? String, let u = o["url"] as? String, let key = o["key"] as? String
-            else { return k.resume(returning: nil) }
-            k.resume(returning: SupaAuth(token: t, me: me, url: u, key: key))
+/// Hands the web app's session to the native screens. The page is asked to post it back over the "abaya" bridge
+/// (plain evaluateJavaScript + a script message), not with callAsyncJavaScript: built with the iOS 26 SDK, that call
+/// needs a system library that only exists on iOS 26, and the app would not open at all on iOS 17 or 18.
+@MainActor enum AuthBridge {
+    private static var waiting: [String: CheckedContinuation<SupaAuth?, Never>] = [:]
+    static func ask(_ web: WKWebView) async -> SupaAuth? {
+        let id = UUID().uuidString
+        return await withCheckedContinuation { (k: CheckedContinuation<SupaAuth?, Never>) in
+            waiting[id] = k
+            let js = "(async()=>{let s='';try{s=window.abayaNativeAuth?await window.abayaNativeAuth():''}catch(e){}"
+                + "window.webkit.messageHandlers.abaya.postMessage({type:'nativeAuth',id:'\(id)',auth:s||''})})();0"
+            web.evaluateJavaScript(js) { _, err in if err != nil { Task { @MainActor in answer(id, nil, how: "script failed") } } }
+            Task { @MainActor in try? await Task.sleep(nanoseconds: 10_000_000_000); answer(id, nil, how: "timed out") }
         }
     }
+    /// Called with the page's reply (or nil when it failed or never came). Only the first answer for an id counts.
+    static func answer(_ id: String, _ json: String?, how: String = "answered") {
+        guard let k = waiting.removeValue(forKey: id) else { return }
+        var auth: SupaAuth?
+        if let d = json?.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
+           let t = o["token"] as? String, let me = o["me"] as? String, let u = o["url"] as? String, let key = o["key"] as? String {
+            auth = SupaAuth(token: t, me: me, url: u, key: key)
+        }
+        if ProcessInfo.processInfo.arguments.contains("-diagAuth") { NSLog("ABAYA-LIVE auth bridge %@, session %@", how, auth == nil ? "none" : "present") }
+        k.resume(returning: auth)
+    }
+}
+
+@MainActor func portalAuth() async -> SupaAuth? {
+    guard let web = PortalController.current?.webView else { return nil }
+    return await AuthBridge.ask(web)
 }
 
 struct Supa {

@@ -12,7 +12,7 @@ export const onNative = (cb: (m: Record<string, any>) => void) => { // eslint-di
 }
 
 /** Lets the app's native screens use the signed-in session (they call Supabase directly with it).
- *  The app reads it with callAsyncJavaScript('return await window.abayaNativeAuth()'). */
+ *  The app runs window.abayaNativeAuth() and has the page post the result back as { type: 'nativeAuth', id, auth }. */
 export const exposeNativeAuth = (getSession: () => Promise<{ access_token: string; user: { id: string } } | null>) => {
   if (!isNativeApp()) return
   ;(window as unknown as { abayaNativeAuth?: () => Promise<string> }).abayaNativeAuth = async () => {

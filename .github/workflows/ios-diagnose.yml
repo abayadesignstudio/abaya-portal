@@ -45,7 +45,7 @@ jobs:
           xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagQuiet -diagSplashHold; sleep 8
           xcrun simctl io "$DEV" screenshot --type=png "$RUNNER_TEMP/held.png" >/dev/null 2>&1
           xcrun simctl terminate "$DEV" com.abayadesignstudio.portal; sleep 2
-          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagLive -diagQuiet; sleep 14
+          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagLive -diagQuiet -diagAuth; sleep 14
           xcrun simctl io "$DEV" screenshot --type=png "$RUNNER_TEMP/after.png" >/dev/null 2>&1
           which ffmpeg >/dev/null 2>&1 || brew install ffmpeg >/dev/null 2>&1
           for N in held after; do ffmpeg -loglevel error -y -i "$RUNNER_TEMP/$N.png" -vf "scale=150:326" -pix_fmt rgb24 -f rawvideo "$RUNNER_TEMP/$N.raw"; done
@@ -66,6 +66,17 @@ jobs:
           sleep 6
           echo "== app log"
           xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'eventMessage CONTAINS "ABAYA-LIVE" OR process == "AbayaWidgets" OR (subsystem == "com.apple.activitykit")' | tail -60
+          # Oldest iOS simulator on this Mac: the app must also open there (it supports iOS 17 and later)
+          OLD=$(xcrun simctl list devices available -j | python3 -c "import json,sys,re;d=json.load(sys.stdin)['devices'];ks=sorted((k for k in d if 'iOS' in k and any(x['name'].startswith('iPhone') for x in d[k])),key=lambda k:[int(n) for n in re.findall(r'\d+',k.split('iOS')[-1])]);print(next(x['udid'] for x in d[ks[0]] if x['name'].startswith('iPhone')))")
+          if [ "$OLD" != "$DEV" ]; then
+            echo "== oldest simulator"; xcrun simctl list devices available | grep -B60 "$OLD" | grep -E "^-- |$OLD" | tail -2
+            xcrun simctl shutdown "$DEV" || true
+            xcrun simctl boot "$OLD"; sleep 25
+            xcrun simctl install "$OLD" "$APP"
+            if xcrun simctl launch "$OLD" com.abayadesignstudio.portal -diagQuiet -diagAuth; then sleep 14; echo "== launched on the oldest simulator: $(xcrun simctl spawn "$OLD" launchctl list | grep -c abayadesignstudio.portal) process running"
+              xcrun simctl spawn "$OLD" log show --last 1m --style compact --predicate 'eventMessage CONTAINS "ABAYA-LIVE"' | tail -5
+            else echo "== DID NOT LAUNCH on the oldest simulator"; fi
+          else echo "== only one iOS runtime on this Mac; older iOS not checked"; fi
           echo "== crash reports"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i abaya || echo none
           for R in ~/Library/Logs/DiagnosticReports/Abaya*.ips; do [ -f "$R" ] || continue; echo "== $R"; python3 - "$R" <<'PY'
           import json, sys
