@@ -40,34 +40,28 @@ jobs:
           xcrun simctl install "$DEV" "$APP"
           echo "== widget extensions registered"
           xcrun simctl spawn "$DEV" pluginkit -m -A -v -p com.apple.widgetkit-extension | grep -i abaya || echo "ABAYA WIDGET EXTENSION NOT REGISTERED"
-          # Film the opening and print what the frames show (the logo's strength and the navy ground, 10 frames a second)
-          xcrun simctl io "$DEV" recordVideo --codec=h264 --force "$RUNNER_TEMP/open.mp4" & REC=$!
-          sleep 4
-          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagLive -diagQuiet
-          sleep 12
-          kill -INT $REC; wait $REC 2>/dev/null || true
+          # The opening screen: held on screen for one screenshot, then a normal launch to see that it leaves.
+          # The log prints what each screenshot shows (share of navy, share of light pixels, and the middle of the screen as text).
+          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagQuiet -diagSplashHold; sleep 8
+          xcrun simctl io "$DEV" screenshot --type=png "$RUNNER_TEMP/held.png" >/dev/null 2>&1
+          xcrun simctl terminate "$DEV" com.abayadesignstudio.portal; sleep 2
+          xcrun simctl launch "$DEV" com.abayadesignstudio.portal -diagLive -diagQuiet; sleep 14
+          xcrun simctl io "$DEV" screenshot --type=png "$RUNNER_TEMP/after.png" >/dev/null 2>&1
           which ffmpeg >/dev/null 2>&1 || brew install ffmpeg >/dev/null 2>&1
-          ffmpeg -loglevel error -i "$RUNNER_TEMP/open.mp4" -vf "fps=10,scale=120:260" -pix_fmt rgb24 -f rawvideo "$RUNNER_TEMP/open.raw"
-          python3 - "$RUNNER_TEMP/open.raw" <<'PY'
+          for N in held after; do ffmpeg -loglevel error -y -i "$RUNNER_TEMP/$N.png" -vf "scale=150:326" -pix_fmt rgb24 -f rawvideo "$RUNNER_TEMP/$N.raw"; done
+          python3 - "$RUNNER_TEMP" <<'PY'
           import sys
-          W, H = 120, 260; raw = open(sys.argv[1], 'rb').read(); n = len(raw) // (W * H * 3)
-          print("== opening screen, frame by frame (t from start of film; app launched near 4 s)")
-          print("   t    navy%  logo%  mean rgb")
-          best = (0, None)
-          for i in range(n):
-              f = raw[i * W * H * 3:(i + 1) * W * H * 3]
-              px = [(f[j], f[j + 1], f[j + 2]) for j in range(0, len(f), 3)]
+          W, H = 150, 326
+          for name, what in (("held", "opening screen, held"), ("after", "14 s after a normal launch")):
+              f = open(f"{sys.argv[1]}/{name}.raw", "rb").read()
+              px = [(f[j], f[j + 1], f[j + 2]) for j in range(0, W * H * 3, 3)]
               navy = sum(1 for r, g, b in px if abs(r - 2) < 14 and abs(g - 37) < 14 and abs(b - 61) < 14) / len(px)
-              band = [px[y * W + x] for y in range(int(H * .44), int(H * .56)) for x in range(int(W * .15), int(W * .85))]
-              logo = sum(1 for r, g, b in band if r + g + b > 420) / len(band)
-              m = [sum(c[k] for c in px) // len(px) for k in range(3)]
-              print(f"  {i / 10:4.1f}  {navy * 100:5.1f}  {logo * 100:5.1f}  {m}")
-              if navy > .7 and logo > best[0]: best = (logo, i)
-          if best[1] is not None:
-              i = best[1]; f = raw[i * W * H * 3:(i + 1) * W * H * 3]
-              print(f"== the logo at its strongest (t={i / 10:.1f}), middle of the screen")
-              for y in range(int(H * .43), int(H * .57)):
-                  print("  " + "".join(" .:-=+*#%@"[min(9, (f[(y * W + x) * 3] + f[(y * W + x) * 3 + 1] + f[(y * W + x) * 3 + 2]) // 77)] for x in range(W)))
+              light = sum(1 for r, g, b in px if r + g + b > 420) / len(px)
+              rows = [y for y in range(H) if any(sum(px[y * W + x]) > 420 for x in range(W))]
+              cols = [x for x in range(W) if any(sum(px[y * W + x]) > 420 for y in range(int(H * .3), int(H * .7)))]
+              print(f"== {what}: navy {navy * 100:.1f}%  light {light * 100:.1f}%  light rows {rows[0] if rows else '-'}..{rows[-1] if rows else '-'} of {H}  light cols {cols[0] if cols else '-'}..{cols[-1] if cols else '-'} of {W}")
+              for y in range(int(H * .42), int(H * .58)) if name == "held" else range(0, H, 6):
+                  print("  " + "".join(" .:-=+*#%@"[min(9, sum(px[y * W + x]) // 77)] for x in range(W)))
           PY
           sleep 6
           echo "== app log"

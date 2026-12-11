@@ -63,7 +63,8 @@ struct Splash: View {
         }
     }
     private func leave() {
-        guard held, loaded, !out else { return }
+        // CI diagnostics (-diagSplashHold): stay on the opening screen so a screenshot can show it
+        guard held, loaded, !out, !ProcessInfo.processInfo.arguments.contains("-diagSplashHold") else { return }
         withAnimation(.easeInOut(duration: reduceMotion ? 0.2 : 0.7)) { out = true }
         DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.25 : 0.8)) { done() }
     }
