@@ -36,8 +36,8 @@ extension Color { static let abayaNavy = Color(red: 2 / 255, green: 37 / 255, bl
 
 /// The opening screen: on the navy ground the logo rises into place and fades in, holds, then the whole screen fades
 /// away to the portal (the LOTM app's opening, same timing: .8 s in, held to 1.7 s, .7 s out). Only when the app is opened.
-/// The launch screen is the same navy, so the logo appears out of it with no flash. It waits for the portal page to
-/// finish loading before it leaves, but never longer than 4 s. With Reduce Motion the logo only fades.
+/// The launch screen is the same navy, so the logo appears out of it with no flash. It waits until the portal shows
+/// its first real screen (past the page's own loading) before it leaves, but never longer than 6 s. With Reduce Motion the logo only fades.
 struct Splash: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var markIn = false
@@ -59,7 +59,7 @@ struct Splash: View {
         .onAppear {
             withAnimation(.easeOut(duration: reduceMotion ? 0.2 : 0.8)) { markIn = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) { held = true; leave() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { loaded = true; leave() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { loaded = true; leave() }
         }
     }
     private func leave() {
@@ -182,9 +182,9 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { pageReady = false; showTime(false); showCal(false) }
-    // The opening screen leaves once the first page is in (or has failed, so it never hides an error).
+    // The opening screen leaves when the page says its first real screen is up ("booted": sign-in or the app, past its
+    // own loading), or when the page failed to load, so it never hides an error.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        NotificationCenter.default.post(name: .abayaPageLoaded, object: nil)
         // CI diagnostics (-diagAuth): ask the page for the session once, to prove the bridge round trip (signed out = none)
         if ProcessInfo.processInfo.arguments.contains("-diagAuth") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { Task { @MainActor in _ = await portalAuth() } }
@@ -312,6 +312,7 @@ final class PortalController: UIViewController, WKNavigationDelegate, WKUIDelega
             if let t = body["token"] as? String, t.count == 64 { WidgetLink.save(t); WidgetCenter.shared.reloadAllTimelines() }
             send(["type": "widget", "linked": WidgetLink.token != nil])
         case "oauth": if let s = body["url"] as? String, let url = URL(string: s) { signIn(with: url) }
+        case "booted": NotificationCenter.default.post(name: .abayaPageLoaded, object: nil)
         case "nativeAuth":
             let id = (body["id"] as? String) ?? "", auth = body["auth"] as? String
             Task { @MainActor in AuthBridge.answer(id, auth) }

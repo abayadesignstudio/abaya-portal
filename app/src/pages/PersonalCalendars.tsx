@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useLoad, must } from '../lib/useQuery'
 import { calendarChanged } from '../staff/HomeCalendars'
 import RowMenu from '../components/RowMenu'
 
-type Cal = { id: string; label: string; ics_url: string; visibility: 'private' | 'busy' | 'details' }
+type Cal = { id: string; label: string; ics_url: string; visibility: 'private' | 'busy' | 'details'; color: string }
 const VIS: [Cal['visibility'], string, string][] = [
   ['private', 'Only me', 'Coworkers don’t see it'],
   ['busy', 'Coworkers see “Busy”', 'Times only, no titles or places'],
@@ -13,7 +13,7 @@ const VIS: [Cal['visibility'], string, string][] = [
 
 /** My account → other calendars (personal Gmail, iCloud, Outlook) added by private iCal link, shown on the Home calendar. */
 export default function PersonalCalendars() {
-  const list = useLoad(async () => must(await supabase.from('personal_calendars').select('id, label, ics_url, visibility').order('created_at')) as Cal[])
+  const list = useLoad(async () => must(await supabase.from('personal_calendars').select('id, label, ics_url, visibility, color').order('created_at')) as Cal[])
   const [f, setF] = useState({ kind: 'google' as 'google' | 'ical', label: 'Personal', ics_url: '', visibility: 'private' as Cal['visibility'] })
   // ask the calendar feed whether each of my calendars can be read, so problems show here
   const [status, setStatus] = useState<Record<string, string>>({})
@@ -40,6 +40,16 @@ export default function PersonalCalendars() {
     setF({ ...f, label: 'Personal', ics_url: '', visibility: 'private' }); list.reload(); calendarChanged('events')
   }
   const update = async (c: Cal, patch: Partial<Cal>) => { const { error } = await supabase.from('personal_calendars').update(patch).eq('id', c.id); if (error) setErr(error.message); list.reload(); calendarChanged('events') }
+  // the picker fires on every drag: show the color at once, save when it settles (and put it back if the save fails)
+  const colorTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const recolor = (c: Cal, color: string) => {
+    list.setData((cur) => cur?.map((x) => x.id === c.id ? { ...x, color } : x) ?? cur)
+    clearTimeout(colorTimer.current)
+    colorTimer.current = setTimeout(async () => {
+      const { error } = await supabase.from('personal_calendars').update({ color }).eq('id', c.id)
+      if (error) { setErr(error.message); list.reload() } else calendarChanged('events')
+    }, 400)
+  }
   const remove = async (c: Cal) => {
     if (!window.confirm(`Remove “${c.label}” from the portal calendar? Nothing changes in the calendar itself.`)) return
     const { error } = await supabase.from('personal_calendars').delete().eq('id', c.id); if (error) setErr(error.message); list.reload(); calendarChanged('events')
@@ -47,7 +57,7 @@ export default function PersonalCalendars() {
   return (
     <section className="card pad stack" aria-labelledby="pc-h">
       <h2 id="pc-h" style={{ margin: 0 }}>Other calendars</h2>
-      <p className="muted" style={{ margin: 0 }}>Add a personal calendar (Gmail, iCloud, Outlook) to the Home calendar. It’s read-only here, refreshes when the calendar loads, and you choose what coworkers see.
+      <p className="muted" style={{ margin: 0 }}>Add a personal calendar (Gmail, iCloud, Outlook) to the Home calendar. It’s read-only here, refreshes when the calendar loads, and you choose its color on your calendar and what coworkers see.
         {' '}<button type="button" className="linkbtn" onClick={() => setHelp(!help)}>{help ? 'Hide' : 'Where do I find the link?'}</button></p>
       {help && <ul className="muted" style={{ margin: 0, paddingLeft: 18, fontSize: 14 }}>
         <li><strong>Gmail / Google:</strong> in your personal Gmail, open calendar.google.com → ⚙ Settings → click your calendar under “Settings for my calendars” → “Share with specific people or groups” → add your <strong>work email</strong> with “See all event details”. Then add it here by your personal Gmail address. (Your work Google must be connected above.)</li>
@@ -59,6 +69,9 @@ export default function PersonalCalendars() {
         <div style={{ minWidth: 0, flex: 1 }}><strong>{c.label}</strong><div className="muted" style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.ics_url.includes('://') ? c.ics_url.replace(/^(\w+:\/\/[^/]+).*/, '$1/…') : `Google · ${c.ics_url}`}</div>
           {status[c.id] && <div style={{ fontSize: 12, marginTop: 2, color: status[c.id] === 'ok' ? 'var(--green, #2e7d4f)' : 'var(--red, #b42318)' }}>{status[c.id] === 'ok' ? '✓ Showing on the calendar' : status[c.id]}</div>}</div>
         <div className="row" style={{ gap: 8 }}>
+          <label className="sr" htmlFor={'pcc' + c.id}>Color for {c.label} on my calendar</label>
+          <input id={'pcc' + c.id} type="color" title="Color on my calendar" value={c.color} onChange={(e) => recolor(c, e.target.value)}
+            style={{ width: 44, height: 44, padding: 3, border: '1px solid var(--line)', borderRadius: 6, background: '#fff', cursor: 'pointer' }} />
           <label className="sr" htmlFor={'pcv' + c.id}>Who sees it</label>
           <select id={'pcv' + c.id} className="input" style={{ width: 'auto' }} value={c.visibility} onChange={(e) => update(c, { visibility: e.target.value as Cal['visibility'] })}>
             {VIS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>

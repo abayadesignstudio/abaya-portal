@@ -376,8 +376,10 @@ struct CalRow: View {
                     if !it.faces.isEmpty { Faces(faces: it.faces) }
                     Text(it.title).font(.system(size: 17)).strikethrough(it.done).foregroundStyle(it.done ? Color.secondary : ink).lineLimit(1)
                     if let tag = it.tag {
-                        Text(tag).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                            .padding(.horizontal, 8).padding(.vertical, 1).overlay(Capsule().strokeBorder(hairline, lineWidth: 1))
+                        // the calendar's name, tinted with that calendar's color (My account → Other calendars)
+                        Text(tag).font(.system(size: 11, weight: .semibold)).foregroundStyle(ink.opacity(0.85)).lineLimit(1).fixedSize()
+                            .padding(.horizontal, 8).padding(.vertical, 1)
+                            .background(it.color.opacity(0.3), in: Capsule()).overlay(Capsule().strokeBorder(it.color.opacity(0.85), lineWidth: 1))
                     }
                 }
             }

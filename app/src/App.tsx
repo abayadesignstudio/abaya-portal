@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { isNativeApp, toNative } from './lib/native'
 import { AuthProvider, useAuth } from './lib/auth'
 import SetPassword from './pages/SetPassword'
 import Account from './pages/Account'
@@ -33,8 +35,12 @@ import ClientFeeChange from './client/ClientFeeChange'
 
 function Gate() {
   const { session, profile, loading, signOut, recovering, endRecovery } = useAuth()
+  // tells the iPhone app the first real screen (sign-in or the app) is up, so its opening screen can fade away
+  useEffect(() => { if (!loading) requestAnimationFrame(() => toNative({ type: 'booted' })) }, [loading])
+  // Loading: the logo on navy. In the iPhone app the native opening screen already shows the logo and stays up
+  // until `booted` below, so the page shows plain navy there (no second, smaller logo after the opening).
   if (loading) return <div role="status" aria-label="Loading" style={{ position: 'fixed', inset: 0, background: '#02253d', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-    <img src={logoLight} alt="Abaya Design & Studio" style={{ width: 200, maxWidth: '60%', opacity: 0.95 }} /></div>
+    {!isNativeApp() && <img src={logoLight} alt="Abaya Design & Studio" style={{ width: 200, maxWidth: '60%', opacity: 0.95 }} />}</div>
   if (!session) return <SignIn />
   if (recovering) return <SetPassword onDone={endRecovery} />
   if (!profile || profile.role === 'none') return (

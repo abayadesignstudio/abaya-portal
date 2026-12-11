@@ -283,7 +283,29 @@ async function fnError(error: unknown, fallback: string) {
 /** A Google Calendar meeting on the month grid. Click it for details (like Google Calendar). */
 /** A person's own color (Settings → People) marks events they organize or that sit on their calendar. */
 const colorOf = (id: string | null | undefined, people: Person[]) => (id ? people.find((p) => p.id === id)?.color : null) ?? null
-const ownerColor = (e: GEv, people: Person[]) => colorOf(e.organizer ?? e.profile_id, people)
+/** Events from my own personal calendars take that calendar's color (My account → Other calendars); green until the
+ *  colors have loaded. A personal event's id is `pc:<calendar id>:…`, which is how it finds its calendar. */
+export const PERSONAL_COLOR = '#4f7a35'
+const pcColors = new Map<string, string>()
+const PC_EVT = 'abaya:personal-colors'
+let pcAsked = false
+const loadPcColors = async () => {
+  const { data } = await supabase.from('personal_calendars').select('id, color')
+  if (!data) return
+  pcColors.clear(); for (const c of data as { id: string; color: string }[]) pcColors.set(c.id, c.color)
+  window.dispatchEvent(new Event(PC_EVT))
+}
+/** Keeps a calendar view current with the personal calendar colors: loads them once, and again when calendars change. */
+function usePersonalColors() {
+  const [, bump] = useState(0)
+  useEffect(() => {
+    const redraw = () => bump((n) => n + 1), again = (e: Event) => { if ((e as CustomEvent<Kind>).detail === 'events') loadPcColors() }
+    window.addEventListener(PC_EVT, redraw); window.addEventListener(BUS, again)
+    if (!pcAsked) { pcAsked = true; loadPcColors() }
+    return () => { window.removeEventListener(PC_EVT, redraw); window.removeEventListener(BUS, again) }
+  }, [])
+}
+const ownerColor = (e: GEv, people: Person[]) => e.personal ? (pcColors.get(e.id.split(':')[1] ?? '') ?? PERSONAL_COLOR) : colorOf(e.organizer ?? e.profile_id, people)
 function GEventItem({ e, people, project, onOpen }: { e: GM; people: Person[]; me: string; project?: Proj; onOpen: (e: GM, el: HTMLElement) => void }) {
   const [open, setOpen] = useState(false)
   const canDrag = useContext(CanDrag)
@@ -710,6 +732,7 @@ type Open = { kind: 'new'; day: string } | { kind: 'task'; task: Task } | { kind
 /** native: the iPhone app draws the calendar itself. This component then stays underneath as the data layer (it sends the
  *  app a snapshot of the days and carries out what the app asks) and still owns the add/edit sheets. */
 export function MonthCalendar({ me, admin, people, projects, phone, native }: { me: string; admin: boolean; people: Person[]; projects: Proj[]; phone?: boolean; native?: boolean }) {
+  usePersonalColors()
   // Google Calendar-style views; the choice is remembered on this device
   const [savedView, setViewRaw] = useState<View>(() => { try { const v = localStorage.getItem('abaya:cal-view'); return (VIEWS.some(([k]) => k === v) ? v : 'month') as View } catch { return 'month' } })
   // phone: List (grouped days) / Day (timeline) / Month (compact grid + that day), remembered on this device
@@ -1169,6 +1192,7 @@ function ScheduleList({ days, today, items, renderAll, onAdd, drop, over }: { da
 /** Home sidebar: my day. My meetings today (Google), my tasks due today, anything overdue, and what's coming up in the
  *  next 7 days, with a quick + Add. */
 export function TodayCard({ me, admin, people, projects }: { me: string; admin: boolean; people: Person[]; projects: Proj[] }) {
+  usePersonalColors()
   const today = isoDate(new Date())
   const until = isoDate(addDays(new Date(), 7))
   const tasks = useTasks(today, until, me)
