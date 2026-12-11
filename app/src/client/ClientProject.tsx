@@ -175,7 +175,7 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
   const groups = [...phases].reverse().map((ph) => ({ ph, list: drawings.filter((d) => d.phase_id === ph.id) })).filter((g) => g.list.length)
   const loose = drawings.filter((d) => !d.phase_id || !phases.some((p) => p.id === d.phase_id))
   if (!drawings.length) return <section className="card pad"><h2>Drawings</h2><p className="muted" style={{ margin: '8px 0 0' }}><em>No drawings have been issued yet.</em></p></section>
-  // several trades on the project: name each file's trade, and mark the newest issue of each trade in a phase
+  // several trades on the project: name each file's trade, and mark the newest issue of a trade that has issued more than once in a phase
   const multi = new Set(drawings.map((d) => d.discipline)).size > 1
   const Row = ({ d, latest }: { d: Drawing; latest?: boolean }) => {
     const inv = d.locked_until_invoice ? invById[d.locked_until_invoice] : null
@@ -199,7 +199,7 @@ function Drawings({ phases, drawings, invById, onOpen }: { phases: PhaseRow[]; d
       <h2 id="dr-h">Drawings</h2>
       {groups.map(({ ph, list }) => (
         <div key={ph.id}><h3 style={{ margin: '4px 0', fontSize: 15 }}>{ph.code === 'CU' ? phaseLabel(ph) : `${ph.code} · ${PHASE_NAME[ph.code]}`}</h3>
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((d, i) => <Row key={d.id} d={d} latest={list.findIndex((x) => x.discipline === d.discipline) === i} />)}</ul></div>))}
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((d, i) => <Row key={d.id} d={d} latest={multi ? list.findIndex((x) => x.discipline === d.discipline) === i && list.filter((x) => x.discipline === d.discipline).length > 1 : i === 0} />)}</ul></div>))}
       {loose.length > 0 && <div><h3 style={{ margin: '4px 0', fontSize: 15 }}>Other</h3><ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{loose.map((d) => <Row key={d.id} d={d} />)}</ul></div>}
     </section>
   )
