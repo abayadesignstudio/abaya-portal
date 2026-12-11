@@ -233,4 +233,75 @@ final class LOTMUITests: XCTestCase {
         if settings.waitForExistence(timeout: 5) && settings.isHittable { settings.tap(); pause(2); shot("settings") }
         XCTAssertFalse(app.alerts.firstMatch.exists, "An error alert was showing: \(app.alerts.firstMatch.label)")
     }
+
+    // MARK: diagnosis: thirty posts, likes across relaunches, an empty bullet post
+    func say(_ s: String) { print("TREE[load30] " + s) }
+    func likeState(_ words: String) -> String {
+        let c = card(words)
+        if !c.exists { return "no-card" }
+        if c.buttons["Liked"].exists { return "Liked" }
+        if c.buttons["Like"].exists { return "Like" }
+        return "no-button"
+    }
+    /// Relaunches and writes down what the card's heart says every half second.
+    func relaunchAndWatch(_ words: String, _ why: String, secs: Double = 14) -> String {
+        app.terminate(); app.launch()
+        let t0 = Date(); var line: [String] = []; var last = ""
+        while Date().timeIntervalSince(t0) < secs {
+            let s = likeState(words)
+            if s != last { line.append(String(format: "%.1fs=%@", Date().timeIntervalSince(t0), s)); last = s }
+            pause(0.3)
+        }
+        say("\(why): " + line.joined(separator: " -> "))
+        return last
+    }
+    func testThirtyPosts() throws {
+        try signedIn()
+        refreshFeed(); pause(3)
+        let top = "LOTM load 30"
+        say("newest seeded post on screen: \(card(top).waitForExistence(timeout: 20))")
+        let cards = app.descendants(matching: .any).matching(identifier: "post-card").count
+        say("cards in the tree at the top: \(cards)")
+        // 1. like, wait for the server, relaunch
+        if likeState(top) == "Liked" { card(top).buttons["Liked"].tap(); pause(3) }
+        card(top).buttons["Like"].tap(); pause(3)
+        say("after like + 3s: \(likeState(top))")
+        let a = relaunchAndWatch(top, "A liked, waited 3s, relaunched")
+        // 2. unlike, wait, relaunch
+        if likeState(top) == "Liked" { card(top).buttons["Liked"].tap(); pause(3) }
+        say("after unlike + 3s: \(likeState(top))")
+        let b = relaunchAndWatch(top, "B unliked, waited 3s, relaunched")
+        // 3. like and close the app at once
+        if likeState(top) == "Like" { card(top).buttons["Like"].tap() }
+        let c = relaunchAndWatch(top, "C liked and closed at once")
+        // 4. two quick taps
+        let before = likeState(top)
+        let btn = card(top).buttons[before == "Liked" ? "Liked" : "Like"]
+        if btn.exists { btn.tap(); let other = card(top).buttons[before == "Liked" ? "Like" : "Liked"]; if other.waitForExistence(timeout: 1) { other.tap() } }
+        pause(4); let shown = likeState(top)
+        refreshFeed(); pause(3)
+        say("D two quick taps: before=\(before) shown=\(shown) after refresh=\(likeState(top))")
+        // 5. the thirtieth post down
+        var swipes = 0
+        let last = card("LOTM load 01")
+        while !last.exists && swipes < 90 { app.swipeUp(velocity: .fast); swipes += 1 }
+        say("E post 30 of 30 (load 01) found: \(last.exists) after \(swipes) swipes")
+        var more = 0
+        let oldest = card("For Consideration")
+        while !oldest.exists && more < 60 { app.swipeUp(velocity: .fast); more += 1 }
+        say("F oldest club post found below the thirty: \(oldest.exists) after \(more) more swipes")
+        shot("bottom")
+        // 6. a draft that is only a bullet
+        app.terminate(); app.launch()
+        XCTAssert(dock.waitForExistence(timeout: 40))
+        dock.tap()
+        let send = app.buttons["compose-send"]
+        if send.waitForExistence(timeout: 10) {
+            say("G empty writer: Post enabled=\(send.isEnabled)")
+            let bullet = app.buttons["Bullet list"]
+            if bullet.exists { bullet.tap(); pause(1); say("G after the bullet button only: Post enabled=\(send.isEnabled)") } else { say("G no bullet button found") }
+            shot("bullet-only")
+        } else { say("G writer did not open") }
+        say("summary A=\(a) B=\(b) C=\(c)")
+    }
 }
