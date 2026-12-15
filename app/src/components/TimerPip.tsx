@@ -15,9 +15,18 @@ export function useTimerPip() {
   const open = async () => {
     const api = pipApi(); if (!api) return
     if (api.window) { api.window.focus(); return }
-    const w = await api.requestWindow({ width: 320, height: 260 })
+    const w = await api.requestWindow({ width: 320, height: 340 })
     // bring the portal's styles and fonts into the little window
-    document.querySelectorAll('link[rel="stylesheet"], style').forEach((n) => w.document.head.appendChild(n.cloneNode(true)))
+    // (as text: the little window has no address of its own, so a copied <link> with a relative path loads nothing)
+    for (const sheet of [...document.styleSheets]) {
+      try {
+        const st = w.document.createElement('style')
+        st.textContent = [...sheet.cssRules].map((r) => r.cssText).join('\n')
+        w.document.head.appendChild(st)
+      } catch { // a sheet whose rules can't be read: link it by its full address instead
+        if (sheet.href) { const l = w.document.createElement('link'); l.rel = 'stylesheet'; l.href = sheet.href; w.document.head.appendChild(l) }
+      }
+    }
     w.document.title = 'Timer'
     w.document.body.className = 'pip-body'
     w.addEventListener('pagehide', () => setWin(null))
