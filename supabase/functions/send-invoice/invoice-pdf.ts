@@ -20,8 +20,8 @@ const NAVY = rgb(0.008, 0.145, 0.239), INK = rgb(0.11, 0.12, 0.14), MUTED = rgb(
 const W = 612, H = 792, M = 50
 
 // keep to characters standard PDF fonts can draw
-const MAP: Record<string, string> = { '→': '->', '←': '<-', '↳': '', '✓': 'v', '×': 'x', '≤': '<=', '≥': '>=', ' ': ' ', ' ': ' ', ' ': ' ' }
-const clean = (s: unknown) => String(s ?? '').replace(/[^\x20-\x7e -ÿ–—‘’“”•…·€]/g, (c) => MAP[c] ?? '')
+const MAP: Record<string, string> = { '→': '->', '←': '<-', '↳': '', '✓': 'v', '×': 'x', '≤': '<=', '≥': '>=', '\u2009': ' ', '\u202f': ' ', '\u00a0': ' ' }
+const clean = (s: unknown) => String(s ?? '').replace(/[^\x20-\x7e\u00a0-\u00ff–—‘’“”•…·€]/g, (c) => MAP[c] ?? '')
 const money = (n: number) => (Number(n) || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' })
 const date = (iso: string | null) => {
   if (!iso) return '-'
