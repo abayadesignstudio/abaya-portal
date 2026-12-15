@@ -45,7 +45,7 @@ export async function renderInvoicePdf(d: PdfData, logo?: Uint8Array | null): Pr
   }
   const wrap = (s: string, width: number, f: PDFFont = font, size = 10) => {
     const out: string[] = []
-    for (const para of clean(s).split('\n')) {
+    for (const para of String(s ?? '').split(/\r?\n/).map(clean)) { // split first: clean() drops line breaks
       let cur = ''
       for (const word of para.split(/\s+/)) {
         const t = cur ? cur + ' ' + word : word
