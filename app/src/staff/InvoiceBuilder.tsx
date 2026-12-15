@@ -300,6 +300,7 @@ export default function InvoiceBuilder() {
   }
   const remind = async () => {
     if (!id) return
+    if (!toList.length && !ccList.length) return setErr('Add at least one email to send the reminder to.')
     setBusy(true); setErr(''); setOk('')
     const r = await emailInvoice(id, 'reminder')
     setBusy(false)
@@ -326,12 +327,23 @@ export default function InvoiceBuilder() {
   const st = inv ? displayStatus({ status: inv.status as never, due_date: inv.due_date, total: inv.total, amount_paid: inv.amount_paid }) : { label: 'Draft', color: '#5f6368' }
   const sec = { padding: '18px 20px' }
   const tog = (k: keyof typeof opts, label: string, hint?: string) => <label className="tog"><input type="checkbox" disabled={locked} checked={opts[k] as boolean} onChange={(e) => setOpts({ ...opts, [k]: e.target.checked })} /><span>{label}{hint && <small>{hint}</small>}</span></label>
-  const addTo = () => { const v = newTo.trim(); if (/.+@.+\..+/.test(v) && !toList.includes(v)) { setToList([...toList, v]); setNewTo('') } }
-  const addCc = () => { const v = newCc.trim(); if (/.+@.+\..+/.test(v) && !ccList.includes(v)) { setCcList([...ccList, v]); setNewCc('') } }
+  // A sent invoice that is still open keeps its recipients editable, so a reminder can go to someone new (or skip someone).
+  // Those changes save straight away, one address at a time, so everyone else keeps their own tracked link.
+  const rcptOpen = !locked || inv?.status === 'open'
+  const saveRcpt = async (kind: 'to' | 'cc', email: string, on: boolean) => {
+    if (!locked || !id) return true
+    setErr(''); setOk('')
+    const r = on ? await supabase.from('invoice_recipients').insert({ invoice_id: id, email, kind })
+      : await supabase.from('invoice_recipients').delete().eq('invoice_id', id).eq('email', email).eq('kind', kind)
+    if (r.error) { setErr(r.error.message); return false }
+    return true
+  }
+  const addTo = async () => { const v = newTo.trim(); if (/.+@.+\..+/.test(v) && !toList.includes(v) && (await saveRcpt('to', v, true))) { setToList([...toList, v]); setNewTo('') } }
+  const addCc = async () => { const v = newCc.trim(); if (/.+@.+\..+/.test(v) && !ccList.includes(v) && (await saveRcpt('cc', v, true))) { setCcList([...ccList, v]); setNewCc('') } }
   const chips = (list: string[], setList: (v: string[]) => void, val: string, setVal: (v: string) => void, label: string, idp: string, add: () => void) => (
     <div><p className="l" style={{ margin: '0 0 5px' }}>{label}</p>
-      <div className="row" style={{ gap: 6 }}>{list.map((e) => <span key={e} className="chip">{e}{!locked && <button type="button" aria-label={`Remove ${e}`} onClick={() => setList(list.filter((x) => x !== e))}>×</button>}</span>)}{list.length === 0 && <span className="muted" style={{ fontSize: 13 }}>None</span>}</div>
-      {!locked && <div className="row" style={{ marginTop: 6, flexWrap: 'nowrap' }}><label className="sr" htmlFor={idp}>Add {label}</label><input id={idp} className="input" placeholder="Add email" value={val} onChange={(e) => setVal(e.target.value)}
+      <div className="row" style={{ gap: 6 }}>{list.map((e) => <span key={e} className="chip">{e}{rcptOpen && <button type="button" aria-label={`Remove ${e}`} onClick={async () => { if (await saveRcpt(label === 'To' ? 'to' : 'cc', e, false)) setList(list.filter((x) => x !== e)) }}>×</button>}</span>)}{list.length === 0 && <span className="muted" style={{ fontSize: 13 }}>None</span>}</div>
+      {rcptOpen && <div className="row" style={{ marginTop: 6, flexWrap: 'nowrap' }}><label className="sr" htmlFor={idp}>Add {label}</label><input id={idp} className="input" placeholder="Add email" value={val} onChange={(e) => setVal(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} /><button type="button" className="btn small secondary" onClick={add}>Add</button></div>}
     </div>)
   const wireOn = opts.allow_wire && !!c.wireReady
@@ -478,6 +490,7 @@ export default function InvoiceBuilder() {
             <h2>Recipients</h2>
             {chips(toList, setToList, newTo, setNewTo, 'To', 'ib-to-new', addTo)}
             {chips(ccList, setCcList, newCc, setNewCc, 'Cc', 'ib-cc-new', addCc)}
+            {locked && inv?.status === 'open' && <small className="muted">“Send reminder” goes to everyone listed here. Add or remove addresses first; changes save as you make them.</small>}
             <div><label className="l" htmlFor="ib-sub">Subject</label><input id="ib-sub" className="input" disabled={locked} value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
             <div><label className="l" htmlFor="ib-msg">Message</label><textarea id="ib-msg" className="input" rows={5} disabled={locked} value={message} onChange={(e) => setMessage(e.target.value)} /></div>
             <div><label className="l" htmlFor="ib-note">Note printed on the invoice (optional)</label><textarea id="ib-note" className="input" rows={4} disabled={locked} value={note} onChange={(e) => setNote(e.target.value)} style={{ resize: 'vertical' }} /><small className="muted">Press Enter for a new line; leave a blank line between paragraphs.</small></div>
