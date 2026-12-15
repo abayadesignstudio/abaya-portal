@@ -1,3 +1,4 @@
+import Combobox, { sectorColor } from '../components/Combobox'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
@@ -45,7 +46,7 @@ export default function InvoiceBuilder() {
   }, [id])
   useEffect(() => { if (existing.data?.inv) setProjectId(existing.data.inv.project_id) }, [existing.data])
 
-  const projects = useLoad(async () => must(await supabase.from('projects').select('id, number, name, status').neq('number', 'OH').order('number', { ascending: false })) as { id: string; number: string; name: string; status: string }[])
+  const projects = useLoad(async () => must(await supabase.from('projects').select('id, number, name, status, sector').neq('number', 'OH').order('number', { ascending: false })) as { id: string; number: string; name: string; status: string; sector: string | null }[])
 
   const ctx = useLoad(async () => {
     if (!projectId) return null
@@ -311,11 +312,9 @@ export default function InvoiceBuilder() {
       <Link to="/invoices" style={{ fontWeight: 700, textDecoration: 'none' }}>‹ Invoices</Link>
       <h1>New invoice</h1>
       <div className="card pad stack" style={{ maxWidth: 520 }}>
-        <label className="l" htmlFor="ib-proj">Project</label>
-        <select id="ib-proj" className="input" value="" onChange={(e) => { setProjectId(e.target.value); setSp({ project: e.target.value }, { replace: true }) }}>
-          <option value="">Choose a project…</option>{projects.data?.filter((p) => p.status !== 'complete').map((p) => <option key={p.id} value={p.id}>{p.number} · {p.name}</option>)}
-          <optgroup label="Complete">{projects.data?.filter((p) => p.status === 'complete').map((p) => <option key={p.id} value={p.id}>{p.number} · {p.name}</option>)}</optgroup>
-        </select>
+        <Combobox id="ib-proj" label="Project" placeholder="Search projects" value="" onChange={(v) => { if (!v) return; setProjectId(v); setSp({ project: v }, { replace: true }) }}
+          options={[...(projects.data ?? []).filter((p) => p.status !== 'complete'), ...(projects.data ?? []).filter((p) => p.status === 'complete')]
+            .map((p) => ({ value: p.id, chip: p.number, color: sectorColor(p.sector), label: p.name, group: p.status === 'complete' ? 'Complete' : undefined }))} />
       </div>
     </div>)
   if (ctx.error || existing.error) return <p className="err" role="alert">Couldn’t load this invoice: {ctx.error || existing.error}</p>
