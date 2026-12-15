@@ -479,7 +479,7 @@ export default function InvoiceBuilder() {
             {chips(ccList, setCcList, newCc, setNewCc, 'Cc', 'ib-cc-new', addCc)}
             <div><label className="l" htmlFor="ib-sub">Subject</label><input id="ib-sub" className="input" disabled={locked} value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
             <div><label className="l" htmlFor="ib-msg">Message</label><textarea id="ib-msg" className="input" rows={5} disabled={locked} value={message} onChange={(e) => setMessage(e.target.value)} /></div>
-            <div><label className="l" htmlFor="ib-note">Note printed on the invoice (optional)</label><input id="ib-note" className="input" disabled={locked} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+            <div><label className="l" htmlFor="ib-note">Note printed on the invoice (optional)</label><textarea id="ib-note" className="input" rows={4} disabled={locked} value={note} onChange={(e) => setNote(e.target.value)} style={{ resize: 'vertical' }} /><small className="muted">Press Enter for a new line; leave a blank line between paragraphs.</small></div>
           </section>
           <section className="card stack" style={sec}>
             <h2>Dates</h2>
@@ -540,7 +540,7 @@ export default function InvoiceBuilder() {
                 <div><p className="muted" style={{ margin: '0 0 4px' }}>Project</p><p className="row" style={{ margin: 0, gap: 8 }}><span className="tag" style={{ background: SECTOR_COLOR[c.p.sector ?? ''] ?? '#6b7280' }}>{c.p.number}</span><strong>{c.p.name}</strong></p>{tpl.address && c.p.address && <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>{c.p.address}</p>}</div>
                 {tpl.period && <div><p className="muted" style={{ margin: '0 0 4px' }}>{sched ? basis.label : advance ? 'Down payment' : 'Services through'}</p><p style={{ margin: 0 }}><strong>{sched ? `${basis.due || 'Per the Owner–Architect Agreement'}${basis.pct ? ` · ${basis.pct}% of the fee` : ''}` : advance ? `Billed in advance of work${from ? ` starting ${fmtDate(from)}` : ''}` : <>{from ? `${fmtDate(from)} – ` : ''}{fmtDate(to)}</>}</strong></p></div>}
               </div>
-              {note && <p style={{ margin: '16px 0 0' }}>{note}</p>}
+              {note && <p style={{ margin: '16px 0 0', whiteSpace: 'pre-line' }}>{note}</p>}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', marginTop: 20, border: '1px solid #d0d5dd', textAlign: 'center' }}>
                 {['Invoice #', 'Terms', 'Issue date', 'Due date', tpl.services ? 'Invoice total' : 'This invoice'].map((h) => <div key={h} className="ib-th">{h}</div>)}
                 <div style={{ padding: 8, fontWeight: 700 }}>{number}</div><div style={{ padding: 8 }}>{terms ? `Net ${terms}` : 'Due on receipt'}</div><div style={{ padding: 8 }}>{fmtDate(issue)}</div><div style={{ padding: 8 }}>{fmtDate(dueDate)}</div><div className="num" style={{ padding: 8, fontWeight: 700 }}>{money(total)}</div>

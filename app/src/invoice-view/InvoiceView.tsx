@@ -143,7 +143,7 @@ export default function InvoiceView() {
           <div><p className="iv-muted iv-lab">Project</p><p className="iv-proj"><span className="iv-tag" style={{ background: SECTOR_COLOR[inv.project.sector ?? ''] ?? '#6b7280' }}>{inv.project.number}</span><strong>{inv.project.name}</strong></p>{tpl.address && inv.project.address && <p className="iv-muted iv-small" style={{ margin: '4px 0 0' }}>{inv.project.address}</p>}</div>
           {tpl.period && <div><p className="iv-muted iv-lab">{inv.sched ? inv.sched.label : inv.advance ? 'Down payment' : 'Services through'}</p><p><strong>{inv.sched ? `${inv.sched.due || 'Per the Owner–Architect Agreement'}${inv.sched.pct ? ` · ${inv.sched.pct}% of the fee` : ''}` : inv.advance ? `Billed in advance of work${inv.period_start ? ` starting ${fmt(inv.period_start)}` : ''}` : <>{inv.period_start ? `${fmt(inv.period_start)} – ` : ''}{fmt(inv.period_end)}</>}</strong></p></div>}
         </div>
-        {inv.note && <p>{inv.note}</p>}
+        {inv.note && <p style={{ whiteSpace: 'pre-line' }}>{inv.note}</p>}
         <dl className="iv-facts">
           <div><dt>Invoice #</dt><dd><strong>{inv.number}</strong></dd></div>
           <div><dt>Terms</dt><dd>{inv.terms_days ? `Net ${inv.terms_days}` : 'Due on receipt'}</dd></div>
