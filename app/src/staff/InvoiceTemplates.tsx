@@ -69,6 +69,7 @@ export default function InvoiceTemplates() {
             {chk('Billed before', o.cols.prev, (v) => set({ cols: { ...o.cols, prev: v } }))}
             {chk('% complete / billed', o.cols.pct, (v) => set({ cols: { ...o.cols, pct: v } }))}
           </div></div>
+        {chk('Services table for other items', o.services, (v) => set({ services: v }), 'Other items print under “Services” with description, quantity, rate and current due, then Subtotal and Invoice total. The phase table is left off when no phase is billed.')}
         {seg('Hourly services', o.hours, [['detail', 'Who × hours × rate'], ['summary', 'One line per phase']], (v) => set({ hours: v }))}
         {seg('Reimbursable expenses', o.expenses, [['itemized', 'Each expense'], ['total', 'One total']], (v) => set({ expenses: v }))}
         <div className="stack" style={{ gap: 6 }}>

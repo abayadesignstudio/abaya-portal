@@ -12,6 +12,7 @@ export type PdfData = {
   project: { number: string; name: string; address: string | null }
   client: { name: string; address: string | null; attn: string[] }
   lines: PdfLine[]; payLink: string; payWays: string[]
+  services?: boolean // template: other items print as a "Services" table with quantity and rate
 }
 
 const FIRM = { name: 'Abaya Design & Studio, LLC', lines: ['215 S Denton Tap Rd, Suite 215', 'Coppell, Texas 75019', 'billing@abayadesignstudio.com'] }
@@ -154,12 +155,29 @@ export async function renderInvoicePdf(d: PdfData, logo?: Uint8Array | null): Pr
   }
   section('Hourly Services', d.lines.filter((l) => l.kind === 'hourly'))
   section('Reimbursable Expenses', d.lines.filter((l) => l.kind === 'expense' || l.kind === 'markup'))
-  section('Other Items', d.lines.filter((l) => !['phase', 'hourly', 'expense', 'markup'].includes(l.kind)))
+  const others = d.lines.filter((l) => !['phase', 'hourly', 'expense', 'markup'].includes(l.kind))
+  if (d.services && others.length) { // "Services": description, quantity, rate, current due, then a total band
+    const qx = W - M - 190, rx = W - M - 100
+    need(70); text('Services', M, y, { f: bold, size: 13 }); y -= 22
+    text('DESCRIPTION', M + 6, y, { size: 7.5, color: MUTED }); text('QUANTITY', qx, y, { size: 7.5, color: MUTED, right: true }); text('RATE', rx, y, { size: 7.5, color: MUTED, right: true }); text('CURRENT DUE', W - M - 4, y, { size: 7.5, color: MUTED, right: true }); y -= 8; rule(y); y -= 16
+    for (const l of others) {
+      const desc = wrap(l.description, qx - M - 50, font, 9.5)
+      need(12 * desc.length + 12)
+      desc.forEach((t, i) => text(t, M + 6, y - i * 12, { size: 9.5 }))
+      text('1', qx, y, { size: 9.5, right: true }); text(money(l.amount), rx, y, { size: 9.5, right: true }); text(money(l.amount), W - M - 4, y, { size: 9.5, right: true })
+      y -= 12 * (desc.length - 1) + 8; rule(y); y -= 15
+    }
+    need(30)
+    page.drawRectangle({ x: M, y: y - 9, width: W - 2 * M, height: 24, color: BAND })
+    text('Total Services', M + 6, y, { f: bold, size: 9.5 }); text(money(others.reduce((a, l) => a + l.amount, 0)), W - M - 4, y, { f: bold, size: 9.5, right: true })
+    y -= 36
+  } else section('Other Items', others)
 
   // ---- totals
   need(80)
   const tx = W - M - 230
   const tot = (k: string, v: string, b = false) => { text(k, tx, y, { f: b ? bold : font, size: b ? 12 : 10 }); text(v, W - M, y, { f: b ? bold : font, size: b ? 12 : 10, right: true }); y -= 8; rule(y, tx); y -= 18 }
+  if (d.services) tot('Subtotal', money(d.total))
   tot('Invoice total', money(d.total), !(d.amount_paid > 0))
   if (d.amount_paid > 0) { tot('Payments received', '-' + money(d.amount_paid)); tot('Balance due', money(Math.max(0, d.total - d.amount_paid)), true) }
   y -= 14
@@ -192,7 +210,7 @@ export async function renderInvoicePdf(d: PdfData, logo?: Uint8Array | null): Pr
 /** Everything the PDF shows, read with the service role. payLink is the recipient's own tracked link. */
 export async function loadInvoicePdfData(db: SupabaseClient, invoiceId: string, payLink: string): Promise<PdfData> {
   const { data: inv, error } = await db.from('invoices')
-    .select('id, number, issue_date, due_date, terms_days, period_start, period_end, total, amount_paid, note, billing_basis, allow_ach, allow_card, allow_wire, allow_zelle, client_id, projects(number, name, address), clients(name, address)')
+    .select('id, number, issue_date, due_date, terms_days, period_start, period_end, total, amount_paid, note, billing_basis, template_opts, allow_ach, allow_card, allow_wire, allow_zelle, client_id, projects(number, name, address), clients(name, address)')
     .eq('id', invoiceId).single()
   if (error || !inv) throw new Error(error?.message ?? 'Invoice not found')
   const { data: lines } = await db.from('invoice_lines').select('kind, phase_id, description, amount, sort').eq('invoice_id', invoiceId).order('sort')
@@ -219,6 +237,8 @@ export async function loadInvoicePdfData(db: SupabaseClient, invoiceId: string, 
   return {
     number: inv.number, issue_date: inv.issue_date, due_date: inv.due_date, terms_days: inv.terms_days, period_start: inv.period_start, period_end: inv.period_end,
     total: Number(inv.total), amount_paid: Number(inv.amount_paid), note: inv.note, sched, advance: inv.billing_basis === 'advance',
+    // deno-lint-ignore no-explicit-any
+    services: !!(inv.template_opts as any)?.services,
     project: { number: p?.number ?? '', name: p?.name ?? '', address: p?.address ?? null },
     client: { name: c?.name ?? '', address: c?.address ?? null, attn: [...new Set(attn)] },
     lines: (lines ?? []).map((l) => ({ kind: l.kind, description: l.description ?? '', amount: Number(l.amount),

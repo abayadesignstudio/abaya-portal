@@ -12,10 +12,11 @@ export type TplOpts = {
   footDrawings: boolean                           // "Drawings are released once payment clears" (default for new invoices)
   footLate: boolean                               // late-charge terms line
   note: string                                    // default note printed on new invoices
+  services: boolean                               // other items print as a "Services" table (description, quantity, rate, current due) with Subtotal / Invoice total
 }
 export const DEFAULT_TPL: TplOpts = {
   title: 'Invoice', cols: { fee: true, prev: true, pct: true }, hours: 'detail', expenses: 'itemized',
-  period: true, address: false, account: true, footAgreement: true, footDrawings: true, footLate: false, note: '',
+  period: true, address: false, account: true, footAgreement: true, footDrawings: true, footLate: false, note: '', services: false,
 }
 export function tplOf(raw: unknown): TplOpts {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<TplOpts>

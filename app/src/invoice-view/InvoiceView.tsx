@@ -90,7 +90,7 @@ export default function InvoiceView() {
   const groups: [string, Line[]][] = []
   for (const l0 of shown) {
     const l = l0.kind === 'hourly' && tpl.hours === 'summary' ? { ...l0, description: hoursSummary(l0.description) } : l0
-    const h = (l.kind === 'phase' || l.kind === 'hourly') && /^AS · /.test(l.description) ? 'Additional Services' : KIND_HEAD[l.kind] ?? 'Other Items'
+    const h = (l.kind === 'phase' || l.kind === 'hourly') && /^AS · /.test(l.description) ? 'Additional Services' : KIND_HEAD[l.kind] ?? (tpl.services ? 'Services' : 'Other Items')
     const g = groups.find(([k]) => k === h)
     if (g) g[1].push(l); else groups.push([h, [l]])
   }
@@ -149,7 +149,7 @@ export default function InvoiceView() {
           <div><dt>Terms</dt><dd>{inv.terms_days ? `Net ${inv.terms_days}` : 'Due on receipt'}</dd></div>
           <div><dt>Issue date</dt><dd>{fmt(inv.issue_date)}</dd></div>
           <div><dt>Due date</dt><dd>{fmt(inv.due_date)}</dd></div>
-          <div><dt>This invoice</dt><dd><strong>{money(inv.total)}</strong></dd></div>
+          <div><dt>{tpl.services ? 'Invoice total' : 'This invoice'}</dt><dd><strong>{money(inv.total)}</strong></dd></div>
         </dl>
         {groups.map(([h, ls]) => <section key={h}>
           <h2>{h}{h === 'Architecture Services' ? (inv.sched ? ` — ${inv.sched.label}` : inv.advance ? ' — Down Payment' : '') : ''}</h2>
@@ -157,15 +157,18 @@ export default function InvoiceView() {
             <thead><tr><th scope="col">Description</th>
               {phaseSec(h) && tpl.cols.fee && <th scope="col" className="r">Fee</th>}
               {phaseSec(h) && tpl.cols.prev && <th scope="col" className="r">Billed before</th>}
-              {phaseSec(h) && tpl.cols.pct && <th scope="col" className="r">{inv.advance ? 'Billed in advance' : inv.sched ? 'Billed to date' : 'Complete'}</th>}<th scope="col" className="r">Amount</th></tr></thead>
+              {phaseSec(h) && tpl.cols.pct && <th scope="col" className="r">{inv.advance ? 'Billed in advance' : inv.sched ? 'Billed to date' : 'Complete'}</th>}
+              {h === 'Services' && <><th scope="col" className="r">Quantity</th><th scope="col" className="r">Rate</th></>}<th scope="col" className="r">{h === 'Services' ? 'Current due' : 'Amount'}</th></tr></thead>
             <tbody>{ls.map((l, i) => <tr key={i}><td>{l.description}</td>
               {phaseSec(h) && tpl.cols.fee && <td className="r">{l.fee == null ? '' : money(l.fee)}</td>}
               {phaseSec(h) && tpl.cols.prev && <td className="r">{l.prev == null ? '' : money(l.prev)}</td>}
-              {phaseSec(h) && tpl.cols.pct && <td className="r">{l.pct_to_date === null ? '' : `${Math.round(l.pct_to_date)}%`}</td>}<td className="r">{money(l.amount)}</td></tr>)}</tbody>
+              {phaseSec(h) && tpl.cols.pct && <td className="r">{l.pct_to_date === null ? '' : `${Math.round(l.pct_to_date)}%`}</td>}
+              {h === 'Services' && <><td className="r">1</td><td className="r">{money(l.amount)}</td></>}<td className="r">{money(l.amount)}</td></tr>)}</tbody>
+            {h === 'Services' && <tfoot><tr className="iv-sum"><th scope="row" colSpan={3}>Total Services</th><td className="r">{money(Math.round(ls.reduce((a, l) => a + l.amount, 0) * 100) / 100)}</td></tr></tfoot>}
           </table>
         </section>)}
         <div className="iv-tot">
-          <div><span>This invoice</span><strong>{money(inv.total)}</strong></div>
+          {tpl.services ? <><div><span>Subtotal</span><span>{money(inv.total)}</span></div><div><strong>Invoice total</strong><strong>{money(inv.total)}</strong></div></> : <div><span>This invoice</span><strong>{money(inv.total)}</strong></div>}
           {inv.amount_paid > 0 && <div><span>Paid</span><span>−{money(inv.amount_paid)}</span></div>}
           <div className="iv-due"><strong>Balance due</strong><strong>{money(balance)}</strong></div>
         </div>

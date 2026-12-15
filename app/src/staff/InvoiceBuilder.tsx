@@ -542,10 +542,10 @@ export default function InvoiceBuilder() {
               </div>
               {note && <p style={{ margin: '16px 0 0' }}>{note}</p>}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', marginTop: 20, border: '1px solid #d0d5dd', textAlign: 'center' }}>
-                {['Invoice #', 'Terms', 'Issue date', 'Due date', 'This invoice'].map((h) => <div key={h} className="ib-th">{h}</div>)}
+                {['Invoice #', 'Terms', 'Issue date', 'Due date', tpl.services ? 'Invoice total' : 'This invoice'].map((h) => <div key={h} className="ib-th">{h}</div>)}
                 <div style={{ padding: 8, fontWeight: 700 }}>{number}</div><div style={{ padding: 8 }}>{terms ? `Net ${terms}` : 'Due on receipt'}</div><div style={{ padding: 8 }}>{fmtDate(issue)}</div><div style={{ padding: 8 }}>{fmtDate(dueDate)}</div><div className="num" style={{ padding: 8, fontWeight: 700 }}>{money(total)}</div>
               </div>
-              {phaseRows.length > 0 && <>
+              {phaseRows.some((r) => r.d !== 0) && <>
                 <h2 style={{ margin: '24px 0 6px', fontSize: 16 }}>Architecture Services{advance ? ' — Down Payment' : sched ? ` — ${basis.label}` : ''}</h2>
                 <div style={{ display: 'grid', gridTemplateColumns: `minmax(0,2fr) repeat(${1 + nCols}, minmax(0,1fr))` }}>
                   {['Phase', ...(tpl.cols.fee ? ['Fee'] : []), ...(tpl.cols.prev ? ['Billed before'] : []), ...(tpl.cols.pct ? [advance ? 'Billed in advance' : sched ? 'Billed to date' : 'Complete'] : []), 'This invoice'].map((h, i) => <div key={h} className="ib-th" style={{ textAlign: i ? 'right' : 'left' }}>{h}</div>)}
@@ -564,10 +564,22 @@ export default function InvoiceBuilder() {
                 {tpl.expenses === 'total' ? <div className="row between" style={{ padding: '6px 10px', borderBottom: '1px solid #efefef' }}><span>Reimbursable expenses ({exSel.length})</span><span className="num">{money(exBase)}</span></div>
                   : exSel.map((x) => <div key={x.id} className="row between" style={{ padding: '6px 10px', borderBottom: '1px solid #efefef' }}><span>{x.description}</span><span className="num">{money(x.amount)}</span></div>)}
                 {exMark > 0 && <div className="row between" style={{ padding: '6px 10px', borderBottom: '1px solid #efefef' }}><span>Service fee, 10% (Agreement §8.2)</span><span className="num">{money(exMark)}</span></div>}</>}
-              {(items.length > 0 || (existing.data && existing.data.lines.some((l) => l.kind === 'other') && phaseRows.every((r) => r.d === 0))) && <><h2 style={{ margin: '18px 0 6px', fontSize: 16 }}>Other Items</h2>
+              {tpl.services && items.length > 0 ? <>
+                <h2 style={{ margin: '24px 0 6px', fontSize: 16 }}>Services</h2>
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 90px 120px 120px' }}>
+                  {['Description', 'Quantity', 'Rate', 'Current due'].map((h, n) => <div key={h} className="ib-th" style={{ textAlign: n ? 'right' : 'left' }}>{h}</div>)}
+                  {items.map((x, n) => [<div key={n + 'a'} style={{ padding: '8px 10px', borderBottom: '1px solid #efefef' }}>{x.description || ITEM_LABEL[x.kind] || 'Other'}</div>,
+                    <div key={n + 'b'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right' }}>1</div>,
+                    <div key={n + 'c'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right' }}>{money(num(x.amount))}</div>,
+                    <div key={n + 'd'} className="num" style={{ padding: '8px 10px', borderBottom: '1px solid #efefef', textAlign: 'right' }}>{money(num(x.amount))}</div>])}
+                  <div style={{ padding: '10px', gridColumn: '1 / 4', fontWeight: 700, background: '#f4f6f8' }}>Total Services</div><div className="num" style={{ padding: '10px', textAlign: 'right', fontWeight: 700, background: '#f4f6f8' }}>{money(extra)}</div>
+                </div></> : null}
+              {!tpl.services && (items.length > 0 || (existing.data && existing.data.lines.some((l) => l.kind === 'other') && phaseRows.every((r) => r.d === 0))) && <><h2 style={{ margin: '18px 0 6px', fontSize: 16 }}>Other Items</h2>
                 {items.map((x, i) => <div key={i} className="row between" style={{ padding: '6px 10px', borderBottom: '1px solid #efefef' }}><span>{x.description || ITEM_LABEL[x.kind] || 'Other'}</span><span className="num">{money(num(x.amount))}</span></div>)}</>}
               <div className="stack" style={{ margin: '18px 0 0 auto', width: 340, gap: 6 }}>
-                <div className="row between" style={{ fontSize: 15 }}><strong>This invoice</strong><strong className="num">{money(total)}</strong></div>
+                {tpl.services ? <><div className="row between"><span>Subtotal</span><span className="num">{money(total)}</span></div>
+                  <div className="row between" style={{ paddingTop: 6, borderTop: '1px solid rgb(0 0 0 / .12)', fontSize: 15 }}><strong>Invoice total</strong><strong className="num">{money(total)}</strong></div></>
+                  : <div className="row between" style={{ fontSize: 15 }}><strong>This invoice</strong><strong className="num">{money(total)}</strong></div>}
                 {opts.show_prior_balance && prior > 0 && <>
                   <div className="row between" style={{ color: '#b42318' }}><span>Unpaid: {c.pastDue.map((x) => x.number).join(', ')} (past due)</span><span className="num">{money(prior)}</span></div>
                   <div className="row between" style={{ paddingTop: 6, borderTop: '2px solid #111', fontSize: 16 }}><strong>Total now due</strong><strong className="num">{money(total + prior)}</strong></div></>}
