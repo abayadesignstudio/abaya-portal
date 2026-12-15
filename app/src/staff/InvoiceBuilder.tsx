@@ -1,4 +1,5 @@
 import Combobox, { sectorColor } from '../components/Combobox'
+import InvoiceFiles from './InvoiceFiles'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { supabase, money, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
@@ -480,6 +481,7 @@ export default function InvoiceBuilder() {
             <div><label className="l" htmlFor="ib-sub">Subject</label><input id="ib-sub" className="input" disabled={locked} value={subject} onChange={(e) => setSubject(e.target.value)} /></div>
             <div><label className="l" htmlFor="ib-msg">Message</label><textarea id="ib-msg" className="input" rows={5} disabled={locked} value={message} onChange={(e) => setMessage(e.target.value)} /></div>
             <div><label className="l" htmlFor="ib-note">Note printed on the invoice (optional)</label><textarea id="ib-note" className="input" rows={4} disabled={locked} value={note} onChange={(e) => setNote(e.target.value)} style={{ resize: 'vertical' }} /><small className="muted">Press Enter for a new line; leave a blank line between paragraphs.</small></div>
+            <InvoiceFiles invoiceId={id ?? null} locked={locked} ensureId={async () => { const invId = await save(); if (invId && !id) nav(`/invoices/${invId}`, { replace: true }); return invId }} />
           </section>
           <section className="card stack" style={sec}>
             <h2>Dates</h2>

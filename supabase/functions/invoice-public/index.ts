@@ -37,6 +37,14 @@ Deno.serve(async (req) => {
   // does this client have anyone with a portal login? If not, the page leaves out the portal button and line.
   const { count: portalUsers } = inv.client_id ? await db.from('profiles').select('id', { count: 'exact', head: true }).eq('client_id', inv.client_id).eq('role', 'client') : { count: 0 }
 
+  // extra PDFs attached to the invoice: short-lived download links
+  const { data: fl } = await db.from('invoice_files').select('name, path, size_bytes').eq('invoice_id', inv.id).order('created_at')
+  const files: { name: string; url: string; size: number }[] = []
+  for (const f of fl ?? []) {
+    const { data: s } = await db.storage.from('invoice-files').createSignedUrl(f.path, 3600, { download: f.name })
+    if (s?.signedUrl) files.push({ name: f.name, url: s.signedUrl, size: f.size_bytes })
+  }
+
   let recipient: string | null = null
   if (/^[0-9a-f-]{36}$/i.test(r)) {
     const { data: rc } = await db.from('invoice_recipients').select('email').eq('track_token', r).eq('invoice_id', inv.id).maybeSingle()
@@ -71,7 +79,7 @@ Deno.serve(async (req) => {
     period_start: inv.period_start, period_end: inv.period_end, total: Number(inv.total), amount_paid: Number(inv.amount_paid), note: inv.note,
     allow_card: inv.allow_card && !cardTooBig, card_limited: inv.allow_card && cardTooBig, allow_ach: inv.allow_ach, pass_card_fee: inv.pass_card_fee, pass_ach_fee: inv.pass_ach_fee,
     pay_online: !!Deno.env.get('STRIPE_SECRET_KEY'), advance: inv.billing_basis === 'advance', sched: schedOf(inv.billing_basis), wire, zelle,
-    template: inv.template_opts ?? null, has_portal: (portalUsers ?? 0) > 0, late_rate: Number(lr?.late_rate_monthly ?? 1.5),
+    files, template: inv.template_opts ?? null, has_portal: (portalUsers ?? 0) > 0, late_rate: Number(lr?.late_rate_monthly ?? 1.5),
     project: { number: p?.number ?? '', name: p?.name ?? '', sector: p?.sector ?? null, address: p?.address ?? null }, client: c?.name ?? null,
     lines: (lines ?? []).map((l) => ({ kind: l.kind, description: l.description, pct_to_date: l.pct_to_date === null ? null : Number(l.pct_to_date), amount: Number(l.amount),
       ...(l.kind === 'phase' && l.phase_id ? { fee: fees[l.phase_id] ?? null, prev: Math.round((prev[l.phase_id] ?? 0) * 100) / 100 } : {}) })),

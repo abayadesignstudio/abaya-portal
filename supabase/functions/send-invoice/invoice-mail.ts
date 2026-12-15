@@ -25,6 +25,19 @@ export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, m
     : paras(inv.email_message || `Please find our invoice ${inv.number} for ${project?.name ?? 'your project'} below.`)
 
   const logo = await fetchLogo(base)
+  // PDFs attached in the invoice builder go out with the invoice itself (not with reminders), up to 10 MB in all
+  const extra: { filename: string; content: string }[] = []
+  if (mode === 'invoice') {
+    const { data: fl } = await db.from('invoice_files').select('name, path, size_bytes').eq('invoice_id', invoiceId).order('created_at')
+    let room = 10 * 1024 * 1024
+    for (const f of fl ?? []) {
+      if (f.size_bytes > room) { console.error('invoice attachment skipped (over 10 MB in all)', f.name); continue }
+      const { data: blob, error: dl } = await db.storage.from('invoice-files').download(f.path)
+      if (dl || !blob) { console.error('invoice attachment', f.name, dl?.message); continue }
+      extra.push({ filename: /\.pdf$/i.test(f.name) ? f.name : `${f.name}.pdf`, content: toBase64(new Uint8Array(await blob.arrayBuffer())) })
+      room -= f.size_bytes
+    }
+  }
   const sent: string[] = []
   const failed: { email: string; error: string }[] = []
   for (const r of rcpts) {
@@ -42,7 +55,7 @@ ${button(link, 'View & pay invoice')}</div>`
       let attachments: { filename: string; content: string }[] | undefined
       try { attachments = [{ filename: `Invoice ${inv.number}.pdf`, content: toBase64(await renderInvoicePdf(await loadInvoicePdfData(db, inv.id, link), logo)) }] }
       catch (e) { console.error('invoice pdf', e) }
-      const id = await sendMail({ to: r.email, subject, html, text, attachments })
+      const id = await sendMail({ to: r.email, subject, html, text, attachments: [...(attachments ?? []), ...extra] })
       sent.push(r.email)
       await db.from('invoice_events').insert({ invoice_id: inv.id, kind: 'delivered', recipient: r.email, detail: `Accepted by mail service (${id})` })
     } catch (e) {

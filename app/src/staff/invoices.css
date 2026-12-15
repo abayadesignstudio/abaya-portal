@@ -13,6 +13,13 @@
 .ib-cols{display:grid;grid-template-columns:minmax(200px,1.6fr) 104px 110px 120px 104px 124px 140px 110px;gap:10px;align-items:center}
 .ib-send{display:grid;grid-template-columns:400px minmax(0,1fr);gap:16px;align-items:start}
 .ib-doc{background:#fff;padding:40px 44px;box-shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.06);font-size:13px;color:#111}
+.ifl-list{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}
+.ifl-list li{display:flex;align-items:center;gap:8px;font-size:14px}
+.ifl-name{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ifl-x{flex:none;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:50%;background:none;color:var(--muted);cursor:pointer;display:grid;place-items:center}
+.ifl-x:hover{background:rgb(0 0 0 / .06);color:var(--red)}
+.ifl-drop{border:1.5px dashed rgb(0 0 0 / .25);border-radius:8px;padding:16px 12px;text-align:center;font-size:14px;color:var(--muted);cursor:pointer;min-height:44px;margin-bottom:4px}
+.ifl-drop.over,.ifl-drop:focus-visible{border-color:var(--navy);background:rgb(2 37 61 / .05);color:var(--navy);outline:0}
 .ib-th{padding:8px 10px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid rgb(0 0 0 / .12)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:999px;background:#eef2f6;font-size:13px}
 .chip button{border:0;background:none;cursor:pointer;color:var(--muted);font-size:15px}
