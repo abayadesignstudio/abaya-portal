@@ -4,7 +4,7 @@ import { ACTIVITIES, OVERHEAD, iso, announceTimeChange } from '../lib/time'
 import { useRoles, useRates, rateForRole } from '../lib/roles'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { useTimer, uniqueRecent, clockOf, EMPTY_FIELDS, type TimerApi, type TimerFields, type TodayTask } from './useTimer'
+import { useTimer, uniqueRecent, clockOf, EMPTY_FIELDS, stampedLines, type TimerApi, type TimerFields, type TodayTask } from './useTimer'
 import Combobox, { sectorColor } from './Combobox'
 import GearIcon from './GearIcon'
 import RolePicker from './RolePicker'
@@ -43,6 +43,7 @@ export function TimerPanel({ api, idPrefix, onDone, onCancel, extra }: { api: Ti
             <RolePicker id={id('r')} role={v.role_label} rate={v.bill_rate} onChange={(role, rate) => setV((o) => ({ ...o, role_label: role, bill_rate: rate }))} />
             <div><label className="sr" htmlFor={id('a')}>Activity</label><select id={id('a')} className="input" value={v.activity} onChange={set('activity')}><option value="">{isOverhead ? 'Overhead type' : 'Activity'}</option>{(isOverhead ? OVERHEAD : ACTIVITIES).map((a) => <option key={a}>{a}</option>)}</select></div>
           </div>
+          {running && <TimerLog api={api} id={id('log')} autoFocus />}
           <label className="sr" htmlFor={id('n')}>Note</label>
           <textarea id={id('n')} className="input" rows={2} placeholder="Add a note (optional)" value={v.note} onChange={set('note')} style={{ background: '#f6f5f2', border: 0 }} />
           {extra}
@@ -72,6 +73,24 @@ export function TimerPanel({ api, idPrefix, onDone, onCancel, extra }: { api: Ti
 
 
 /** "1.5", "1:30", "90m", "2h" → minutes (0 if unreadable). */
+/** "What I'm doing right now": one line, stamped with the time it was sent, kept in the running timer's note. */
+export function TimerLog({ api, id, autoFocus, compact }: { api: TimerApi; id: string; autoFocus?: boolean; compact?: boolean }) {
+  const [text, setText] = useState('')
+  const lines = stampedLines(api.v.note)
+  const shown = compact ? lines.slice(-1) : lines
+  const send = async (e: React.FormEvent) => { e.preventDefault(); if (!text.trim() || api.busy) return; if (await api.log(text)) setText('') }
+  return (
+    <div className={'tlog' + (compact ? ' compact' : '')}>
+      {shown.length > 0 && <ul className="tlog-list" aria-label="Notes on this timer">{shown.map((l, i) => <li key={i}><span className="tlog-text">{l.text}</span><time className="num">{l.at}</time></li>)}</ul>}
+      <form className="tlog-form" onSubmit={send}>
+        <label className="sr" htmlFor={id}>What are you doing right now?</label>
+        <input id={id} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="What are you doing right now?" maxLength={200} autoComplete="off" autoFocus={autoFocus} />
+        <button type="submit" className="tlog-send" disabled={!text.trim() || api.busy} aria-label="Add this note with the current time" title="Add (Enter)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg></button>
+      </form>
+    </div>)
+}
+
 export function parseDuration(s: string): number {
   const t = s.trim().toLowerCase()
   if (!t) return 0

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { TimerApi, TodayTask } from './useTimer'
 import { sectorColor } from './Combobox'
+import { TimerLog } from './Timer'
 
 // Document Picture-in-Picture: a small always-on-top window (Chrome / Edge on a computer).
 type DocPip = { requestWindow: (o: { width: number; height: number }) => Promise<Window>; window: Window | null }
@@ -14,7 +15,7 @@ export function useTimerPip() {
   const open = async () => {
     const api = pipApi(); if (!api) return
     if (api.window) { api.window.focus(); return }
-    const w = await api.requestWindow({ width: 320, height: 200 })
+    const w = await api.requestWindow({ width: 320, height: 260 })
     // bring the portal's styles and fonts into the little window
     document.querySelectorAll('link[rel="stylesheet"], style').forEach((n) => w.document.head.appendChild(n.cloneNode(true)))
     w.document.title = 'Timer'
@@ -58,6 +59,7 @@ export function TimerPipView({ api, win, onBack }: { api: TimerApi; win: Window;
           ? <button type="button" className="pip-btn pip-go" disabled={api.busy} onClick={() => api.pickUp(chosen)} aria-label={`Start ${taskName(chosen)}`} title="Start"><Play /></button>
           : <span className="pip-hint">Start a timer in the portal first.</span>}
       </div>
+      {r && <TimerLog api={api} id="pip-log" compact />}
     </div>, win.document.body)
 }
 const Play = () => <svg width="15" height="16" viewBox="0 0 12 13" aria-hidden="true"><path d="M2 1l9 5.5L2 12z" fill="currentColor" /></svg>

@@ -112,6 +112,14 @@ export function useTimer(me: string) {
       const stretch = Math.round((new Date(t.paused_at).getTime() - new Date(t.started_at).getTime()) / 1000)
       return patchTimer({ banked_seconds: (t.banked_seconds ?? 0) + Math.max(0, stretch), started_at: new Date().toISOString(), paused_at: null })
     }),
+    /** Add a time-stamped line to the running timer's note ("1:05 PM — redlining the stair section"). The note is logged with the time when the timer ends. */
+    log: (text: string) => run(async () => {
+      const line = text.replace(/\s+/g, ' ').trim()
+      if (!t || !line) return false
+      const note = [v.note.trim(), `${stampNow()} — ${line}`].filter(Boolean).join('\n')
+      if (!(await patchTimer({ note }))) return false
+      setV((o) => ({ ...o, note })); return true
+    }),
     /** Add minutes to the running clock (forgot to start it on time). */
     addTime: (min: number) => run(async () => !!t && patchTimer({ banked_seconds: (t.banked_seconds ?? 0) + min * 60 })),
     /** Back to 00:00 on the same task (nothing is logged). */
@@ -138,6 +146,10 @@ export function useTimer(me: string) {
   }
 }
 export type TimerApi = ReturnType<typeof useTimer>
+const stampNow = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+/** The time-stamped lines in a timer note, oldest first. */
+export const stampedLines = (note: string | null | undefined) =>
+  (note ?? '').split('\n').map((l) => /^(\d{1,2}:\d{2}\s?[AP]M) — (.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ at: m[1], text: m[2] }))
 
 /** Unique recent combinations, newest first. */
 export const uniqueRecent = (rows: Recent[], n = 8) =>
