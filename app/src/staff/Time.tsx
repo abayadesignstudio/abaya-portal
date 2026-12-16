@@ -5,7 +5,7 @@ import { supabase, PHASES, SECTOR_COLOR, phaseLabel } from '../lib/supabase'
 import './time-mobile.css'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
-import { ACTIVITIES, OVERHEAD, loadProjects, iso, mondayOf, hrs, TIME_CHANGED, announceTimeChange, type Proj } from '../lib/time'
+import { ACTIVITIES, OVERHEAD, OH_PHASE, loadProjects, iso, mondayOf, hrs, TIME_CHANGED, announceTimeChange, type Proj } from '../lib/time'
 import Combobox, { sectorColor, type ComboOption } from '../components/Combobox'
 import { useDefaultRole } from '../components/RolePicker'
 import RowMenu from '../components/RowMenu'
@@ -157,6 +157,8 @@ export default function Time() {
       for (const { p, ph } of rows) out.push({ value: `${p.id}|${ph.id}`, chip: p.number, color: sectorColor(p.sector), label: p.name, group: `${code} · ${name}`,
         hint: ph.status === 'in_progress' ? '· in progress' : ph.status === 'complete' ? '· complete' : ph.status === 'paused' ? '· paused' : undefined, search: `${code} ${name}` })
     }
+    // overhead on a project: offered for every project
+    for (const p of list) { const ph = p.phases.find((x) => x.code === OH_PHASE); if (ph) out.push({ value: `${p.id}|${ph.id}`, chip: p.number, color: sectorColor(p.sector), label: p.name, group: 'OH · Overhead', search: 'OH overhead' }) }
     // custom phases, then approved additional services, each its own line
     for (const { p, ph } of list.flatMap((p) => p.phases.filter((ph) => ph.code === 'CU').map((ph) => ({ p, ph }))))
       out.push({ value: `${p.id}|${ph.id}`, chip: p.number, color: sectorColor(p.sector), label: `${p.name} — ${phaseLabel(ph)}`, group: 'Custom phases',
@@ -164,7 +166,7 @@ export default function Time() {
     const svc = list.flatMap((p) => p.phases.filter((ph) => ph.code === 'AS' && ph.status !== 'complete').map((ph) => ({ p, ph })))
     for (const { p, ph } of svc) out.push({ value: `${p.id}|${ph.id}`, chip: p.number, color: sectorColor(p.sector), label: `${p.name} — ${phaseLabel(ph)}`, group: 'Additional services',
       hint: ph.parent_phase_id ? `· under ${p.phases.find((x) => x.id === ph.parent_phase_id)?.code ?? ''}` : undefined, search: `AS additional ${phaseLabel(ph)}` })
-    for (const p of list.filter((p) => p.phases.length === 0)) out.push({ value: `${p.id}|`, chip: p.number, color: sectorColor(p.sector), label: p.name, group: 'No phases yet' })
+    for (const p of list.filter((p) => p.phases.every((x) => x.code === OH_PHASE))) out.push({ value: `${p.id}|`, chip: p.number, color: sectorColor(p.sector), label: p.name, group: 'No phases yet' })
     return out
   })()
   const phone = useIsPhone()
@@ -288,7 +290,7 @@ export default function Time() {
                       {isOH ? <strong>Overhead</strong> : <div style={{ minWidth: 0 }}>
                         <div>{code ? `${code} · ` : ''}{r.role_label ?? 'Role not set'}{r.bill_rate != null && <span className="muted"> · ${Number(r.bill_rate)}/hr</span>}</div>
                         <strong>{phx ? phaseLabel(phx) : legacyOf(data.data?.entries ?? [], r)}</strong></div>}
-                      {r.phase_id && (() => {
+                      {r.phase_id && code !== OH_PHASE && (() => {
                         // this week's allocated hours for this phase (from the phase timeline); the ring fills as hours are logged this week
                         const alloc = weekAlloc(r.project_id, r.phase_id)
                         const logged = days.reduce((a, d) => a + cell(r, d), 0) / 60
