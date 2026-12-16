@@ -4,7 +4,7 @@ import { ACTIVITIES, OVERHEAD, iso, announceTimeChange } from '../lib/time'
 import { useRoles, useRates, rateForRole } from '../lib/roles'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { useTimer, uniqueRecent, clockOf, EMPTY_FIELDS, stampedLines, type TimerApi, type TimerFields, type TodayTask } from './useTimer'
+import { useTimer, uniqueRecent, clockOf, EMPTY_FIELDS, lineDurations, fmtSpan, type TimerApi, type TimerFields, type TodayTask } from './useTimer'
 import Combobox, { sectorColor } from './Combobox'
 import GearIcon from './GearIcon'
 import RolePicker from './RolePicker'
@@ -73,10 +73,11 @@ export function TimerPanel({ api, idPrefix, onDone, onCancel, extra }: { api: Ti
 
 
 /** "1.5", "1:30", "90m", "2h" → minutes (0 if unreadable). */
-/** "What I'm doing right now": one line, stamped with the time it was sent, kept in the running timer's note. */
+/** "What I'm doing right now": one line per task, each shown with how long it has lasted (until the next line). */
 export function TimerLog({ api, id, autoFocus, compact }: { api: TimerApi; id: string; autoFocus?: boolean; compact?: boolean }) {
   const [text, setText] = useState('')
-  const lines = stampedLines(api.v.note)
+  // how long each line has lasted so far: to the next line, the newest still running
+  const lines = lineDurations(api.v.note, api.elapsed / 1000, Date.now())
   const shown = lines
   // keep the newest line in view
   const listRef = useRef<HTMLUListElement>(null)
@@ -84,7 +85,7 @@ export function TimerLog({ api, id, autoFocus, compact }: { api: TimerApi; id: s
   const send = async (e: React.FormEvent) => { e.preventDefault(); if (!text.trim() || api.busy) return; if (await api.log(text)) setText('') }
   return (
     <div className={'tlog' + (compact ? ' compact' : '')}>
-      {shown.length > 0 && <ul ref={listRef} className="tlog-list" aria-label="Notes on this timer" tabIndex={0}>{shown.map((l, i) => <li key={i}><span className="tlog-text">{l.text}</span><time className="num">{l.at}</time></li>)}</ul>}
+      {shown.length > 0 && <ul ref={listRef} className="tlog-list" aria-label="Notes on this timer" tabIndex={0}>{shown.map((l, i) => <li key={i}><span className="tlog-text">{l.text}</span><span className="num tlog-dur" title={`Noted at ${l.at}`}>{fmtSpan(l.sec)}</span></li>)}</ul>}
       <form className="tlog-form" onSubmit={send}>
         <label className="sr" htmlFor={id}>What are you doing right now?</label>
         <input id={id} className="input" value={text} onChange={(e) => setText(e.target.value)} placeholder="What are you doing right now?" maxLength={200} autoComplete="off" autoFocus={autoFocus} />

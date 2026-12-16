@@ -86,7 +86,7 @@ export function useTimer(me: string) {
     const f = fields()
     const minutes = Math.max(1, Math.round(elapsed / 60000))
     const { error } = await supabase.from('time_entries').insert({ profile_id: me, ...f, project_id: f.project_id || t.project_id,
-      work_date: iso(new Date()), minutes, started_at: t.started_at, ended_at: new Date().toISOString() })
+      note: noteWithDurations(f.note, elapsed / 1000, Date.now()), work_date: iso(new Date()), minutes, started_at: t.started_at, ended_at: new Date().toISOString() })
     if (error) { setErr(error.message); return false }
     await supabase.from('timers').delete().eq('profile_id', me)
     // keep the combination on the timesheet (a duplicate row is rejected by the unique index, which is fine)
@@ -112,11 +112,11 @@ export function useTimer(me: string) {
       const stretch = Math.round((new Date(t.paused_at).getTime() - new Date(t.started_at).getTime()) / 1000)
       return patchTimer({ banked_seconds: (t.banked_seconds ?? 0) + Math.max(0, stretch), started_at: new Date().toISOString(), paused_at: null })
     }),
-    /** Add a time-stamped line to the running timer's note ("1:05 PM — redlining the stair section"). The note is logged with the time when the timer ends. */
+    /** Add a line to the running timer's note, marked with the time and how far into the timer it was sent. When the timer ends, each line is logged with how long it lasted ("1h 44m — redlining the stair section"). */
     log: (text: string) => run(async () => {
       const line = text.replace(/\s+/g, ' ').trim()
       if (!t || !line) return false
-      const note = [v.note.trim(), `${stampNow()} — ${line}`].filter(Boolean).join('\n')
+      const note = [v.note.trim(), `${stampNow()} {${Math.round(elapsed / 1000)}} — ${line}`].filter(Boolean).join('\n')
       if (!(await patchTimer({ note }))) return false
       setV((o) => ({ ...o, note })); return true
     }),
@@ -147,9 +147,41 @@ export function useTimer(me: string) {
 }
 export type TimerApi = ReturnType<typeof useTimer>
 const stampNow = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+/** "1:05 PM {73} — text": clock time, seconds into the timer (newer lines only), the line. */
+const STAMP = /^(\d{1,2}:\d{2}\s?[AP]M)(?:\s\{(\d+)\})? — (.+)$/
 /** The time-stamped lines in a timer note, oldest first. */
 export const stampedLines = (note: string | null | undefined) =>
-  (note ?? '').split('\n').map((l) => /^(\d{1,2}:\d{2}\s?[AP]M) — (.+)$/.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ at: m[1], text: m[2] }))
+  (note ?? '').split('\n').map((l) => STAMP.exec(l.trim())).filter((m): m is RegExpExecArray => !!m).map((m) => ({ at: m[1], mark: m[2] != null ? +m[2] : null, text: m[3] }))
+/** "1:05 PM" on the day of `ref`, in ms (the day before if that would be later than `ref`). */
+const clockMs = (at: string, ref: number) => {
+  const m = /(\d{1,2}):(\d{2})\s?([AP])M/.exec(at); if (!m) return ref
+  const d = new Date(ref); d.setHours((+m[1] % 12) + (m[3] === 'P' ? 12 : 0), +m[2], 0, 0)
+  return d.getTime() > ref ? d.getTime() - 86400000 : d.getTime()
+}
+/** How long each stamped line lasted, in seconds: from its note to the next one, the last running to `totalSec`.
+ * The first line also takes the time before it, so the lines add up to the timer. Older lines have no
+ * seconds mark, so they are placed by their clock time counted back from `endMs`. */
+export function lineDurations(note: string | null | undefined, totalSec: number, endMs: number) {
+  const lines = stampedLines(note)
+  let prev = 0
+  const starts = lines.map((l, i) => {
+    const at = i === 0 ? 0 : l.mark ?? totalSec - (endMs - clockMs(l.at, endMs)) / 1000
+    prev = Math.min(totalSec, Math.max(prev, at)); return prev
+  })
+  return lines.map((l, i) => ({ ...l, sec: Math.max(0, (i + 1 < starts.length ? starts[i + 1] : totalSec) - starts[i]) }))
+}
+/** 104 min → "1h 44m"; 60 → "1h"; under a minute → "<1m". */
+export const fmtSpan = (sec: number) => {
+  const m = Math.round(sec / 60); if (m < 1) return '<1m'
+  const h = Math.floor(m / 60), r = m % 60
+  return h ? (r ? `${h}h ${r}m` : `${h}h`) : `${r}m`
+}
+/** The note as logged: each stamped line becomes "1h 44m — text"; any other line stays as it is. */
+export function noteWithDurations(note: string | null | undefined, totalSec: number, endMs: number) {
+  if (!note) return note ?? null
+  const spans = lineDurations(note, totalSec, endMs); let k = 0
+  return note.split('\n').map((l) => STAMP.test(l.trim()) ? `${fmtSpan(spans[k++].sec)} — ${spans[k - 1].text}` : l).join('\n')
+}
 
 /** Unique recent combinations, newest first. */
 export const uniqueRecent = (rows: Recent[], n = 8) =>
