@@ -92,4 +92,6 @@
 .gt-resize:focus-visible{outline:none}
 body.gt-resizing{cursor:col-resize;user-select:none}
 .gt-corner{position:sticky}
-.hm-gantt .gt-scroll{min-height:0;max-height:440px}
+.hm-gantt .gt-scroll{min-height:0;max-height:none}
+/* hover cards never get cut by the chart's edge: the bottom two rows open theirs upward (a chart with fewer than three rows keeps spare room below instead) */
+.gt-row.up .gt-mark .gt-mtip{top:auto;bottom:calc(100% + 4px)}

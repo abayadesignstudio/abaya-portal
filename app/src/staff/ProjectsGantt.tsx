@@ -18,6 +18,7 @@ export type GPhase = { id?: string; code: string; status: string; fee: number; s
 export type GRow = { id: string; number: string; name: string; status: string; sector: string | null; clients: { name: string } | null; phases: GPhase[] }
 
 const DAY = 86400000
+const TIP_ROOM = 150 // spare height under a chart of one or two rows, so a mark's hover card isn't cut off
 const LEFT = 330 // default project column width (px); each person can widen it (saved on this device)
 const LEFT_KEY = 'abaya.gantt.leftWidth'
 const LEFT_MIN = 240, LEFT_MAX = 760
@@ -346,7 +347,7 @@ export default function ProjectsGantt({ rows, feeUsed, onDates, reorder }: { row
                   <Ring pct={feeUsed[r.id] ?? null} />
                 </div>))}
             </div>
-            <div className="gt-grid" style={{ width, height: rows.length * 66 }}>
+            <div className="gt-grid" style={{ width, height: rows.length * 66 + (rows.length < 3 ? TIP_ROOM : 0) }}>
               {(weekly ? weeks : months).map((w) => <div key={w.left} className="gt-vline" style={{ left: w.left }} />)}
               <div className="gt-past" style={{ width: todayX }} />
               <div className="gt-today" style={{ left: todayX }} title={`Today, ${today.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`} />
@@ -354,7 +355,7 @@ export default function ProjectsGantt({ rows, feeUsed, onDates, reorder }: { row
                 const color = SECTOR_COLOR[r.sector ?? 'internal']
                 const phases = r.phases.filter((p) => p.start_date && p.end_date).sort((a, b) => a.start_date!.localeCompare(b.start_date!))
                 return (
-                  <div key={r.id} className="gt-row" style={{ top: i * 66 }}
+                  <div key={r.id} className={'gt-row' + (i >= 2 && i >= rows.length - 2 ? ' up' : '')} style={{ top: i * 66 }}
                     onDoubleClick={(ev) => { if ((ev.target as HTMLElement).closest('.gt-bar, .gt-mark')) return
                       const day = addDays(start, Math.floor((ev.clientX - ev.currentTarget.getBoundingClientRect().left) / px))
                       setItem({ mode: 'new', kind: 'milestone', project: r, title: '', date: isoOf(day), done: false, at: new DOMRect(ev.clientX, ev.clientY, 0, 0) }) }}>

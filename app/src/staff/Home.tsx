@@ -5,7 +5,7 @@ import { supabase, SECTOR_COLOR } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import { workload, fmt, isoDate, parseDate, mondayOf } from './workload'
-import { MonthCalendar, TodayCard, useStaff } from './HomeCalendars'
+import { MonthCalendar, useStaff } from './HomeCalendars'
 import BillsPanel from './BillsPanel'
 import WeeklyTime from './WeeklyTime'
 import MyProjectsGantt from './MyProjectsGantt'
@@ -90,7 +90,6 @@ export default function StaffHome() {
                 </li>))}
             </ul>
           </section>
-          <TodayCard me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} />
           <section className="card pad stack" aria-labelledby="hm-me">
             <div className="row" style={{ gap: 12 }}>
               <Avatar url={profile?.avatar_url} name={profile?.full_name || profile?.email} initials={profile?.initials} size={40} />
@@ -132,8 +131,6 @@ export default function StaffHome() {
         </div>
         <div className="stack" style={{ minWidth: 0 }}>
           {!phone && <MyProjectsGantt me={me} />}
-          <MonthCalendar me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} phone={phone} />
-
           <section className="card pad stack" aria-labelledby="hm-dl">
             <div className="row between">
               <h2 id="hm-dl">My deliverables <span className="muted" style={{ fontWeight: 400 }}>· {(dls.data ?? []).filter((d) => d.status !== 'done').length} open</span></h2>
@@ -165,6 +162,7 @@ export default function StaffHome() {
               })}
             </div>
           </section>
+          <MonthCalendar me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} phone={phone} />
         </div>
 
       </div>

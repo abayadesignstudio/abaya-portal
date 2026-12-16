@@ -743,8 +743,8 @@ export function MonthCalendar({ me, admin, people, projects, phone, native }: { 
   })
   const day0 = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate())
   // native app: one wide range (the month grid plus five weeks past it), so List, Day and Month switch without waiting
-  const start = native || view === 'month' ? addDays(month, -month.getDay()) : view === 'week' || phone ? addDays(day0, -day0.getDay()) : day0 // Sunday-first weeks (phone: from the week strip's Sunday)
-  const span = native ? 77 : view === 'month' ? 42 : view === 'week' ? 7 * weeks : phone ? 35 : view === 'day' ? 1 : SCHEDULE_DAYS
+  const start = native || view === 'month' ? addDays(month, -month.getDay()) : view === 'week' || view === 'schedule' || phone ? addDays(day0, -day0.getDay()) : day0 // Sunday-first weeks (phone: from the week strip's Sunday)
+  const span = native ? 77 : view === 'month' ? 42 : view === 'week' ? 7 * weeks : phone ? 35 : view === 'day' ? 1 : 7 // Schedule: this week as a list
   const cells = useMemo(() => Array.from({ length: span }, (_, i) => addDays(start, i)), [start.getTime(), span]) // eslint-disable-line react-hooks/exhaustive-deps
   const from = isoDate(cells[0]), to = isoDate(cells[span - 1])
   const tasks = useTasks(from, to)
@@ -793,19 +793,20 @@ export function MonthCalendar({ me, admin, people, projects, phone, native }: { 
     for (const l of m.values()) l.sort((a, b) => (a.all_day === b.all_day ? a.start.localeCompare(b.start) : a.all_day ? -1 : 1))
     return m
   }, [feed.data, me, prefs])
-  // phone: unfinished tasks from before today, for the "Earlier, not done" drop-down (follows the Everyone / person filter)
+  // unfinished tasks from before today (follows the Everyone / person filter): phone, the "Earlier, not done" drop-down;
+  // desktop, an Overdue list above the Schedule
   const lateDay = isoDate(new Date())
   const late = useLoad(async () => {
-    if (!phone) return [] as Task[]
+    if (!phone && view !== 'schedule') return [] as Task[]
     let q = supabase.from('tasks').select(TASK_SELECT).is('done_at', null).lt('due_on', lateDay).order('due_on').limit(50)
     if (who !== 'all') q = q.eq('assignee', who)
     return must(await q) as unknown as Task[]
-  }, [phone, who, lateDay])
+  }, [phone, view, who, lateDay])
   const [lateOpen, setLateOpen] = useState(false)
   useCalendarChanges((kind) => { if (kind === 'tasks') { tasks.reload(); evs.reload(); marks.reload(); late.reload() } else { feed.reload(); links.reload() } })
   const reload = () => calendarChanged('tasks')
   const today = isoDate(new Date())
-  const shift = (n: number) => setCursor(phone && view !== 'month' ? addDays(day0, 7 * n) : view === 'month' ? new Date(month.getFullYear(), month.getMonth() + n, 1) : addDays(day0, n * (view === 'week' ? 7 * weeks : view === 'day' ? 1 : SCHEDULE_DAYS)))
+  const shift = (n: number) => setCursor(phone && view !== 'month' ? addDays(day0, 7 * n) : view === 'month' ? new Date(month.getFullYear(), month.getMonth() + n, 1) : addDays(day0, n * (view === 'week' ? 7 * weeks : view === 'day' ? 1 : 7)))
   const last = new Date(month.getFullYear(), month.getMonth() + 1, 0)
   const rows = expanded ? Math.ceil((Math.round((last.getTime() - start.getTime()) / 86400000) + 1) / 7) : multiWeek ? weeks : 1 // weeks on screen
   const weekEnd = addDays(start, span - 1)
@@ -1041,6 +1042,11 @@ export function MonthCalendar({ me, admin, people, projects, phone, native }: { 
         <PhoneList days={[day0]} today={today} busy={() => true} renderAll={(k) => busyOn(k) ? renderAllDay(k, true) : <p className="cvp-empty">Nothing scheduled.</p>}
           drop={drop} over={over} />
       </>}
+      {!phone && view === 'schedule' && prefs.cal('tasks') && (late.data?.length ?? 0) > 0 && <div className="stack" style={{ gap: 4 }}>
+        <p className="td-h" style={{ color: 'var(--red)' }}>Overdue</p>
+        <ul className="tk-list">{late.data!.map((t) => <li key={t.id} className="td-late"><span className="td-date">{parseDate(t.due_on).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+          <ul className="tk-list" style={{ flex: 1, minWidth: 0 }}><TaskItem t={t} me={me} admin={admin} people={people} prefixName={who === 'all'} onChange={reload} onEdit={(x, el) => pop({ kind: 'task', task: x }, el)} /></ul></li>)}</ul>
+      </div>}
       {!phone && view === 'schedule' && <ScheduleList days={cells} today={today} items={itemsFor} renderAll={(k) => renderAllDay(k, true)} onAdd={(k, el) => pop({ kind: 'new', day: k }, el)} drop={drop} over={over} />}
       {!phone && (view === 'month' || multiWeek) && <div style={{ overflowX: 'auto' }}><div className={'mc' + (multiWeek ? ` mc-w${weeks}` : '')} id="mc-grid" style={{ minWidth: 760 }}>
         {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="mc-h">{d}</div>)}
@@ -1098,7 +1104,6 @@ function PhoneList({ days, today, busy, renderAll, drop, over }: { days: Date[];
     </section>) })}</div>
 }
 const VIEWS: [View, string][] = [['schedule', 'Schedule'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month']]
-const SCHEDULE_DAYS = 30
 const HOUR = 48 // px per hour in the day / week timeline
 type DayItems = { bills: BillRow[]; marks: ProjMark[]; evs: Ev[]; gAll: GM[]; gTimed: GM[]; tAll: Task[]; tTimed: Task[] }
 type Timed = { key: string; a: number; b: number; el: React.ReactNode } // minutes from midnight
@@ -1154,7 +1159,7 @@ function TimeGrid({ days, today, items, renderAllDay, renderTimed, onEmpty, drop
   )
 }
 
-/** Schedule view: the next 30 days as a list, only days that have something on them. */
+/** Schedule view: the week as a list, only days that have something on them. */
 function ScheduleList({ days, today, items, renderAll, onAdd, drop, over }: { days: Date[]; today: string; items: (k: string) => DayItems; renderAll: (k: string) => React.ReactNode; onAdd: (k: string, el: HTMLElement) => void; drop: DropFn; over: string | null }) {
   const busy = days.filter((d) => { const x = items(isoDate(d)); return x.bills.length + x.marks.length + x.evs.length + x.gAll.length + x.gTimed.length + x.tAll.length + x.tTimed.length > 0 })
   if (!busy.length) return <p className="muted" style={{ margin: 0 }}><em>Nothing scheduled from {days[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} to {days[days.length - 1].toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.</em></p>
@@ -1164,94 +1169,6 @@ function ScheduleList({ days, today, items, renderAll, onAdd, drop, over }: { da
         <button type="button" className="mc-add" onClick={(e) => onAdd(k, e.currentTarget.closest('li') as HTMLElement)} aria-label={`Add an event or task on ${d.toDateString()}`}>+</button></div>
       <div className="cv-si">{renderAll(k)}</div>
     </li>) })}</ol>
-}
-
-/** Home sidebar: my day. My meetings today (Google), my tasks due today, anything overdue, and what's coming up in the
- *  next 7 days, with a quick + Add. */
-export function TodayCard({ me, admin, people, projects }: { me: string; admin: boolean; people: Person[]; projects: Proj[] }) {
-  const today = isoDate(new Date())
-  const until = isoDate(addDays(new Date(), 7))
-  const tasks = useTasks(today, until, me)
-  const overdue = useLoad(async () => must(await supabase.from('tasks').select(TASK_SELECT).eq('assignee', me).is('done_at', null).lt('due_on', today)
-    .order('due_on').limit(20)) as unknown as Task[], [me, today])
-  const feed = useLoad(async () => {
-    const { data, error } = await supabase.functions.invoke('calendar-feed', { body: { from: today, to: until } })
-    return (error || !data?.events ? { events: [], me_connected: false } : data) as { events: GEv[]; me_connected: boolean }
-  }, [today, until])
-  const links = useLoad(async () => { const { data, error } = await supabase.from('calendar_event_projects').select('google_event_id, project_id'); return (error ? [] : data) as Link[] }, [])
-  // items added the older way ("+ Add to calendar"), still on the calendar until checked off
-  const olds = useLoad(async () => must(await supabase.from('calendar_events').select(EV_SELECT).eq('profile_id', me).lte('starts_on', until).gte('ends_on', today)) as unknown as Ev[], [me, today, until])
-  useCalendarChanges((kind) => { if (kind === 'tasks') { tasks.reload(); overdue.reload(); olds.reload() } else { feed.reload(); links.reload() } })
-  const [open, setOpen] = useState<(Open & { anchor: DOMRect }) | null>(null)
-  const [msg, setMsg] = useState('')
-  const pop = (o: Open, el: HTMLElement) => { setOpen({ ...o, anchor: el.getBoundingClientRect() }); setMsg('') }
-  const linkOf = (id: string) => (links.data ?? []).find((l) => l.google_event_id === id)
-  const projOf = (e: GEv) => { const l = linkOf(e.id); return projects.find((p) => p.id === (l ? l.project_id : e.auto_project_id)) }
-  const prefs = useCalPrefs(me)
-  const [calsOpen, setCalsOpen] = useState<DOMRect | null>(null)
-  const myEvents = mergeEvents((feed.data?.events ?? []).filter((x) => prefs.today(calOf(x))), me).filter((e) => e.people.includes(me))
-    .sort((a, b) => (a.all_day === b.all_day ? a.start.localeCompare(b.start) : a.all_day ? -1 : 1))
-  const mine = myEvents.filter((e) => eventDays(e).includes(today))
-  const reload = () => calendarChanged('tasks')
-  const close = () => setOpen(null)
-  const tasksOn = prefs.today('tasks')
-  const allTasks = tasksOn ? tasks.data ?? [] : [], allOld = tasksOn ? olds.data ?? [] : []
-  const todo = allTasks.filter((t) => t.due_on === today), late = tasksOn ? overdue.data ?? [] : [], old = allOld.filter((e) => e.starts_on <= today)
-  // coming up: the next 7 days, grouped by day (unfinished tasks, older-style items, meetings)
-  const upcoming = Array.from({ length: 7 }, (_, i) => isoDate(addDays(new Date(), i + 1))).map((k) => ({
-    k, evs: myEvents.filter((e) => eventDays(e)[0] === k), // multi-day events listed on their first day
-    olds: allOld.filter((e) => e.starts_on === k), tasks: allTasks.filter((t) => t.due_on === k && !t.done_at),
-  })).filter((d) => d.evs.length || d.olds.length || d.tasks.length)
-  const left = todo.filter((t) => !t.done_at).length + late.length + old.length
-  const loading = !tasks.data || !feed.data
-  return (
-    <section className="card pad stack" aria-labelledby="hm-today">
-      <div className="row between">
-        <h2 id="hm-today">Today <span className="muted" style={{ fontWeight: 400, fontSize: 14 }}>{loading ? '' : left ? `· ${left} to do` : '· all done'}</span></h2>
-        <div className="row" style={{ gap: 6 }}>
-          <button type="button" className="btn small secondary td-cals" aria-label="Choose which calendars show here" title="Calendars" onClick={(e) => setCalsOpen(e.currentTarget.getBoundingClientRect())}>⚙</button>
-          <button className="btn small" onClick={(e) => pop({ kind: 'new', day: today }, e.currentTarget)}>+ Add</button></div>
-      </div>
-      {calsOpen && <Pop anchor={calsOpen} label="Calendars" onClose={() => setCalsOpen(null)}><CalendarsPanel me={me} admin={admin} people={people} events={feed.data?.events ?? []} /></Pop>}
-      {msg && <p className="ok" role="status" style={{ margin: 0 }}>{msg}</p>}
-      {tasks.error && <p className="err">{tasks.error}</p>}
-      {!loading && !mine.length && !todo.length && !late.length && !old.length && <p className="muted" style={{ margin: 0 }}><em>Nothing scheduled today.</em></p>}
-      {late.length > 0 && <div className="stack" style={{ gap: 4 }}>
-        <p className="td-h" style={{ color: 'var(--red)' }}>Overdue</p>
-        <ul className="tk-list">{late.map((t) => <li key={t.id} className="td-late"><span className="td-date">{parseDate(t.due_on).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
-          <ul className="tk-list" style={{ flex: 1, minWidth: 0 }}><TaskItem t={t} me={me} admin={admin} people={people} onChange={reload} onEdit={(x, el) => pop({ kind: 'task', task: x }, el)} /></ul></li>)}</ul>
-      </div>}
-      {mine.length > 0 && <div className="stack" style={{ gap: 4 }}>
-        <p className="td-h">Events</p>
-        <ul className="tk-list">{mine.map((e) => <GEventItem key={e.key} e={e} me={me} people={people} project={projOf(e)} onOpen={(x, el) => pop({ kind: 'event', ev: x }, el)} />)}</ul>
-      </div>}
-      {(todo.length > 0 || old.length > 0) && <div className="stack" style={{ gap: 4 }}>
-        <p className="td-h">Tasks</p>
-        <ul className="tk-list">{old.map((e) => <EventItem key={e.id} e={e} me={me} admin={admin} people={people} onChange={reload} />)}{todo.map((t) => <TaskItem key={t.id} t={t} me={me} admin={admin} people={people} onChange={reload} onEdit={(x, el) => pop({ kind: 'task', task: x }, el)} />)}</ul>
-      </div>}
-      {upcoming.length > 0 && <div className="stack td-up" style={{ gap: 6 }}>
-        <p className="td-h">Coming up</p>
-        {upcoming.map((d) => <div key={d.k} className="td-day">
-          <span className="td-date">{parseDate(d.k).toLocaleDateString('en-US', { weekday: 'short' })}<br /><span style={{ fontWeight: 400 }}>{parseDate(d.k).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span></span>
-          <ul className="tk-list" style={{ flex: 1, minWidth: 0 }}>
-            {d.evs.map((e) => <GEventItem key={e.key} e={e} me={me} people={people} project={projOf(e)} onOpen={(x, el) => pop({ kind: 'event', ev: x }, el)} />)}
-            {d.olds.map((e) => <EventItem key={e.id} e={e} me={me} admin={admin} people={people} onChange={reload} />)}
-            {d.tasks.map((t) => <TaskItem key={t.id} t={t} me={me} admin={admin} people={people} onChange={reload} onEdit={(x, el) => pop({ kind: 'task', task: x }, el)} />)}
-          </ul>
-        </div>)}
-      </div>}
-      {feed.data && !feed.data.me_connected && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Connect Google on <a href="#/account">My account</a> to see your meetings here.</p>}
-      {open && <Pop key={open.kind + ('ev' in open ? open.ev.key : 'task' in open ? open.task.id : open.day)} anchor={open.anchor} onClose={close} form={open.kind === 'new' || open.kind === 'edit' || open.kind === 'task'}
-        label={open.kind === 'new' ? 'Create' : open.kind === 'task' ? 'Edit task' : open.kind === 'edit' ? 'Edit event' : 'Event details'}>
-        {open.kind === 'new' && <QuickCreate me={me} admin={admin} people={people} projects={projects} day={open.day} connected={!!feed.data?.me_connected} onCancel={close} onDone={(m) => { close(); setMsg(m) }} />}
-        {open.kind === 'edit' && <QuickCreate me={me} admin={admin} people={people} projects={projects} day={today} connected={!!feed.data?.me_connected} edit={open.ev}
-          linkProject={linkOf(open.ev.id) ? linkOf(open.ev.id)!.project_id : undefined} onCancel={close} onDone={(m) => { close(); setMsg(m) }} />}
-        {open.kind === 'event' && <EventView e={open.ev} me={me} people={people} projects={projects} project={projOf(open.ev)} link={linkOf(open.ev.id)}
-          onEdit={() => setOpen({ ...open, kind: 'edit' })} onChanged={(m) => setMsg(m)} onClose={close} />}
-        {open.kind === 'task' && <div className={isPhone() ? 'ios-wrap' : 'qp-form'}><AddTask me={me} admin={admin} people={people} projects={projects} day={open.task.due_on} edit={open.task} onCancel={close} onDone={(m) => { close(); setMsg(m) }} /></div>}
-      </Pop>}
-    </section>
-  )
 }
 
 /** Staff week view: my tasks for a given day (used inside the existing week calendar). */
