@@ -85,6 +85,8 @@ final class WebModel: NSObject, ObservableObject {
         let routes = RouteHandler(); cfg.userContentController.add(routes, name: "route")
         let chat = ChatHandler(); cfg.userContentController.add(chat, name: "chat")
         let lib = LibHandler(); cfg.userContentController.add(lib, name: "lib")
+        // The page asks the app to renew its session, so only the app ever renews it.
+        cfg.userContentController.addScriptMessageHandler(AuthHandler(), contentWorld: .page, name: "auth")
         // The web app knows it is inside the app's native shell (it hides its own tab bar and Feed).
         cfg.userContentController.addUserScript(WKUserScript(source: "document.documentElement.classList.add('native-shell')", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         // The web app knows it is inside the app's native shell (it hides its own tab bar and Feed).

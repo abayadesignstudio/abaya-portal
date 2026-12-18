@@ -16,8 +16,9 @@ struct Shell: View {
     @StateObject private var feed = FeedModel()
     @StateObject private var library = LibraryModel()
     @State private var splash = true
+    @ObservedObject private var session = Session.shared
     /// The web's own tab screens; anything else it shows (a profile, the devotion, a web form) is a page over the app.
-    private static let webTabs: Set<String> = ["/native", "/reading", "/people", "/settings", "/notebook/index", "/chat", "/loading", ""]
+    private static let webTabs: Set<String> = ["/native", "/reading", "/people", "/settings", "/notebook/index", "/chat", "/loading", "/login", "/pending", ""]
     private var path: String { String(web.route.split(separator: "?", maxSplits: 1).first ?? "") }
     private var overlay: Bool { !Self.webTabs.contains(path) && !path.hasPrefix("/post/") }
     private var showWeb: Bool { overlay }
@@ -71,9 +72,19 @@ struct Shell: View {
                     .ignoresSafeArea(.keyboard, edges: .bottom).transition(.opacity)
             }
             if let it = feed.detail { DropCard(it: it, m: feed, web: web).zIndex(5) }
+            // Signing in is the app's own screen; nothing of the club shows until a member is in.
+            if session.state == .signedOut { SignInScreen().zIndex(8).transition(.opacity) }
+            else if session.state == .signedIn && session.approved == false { WaitingScreen().zIndex(8).transition(.opacity) }
             if splash { Splash { splash = false }.zIndex(10) }
         }
         .animation(.easeOut(duration: 0.2), value: web.tab)
+        .animation(.easeOut(duration: 0.25), value: session.state)
+        .task { await Session.shared.start(web.view) }
+        // Signed in (or out): the feed and the chat start again as the member now signed in.
+        .onChange(of: session.state) { old, new in
+            if new == .signedIn && old != .signedIn { Task { await feed.load(); if chatOpen { await ChatSession.shared.start(web.view) } } }
+            if new == .signedOut { web.select(.feed) }
+        }
         .animation(.easeOut(duration: 0.18), value: showWeb)
         .animation(.easeOut(duration: 0.18), value: overlay)
         .task { guard chatOpen else { return }; try? await Task.sleep(nanoseconds: 2_500_000_000); await ChatSession.shared.start(web.view) }   // so Chat opens already loaded

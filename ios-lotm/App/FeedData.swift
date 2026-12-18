@@ -81,8 +81,12 @@ final class FeedModel: ObservableObject {
     }
 
     @MainActor func auth() async -> SupaAuth? {
-        // The web app may still be starting: wait a little for its session.
-        for _ in 0..<20 { if let a = await webAuth(web) { return a }; try? await Task.sleep(nanoseconds: 300_000_000) }
+        // At launch the app may still be taking over the web page's session: wait for that, not longer.
+        for _ in 0..<40 {
+            if let a = await Session.shared.auth() { return a }
+            if Session.shared.state != .starting { return nil }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
         return nil
     }
 

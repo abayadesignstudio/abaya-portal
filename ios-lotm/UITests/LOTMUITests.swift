@@ -33,26 +33,24 @@ final class LOTMUITests: XCTestCase {
     override func record(_ issue: XCTIssue) { tree("failure: \(issue.compactDescription.prefix(80))"); super.record(issue) }
     var dock: XCUIElement { app.buttons["Write a post"] }
 
-    /// Signs in through the web form the app opens with, or skips the test when no test member is configured.
+    var signInEmail: XCUIElement { app.textFields["login-email"] }
+    /// Signs in through the app's own sign-in screen, or skips the test when no test member is configured.
     func signedIn() throws {
-        let form = app.webViews.firstMatch.secureTextFields.firstMatch
         let feed = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
-        for _ in 0..<20 { if form.exists || feed.exists { break }; pause(1) }
+        for _ in 0..<40 { if signInEmail.exists || feed.exists { break }; pause(0.5) }
         tree("start")
-        if feed.exists && !form.exists { return }
+        if feed.exists && !signInEmail.exists { return }
         let env = ProcessInfo.processInfo.environment
         guard let email = env["LOTM_EMAIL"], let pw = env["LOTM_PASSWORD"], !email.isEmpty, !pw.isEmpty else {
             throw XCTSkip("No test member is set up (repository secrets LOTM_TEST_EMAIL and LOTM_TEST_PASSWORD)")
         }
-        let web = app.webViews.firstMatch
-        let mail = web.textFields.firstMatch
-        XCTAssert(mail.waitForExistence(timeout: 30), "The sign-in form never appeared"); shot("sign-in")
-        mail.tap(); mail.typeText(email)
-        let pass = web.secureTextFields.firstMatch
-        XCTAssert(pass.waitForExistence(timeout: 5), "The sign-in form has no password box")
+        XCTAssert(signInEmail.waitForExistence(timeout: 30), "The sign-in screen never appeared"); shot("sign-in")
+        signInEmail.tap(); signInEmail.typeText(email)
+        let pass = app.secureTextFields["login-password"]
+        XCTAssert(pass.waitForExistence(timeout: 5), "The sign-in screen has no password box")
         pass.tap(); pass.typeText(pw)
-        if web.buttons["Sign in"].exists { web.buttons["Sign in"].tap() } else { app.typeText("\n") }
-        XCTAssert(dock.waitForExistence(timeout: 45), "Signing in never reached the feed"); shot("signed-in")
+        app.buttons["login-submit"].tap()
+        XCTAssert(feed.waitForExistence(timeout: 45), "Signing in never reached the feed: " + (app.staticTexts["login-note"].exists ? app.staticTexts["login-note"].label : "")); shot("signed-in")
     }
 
     /// The feed card holding the given words.
@@ -89,7 +87,7 @@ final class LOTMUITests: XCTestCase {
 
     /// Opens at all, and a signed-out visitor sees the sign-in form (never a blank or broken screen).
     func testOpens() {
-        let reached = dock.waitForExistence(timeout: 25) || app.webViews.firstMatch.textFields.firstMatch.waitForExistence(timeout: 20)
+        let reached = signInEmail.waitForExistence(timeout: 25) || app.descendants(matching: .any).matching(identifier: "post-card").firstMatch.waitForExistence(timeout: 20)
         shot("opening"); tree("opening")
         XCTAssert(reached, "The app opened on neither the feed nor the sign-in form")
     }
@@ -294,5 +292,35 @@ final class LOTMUITests: XCTestCase {
         while !oldest.exists && swipes < 70 { app.swipeUp(velocity: .fast); swipes += 1 }
         print("TREE[older] oldest post found: \(oldest.exists) after \(swipes) swipes")
         XCTAssert(oldest.exists, "Scrolling never reached the club's oldest post: older pages didn't load")
+    }
+
+    // MARK: the app's own sign-in
+
+    /// Signed in once, the app opens straight to the feed after being closed: no sign-in screen, no web page.
+    func testStaysSignedIn() throws {
+        try signedIn()
+        app.terminate(); app.launch()
+        let feed = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
+        XCTAssert(feed.waitForExistence(timeout: 30), "After reopening, the feed didn't load")
+        XCTAssertFalse(signInEmail.exists, "After reopening, the app asked to sign in again"); shot("reopened")
+    }
+    /// A wrong password is refused with a message, and the app stays on the sign-in screen.
+    func testWrongPassword() throws {
+        let feed = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
+        for _ in 0..<40 { if signInEmail.exists || feed.exists { break }; pause(0.5) }
+        if feed.exists {    // signed in from an earlier test: sign out first
+            app.buttons["Settings"].tap(); pause(1)
+            let out = app.buttons["Sign out"]; scrollTo(out, tries: 12)
+            XCTAssert(out.exists, "No Sign out in Settings"); out.tap()
+            let sure = app.sheets.buttons["Sign out"].exists ? app.sheets.buttons["Sign out"] : app.buttons.matching(identifier: "Sign out").element(boundBy: max(0, app.buttons.matching(identifier: "Sign out").count - 1))
+            sure.tap()
+        }
+        XCTAssert(signInEmail.waitForExistence(timeout: 20), "Signing out didn't bring up the sign-in screen"); shot("signed-out")
+        signInEmail.tap(); signInEmail.typeText("nobody@lotmstudy.org")
+        let pass = app.secureTextFields["login-password"]; pass.tap(); pass.typeText("not-the-password")
+        app.buttons["login-submit"].tap()
+        XCTAssert(app.staticTexts["login-note"].waitForExistence(timeout: 20), "A wrong password showed no message"); shot("refused")
+        print("TREE[signin] refused with: \(app.staticTexts["login-note"].label)")
+        XCTAssertFalse(feed.exists, "A wrong password reached the feed")
     }
 }

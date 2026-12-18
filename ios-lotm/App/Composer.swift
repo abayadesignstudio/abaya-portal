@@ -3,8 +3,8 @@ import PhotosUI
 import WebKit
 
 // The post composer, built natively so writing feels exactly like X and Threads: Apple's own text editing (selection,
-// cursor, autocorrect), a bar that rides the keyboard, and the Photos picker. The finished post goes back to the web
-// app (window.lotmNativePost), which publishes it, so every post is made the same way.
+// cursor, autocorrect), a bar that rides the keyboard, and the Photos picker. The app publishes the finished post itself
+// (Publish, below), straight to the club's database: the web page is no longer in the way.
 
 private extension Color {
     init(hex: UInt32) { self.init(red: Double((hex >> 16) & 0xff) / 255, green: Double((hex >> 8) & 0xff) / 255, blue: Double(hex & 0xff) / 255) }
@@ -71,7 +71,6 @@ final class ComposeModel: ObservableObject {
     @Published var toNotes = false
     @Published var noteTitle = ""
     var auth: () async -> SupaAuth? = { nil }
-    var send: (String, @escaping (String) -> Void) -> Void = { _, done in done("Not connected") }
     var close: () -> Void = {}
     var article: () -> Void = {}
     private static let key = "lotm.nativeDraft"
@@ -113,19 +112,20 @@ final class ComposeModel: ObservableObject {
         guard canPost else { return }
         if toNotes { saveNote(); return }
         busy = true; error = nil
-        let posts = self.posts, policy = self.policy
-        var extras: [String: Any] = ["link": link, "quote": quote ?? "", "tags": allTags]
-        if let b = book { extras["book"] = ["title": b.title, "author": b.author ?? "", "cover": b.cover?.absoluteString ?? ""] }
-        if let p = poll { let d: Double = pollEnds.map { max(600, $0.timeIntervalSinceNow) / 86400 } ?? Double(pollDays); extras["poll"] = ["options": p, "days": d] }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let payload: [String: Any] = ["policy": policy, "extras": extras, "posts": posts.map { ["text": $0.text, "images": $0.images.compactMap { $0.dataURL() }] }]
-            let json = (try? JSONSerialization.data(withJSONObject: payload)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-            DispatchQueue.main.async {
-                self.send(json) { result in
-                    self.busy = false
-                    if result == "ok" { UINotificationFeedbackGenerator().notificationOccurred(.success); self.clearDraft(); self.close(); NotificationCenter.default.post(name: .lotmFeedChanged, object: nil) }
-                    else { UINotificationFeedbackGenerator().notificationOccurred(.error); self.error = result }
-                }
+        var extras = Publish.Extras(link: link, quote: quote ?? "", tags: allTags)
+        if let b = book { extras.book = (b.title, b.author, b.cover?.absoluteString) }
+        if let p = poll { extras.poll = (p, pollEnds.map { max(600, $0.timeIntervalSinceNow) / 86400 } ?? Double(pollDays)) }
+        let parts = posts.map { ($0.text, $0.images) }, policy = self.policy
+        Task { @MainActor in
+            do {
+                guard let a = await self.auth() else { throw Publish.fail("You’re signed out. Sign in, then post again.") }
+                _ = try await Publish.post(Supa(a: a), parts: parts, policy: policy, extras: extras)
+                self.busy = false
+                UINotificationFeedbackGenerator().notificationOccurred(.success); self.clearDraft(); self.close()
+                NotificationCenter.default.post(name: .lotmFeedChanged, object: nil)
+            } catch {
+                self.busy = false
+                UINotificationFeedbackGenerator().notificationOccurred(.error); self.error = error.localizedDescription
             }
         }
     }
@@ -595,7 +595,7 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
         let model = ComposeModel(name: name, avatar: avatar)
         if !text.isEmpty, !model.posts.isEmpty { model.posts[0].text = text }
         model.toNotes = toNotes
-        model.auth = { [weak self] in await webAuth(self?.web) }
+        model.auth = { await Session.shared.auth() }
         NotesModel.shared.alt = model.auth
         let vc = UIHostingController(rootView: ComposeView(m: model))
         vc.overrideUserInterfaceStyle = .dark
@@ -606,16 +606,87 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
         model.article = { [weak vc, weak self] in
             vc?.dismiss(animated: true) { self?.web?.evaluateJavaScript("window.lotmNativeGo && window.lotmNativeGo('/write?mode=article')") }
         }
-        model.send = { [weak self] json, done in
-            guard let web = self?.web else { return done("The app isn’t ready. Try again.") }
-            web.callAsyncJavaScript("if (!window.lotmNativePost) return 'Update the app, then try again.'; return await window.lotmNativePost(p)",
-                                    arguments: ["p": json], in: nil, in: .page) { r in
-                switch r {
-                case .success(let v): done((v as? String) ?? "ok")
-                case .failure(let e): done(e.localizedDescription)
-                }
+        top.present(vc, animated: true)
+    }
+}
+
+/// Publishing a post, as the web app did before (same rows, same order), now done by the app itself:
+/// photos up, the book found or added, the post and any thread parts, then tagged members, topics and a poll.
+enum Publish {
+    struct Extras { var link = "", quote = "", tags: [String] = []; var book: (String, String?, String?)?; var poll: ([String], Double)? }
+    static func fail(_ m: String) -> NSError { NSError(domain: "LOTM", code: 3, userInfo: [NSLocalizedDescriptionKey: m]) }
+    static func esc(_ t: String) -> String { t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;") }
+    /// Paragraphs (a blank line apart) as <p>, single line breaks as <br>: the web's textToHtml.
+    static func html(_ t: String) -> String {
+        t.replacingOccurrences(of: #"\n{2,}"#, with: "\u{1}", options: .regularExpression)
+            .components(separatedBy: "\u{1}").map { "<p>" + esc($0).replacingOccurrences(of: "\n", with: "<br>") + "</p>" }.joined()
+    }
+    static func firstWords(_ t: String, _ n: Int = 12) -> String { t.split(whereSeparator: \.isWhitespace).prefix(n).joined(separator: " ") }
+    /// A value for a JSON row: the text, or null (never a Swift optional, which the encoder can't write).
+    private static func val(_ v: String?) -> Any { v ?? NSNull() }
+    private static func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
+    private static func one(_ d: Data) -> [String: Any]? {
+        let o = try? JSONSerialization.jsonObject(with: d)
+        return (o as? [[String: Any]])?.first ?? (o as? [String: Any])
+    }
+
+    /// Returns the new post's id.
+    static func post(_ db: Supa, parts raw: [(String, [UIImage])], policy: String, extras: Extras) async throws -> String {
+        var parts = raw.map { (text: $0.0.trimmingCharacters(in: .whitespacesAndNewlines), images: $0.1) }
+            .map { wordsOnly($0.text).isEmpty ? (text: "", images: $0.images) : $0 }
+            .filter { !$0.text.isEmpty || !$0.images.isEmpty }
+        guard !parts.isEmpty else { throw fail("Write something first") }
+        if parts.contains(where: { $0.text.split(whereSeparator: \.isWhitespace).count > LIMIT }) { throw fail("Each post is up to \(LIMIT) words") }
+        let me = db.a.me
+        // photos first, all at once
+        let urls: [[String]] = try await withThrowingTaskGroup(of: (Int, Int, String).self) { g in
+            for (i, p) in parts.enumerated() { for (k, img) in p.images.enumerated() { g.addTask { (i, k, try await db.upload(img)) } } }
+            var out = parts.map { Array(repeating: "", count: $0.images.count) }
+            for try await (i, k, u) in g { out[i][k] = u }
+            return out
+        }
+        let q = extras.quote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstText = parts[0].text
+        if !q.isEmpty { parts[0].text = [firstText, "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+        var edition: String?
+        if let b = extras.book, !b.0.isEmpty {
+            edition = try await db.rows("/rest/v1/editions?title=ilike.\(enc(b.0))&select=id&limit=1").first?["id"] as? String
+            if edition == nil {
+                let d = try await db.req("POST", "/rest/v1/editions?select=id", json: ["title": b.0, "author": val(b.1), "cover_url": val(b.2), "created_by": me] as [String: Any], prefer: "return=representation")
+                edition = one(d)?["id"] as? String
             }
         }
-        top.present(vc, animated: true)
+        let title = String((firstWords(parts[0].text).isEmpty ? "Photo" : firstWords(parts[0].text)).prefix(140))
+        func row(_ t: String, _ imgs: [String]) -> [String: Any] {
+            ["user_id": me, "title": title, "body": t, "body_html": html(t), "aside_type": "Reflection",
+             "thumbnail_url": val(imgs.first), "image_urls": imgs.count > 1 ? imgs as Any : NSNull(),
+             "allow_comments": policy != "none", "reply_policy": policy, "post_format": "note", "visibility": "public"]
+        }
+        var first = row(parts[0].text, urls[0])
+        first["body_html"] = html(firstText) + (q.isEmpty ? "" : "<blockquote>\(html(q))</blockquote>")
+        let link = extras.link.trimmingCharacters(in: .whitespaces)
+        first["link_url"] = link.isEmpty ? NSNull() : link
+        first["selected_edition_id"] = val(edition)
+        guard let root = one(try await db.req("POST", "/rest/v1/asides?select=id", json: first, prefer: "return=representation"))?["id"] as? String else { throw fail("The post wasn’t saved. Try again.") }
+        var prev = root
+        for i in parts.indices.dropFirst() {
+            var r = row(parts[i].text, urls[i]); r["thread_root_id"] = root; r["thread_parent_id"] = prev; r["thread_position"] = i + 1
+            guard let id = one(try await db.req("POST", "/rest/v1/asides?select=id", json: r, prefer: "return=representation"))?["id"] as? String else { throw fail("Part \(i + 1) of the thread wasn’t saved.") }
+            prev = id
+        }
+        // the extras: members tagged by @first name, topics, a poll
+        let all = parts.map(\.text).joined(separator: "\n")
+        let tagged = Roster.ids.filter { name, id in id != me && all.contains("@" + (name.split(separator: " ").first.map(String.init) ?? name)) }.map(\.value)
+        let opts = (extras.poll?.0 ?? []).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        try await withThrowingTaskGroup(of: Void.self) { g in
+            if !tagged.isEmpty { g.addTask { _ = try await db.req("POST", "/rest/v1/aside_member_tags", json: Array(Set(tagged)).map { ["aside_id": root, "user_id": $0, "tagged_by": me] }, prefer: "return=minimal") } }
+            if !extras.tags.isEmpty { g.addTask { _ = try await db.req("POST", "/rest/v1/aside_tags", json: extras.tags.map { ["aside_id": root, "tag": $0] }, prefer: "return=minimal") } }
+            if opts.count >= 2 {
+                let closes = ISO8601DateFormatter().string(from: Date().addingTimeInterval((extras.poll?.1 ?? 3) * 86400))
+                g.addTask { _ = try await db.req("POST", "/rest/v1/polls", json: ["aside_id": root, "options": opts, "closes_at": closes] as [String: Any], prefer: "return=minimal") }
+            }
+            try await g.waitForAll()
+        }
+        return root
     }
 }

@@ -103,6 +103,8 @@ final class ChatSession: ObservableObject {
     private(set) var id: ChatIdentity?
     private var backupRow: [String: Any]?
 
+    /// The session renewed before it lapses (a chat left open for hours kept an expired one before).
+    @MainActor func fresh() async { if let n = await Session.shared.auth(), n.me == a?.me { a = n } }
     func start(_ web: WKWebView?) async {
         if let web { self.web = web }
         guard let auth = await webAuth(self.web) else { stage = .failed("You’re not signed in."); return }
@@ -377,6 +379,7 @@ final class ChatModel: ObservableObject {
     /// New messages are asked for every second or so (only what came since the last one); a full look, which also
     /// catches deletions, happens every quarter minute.
     func refresh(full: Bool = false) async {
+        await ChatSession.shared.fresh()
         await loadReads()
         guard let db else { return }
         if stage == .waiting || Date().timeIntervalSince(lastMaintain) > 60 {

@@ -238,8 +238,7 @@ struct SettingsScreen: View {
         .alert("Couldn’t delete the account", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) { Button("OK", role: .cancel) {} } message: { Text(deleteError ?? "") }
         .confirmationDialog("Sign out of Life of the Mind?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
-                UserDefaults.standard.removeObject(forKey: "lotm.me")
-                web.view.evaluateJavaScript("window.lotmSignOut && window.lotmSignOut()")
+                Task { await Session.shared.signOut() }
                 web.select(.feed)
             }
         }
@@ -251,7 +250,7 @@ struct SettingsScreen: View {
         do {
             _ = try await Supa(a: a).req("POST", "/functions/v1/delete-account", json: ["confirm": "DELETE"])
             UserDefaults.standard.removeObject(forKey: "lotm.me"); UserDefaults.standard.removeObject(forKey: "lotm.feed." + a.me)
-            web.view.evaluateJavaScript("window.lotmSignOut && window.lotmSignOut()", completionHandler: nil)
+            await Session.shared.signOut()
             web.select(.feed)
         } catch { deleteError = error.localizedDescription }
     }

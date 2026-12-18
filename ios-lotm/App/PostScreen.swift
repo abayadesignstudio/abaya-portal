@@ -72,18 +72,8 @@ func ago(_ d: Date) -> String {
     return d.formatted(.dateTime.month(.abbreviated).day())
 }
 
-/// The signed-in member's session, from the web app (which keeps it fresh).
-@MainActor func webAuth(_ web: WKWebView?) async -> SupaAuth? {
-    guard let web else { return nil }
-    return await withCheckedContinuation { (k: CheckedContinuation<SupaAuth?, Never>) in
-        web.callAsyncJavaScript("return window.lotmNativeAuth ? await window.lotmNativeAuth() : ''", arguments: [:], in: nil, in: .page) { r in
-            guard case .success(let v) = r, let s = v as? String, let d = s.data(using: .utf8),
-                  let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: String],
-                  let t = o["token"], let me = o["me"], let u = o["url"], let key = o["key"] else { return k.resume(returning: nil) }
-            k.resume(returning: SupaAuth(token: t, me: me, url: u, key: key))
-        }
-    }
-}
+/// The signed-in member's session. The app keeps it itself (Session); the web page no longer lends it.
+@MainActor func webAuth(_ web: WKWebView?) async -> SupaAuth? { await Session.shared.auth() }
 extension Notification.Name { static let lotmFeedChanged = Notification.Name("lotmFeedChanged") }
 
 // MARK: - Model
