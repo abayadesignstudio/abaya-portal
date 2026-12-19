@@ -5,6 +5,8 @@ import { chromium, devices } from 'playwright'
 
 const SITE = 'https://lotmstudy.org/next/'
 const LEISURE = '184a9410-9357-4128-9298-61dc158f7c64'
+// shelved, rated and reviewed here; the app's own checks use Leisure at the same time, so this uses another book
+const MINE = 'b8b2ef6e-cd20-49e6-8dc9-981f174bfe5e', MINE_TITLE = /^Poetics/
 const POST_WORDS = 'LOTM test book link'
 const email = process.env.LOTM_EMAIL, password = process.env.LOTM_PASSWORD
 if (!email || !password) { console.log('No test member configured'); process.exit(1) }
@@ -50,7 +52,7 @@ await step('a post’s book opens its page', async () => {
 let ticketLink = ''
 const review = 'Web check review ' + Date.now() % 100000
 await step('shelve, rate and review', async () => {
-  await go('/book/' + LEISURE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
+  await go('/book/' + MINE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
   await page.getByRole('radio', { name: 'Reading' }).click(); await page.waitForTimeout(1500)
   await page.getByRole('button', { name: '4 stars' }).click(); await page.waitForTimeout(1500)
   await page.getByRole('button', { name: 'Write a review' }).click()
@@ -66,14 +68,14 @@ await step('shelve, rate and review', async () => {
 
 await step('the library offers the book page', async () => {
   await go('/reading')
-  const cover = page.getByRole('button', { name: /^Leisure/ }).first()
+  const cover = page.getByRole('button', { name: MINE_TITLE }).first()
   await cover.waitFor({ timeout: 20000 })
   await cover.click(); await page.waitForTimeout(1200)
   if (!(await page.getByRole('button', { name: 'More options' }).first().isVisible())) { await cover.click(); await page.waitForTimeout(1200) }
   await page.getByRole('button', { name: 'More options' }).first().click()
   await page.getByRole('menuitem', { name: 'About this book' }).click()
   await page.waitForURL(u => u.toString().includes('/book/'), { timeout: 15000 })
-  check(page.url().includes('/book/' + LEISURE), '“About this book” on a shelf book opens its page')
+  check(page.url().includes('/book/' + MINE), '“About this book” on a shelf book opens its page')
 })
 
 await step('past tickets', async () => {
@@ -93,7 +95,7 @@ await step('past tickets', async () => {
 })
 
 await step('undo everything', async () => {
-  await go('/book/' + LEISURE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
+  await go('/book/' + MINE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
   await page.getByRole('button', { name: '4 stars' }).click(); await page.waitForTimeout(1500)      // the same star again clears it
   await page.locator('textarea').fill(''); await page.getByRole('button', { name: 'Save review' }).click(); await page.waitForTimeout(1500)
   await page.getByRole('radio', { name: 'Reading' }).click(); await page.waitForTimeout(2000)        // the active shelf again removes it (confirmed)
