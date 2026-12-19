@@ -232,8 +232,12 @@ final class AuthHandler: NSObject, WKScriptMessageHandlerWithReply {
 struct SignInScreen: View {
     @ObservedObject var s = Session.shared
     @State private var mode = "in"            // in, up, reset
-    @State private var email = "", password = "", name = ""
-    @State private var busy = false, note: String?, shakes = 0
+    @State private var email = ""
+    @State private var password = ""
+    @State private var name = ""
+    @State private var busy = false
+    @State private var note: String?
+    @State private var shakes = 0
     @FocusState private var f: Int?
     var body: some View {
         ScrollView {
