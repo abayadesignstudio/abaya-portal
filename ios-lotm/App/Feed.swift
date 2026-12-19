@@ -267,7 +267,9 @@ struct Splash: View {
 /// end, and brass candlesticks stand in it beside the title, their flames flickering. The greenery, bow and candles
 /// are pictures (drawn once, the same as on the web); only the flames are drawn here, so they can move.
 struct WinterMantel: View {
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    /// at rest with Reduce Motion, and in the simulator checks (-lotmStill YES), which wait for the screen to be idle
+    private var still: Bool { reduce || UserDefaults.standard.bool(forKey: "lotmStill") }
     @ObservedObject private var over = Overlays.shared
     @Environment(\.scenePhase) private var phase
     /// The room the garland needs under the title.
@@ -319,7 +321,9 @@ struct WinterMantel: View {
 /// Autumn: a few leaves drift down behind the title, now and then, and fall out of the bottom of the header.
 /// Each of a handful of slots drops one leaf per cycle and then waits, so there are never many at once.
 struct Leaves: View {
-    @Environment(\.accessibilityReduceMotion) private var still
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    /// at rest with Reduce Motion, and in the simulator checks (-lotmStill YES), which wait for the screen to be idle
+    private var still: Bool { reduce || UserDefaults.standard.bool(forKey: "lotmStill") }
     @ObservedObject private var over = Overlays.shared
     @Environment(\.scenePhase) private var phase
     private static let colors: [Color] = ([0xc8782a, 0xa8521e, 0xd9a441, 0x8f3b1b, 0xb8862d] as [UInt32]).map { Color(rgb: $0) }

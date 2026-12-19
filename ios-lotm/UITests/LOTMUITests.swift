@@ -12,6 +12,7 @@ final class LOTMUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        app.launchArguments += ["-lotmStill", "YES"]      // the header's flames and leaves hold still, so the app goes idle
         app.launch()
     }
 
