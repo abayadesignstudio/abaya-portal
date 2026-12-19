@@ -120,18 +120,24 @@ final class LOTMUITests: XCTestCase {
         let edit = app.buttons["Edit"]
         XCTAssert(edit.waitForExistence(timeout: 5), "A new post's menu has no Edit"); shot("menu")
         edit.tap()
-        let editing = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", words, words)).firstMatch
-        XCTAssert(editing.waitForExistence(timeout: 20), "Edit didn't open the post in the editor"); shot("editor")
-        for b in ["Cancel", "Close", "Back"] where app.buttons[b].exists && app.buttons[b].isHittable { app.buttons[b].tap(); break }
-        pause(1.5)
-        if !dock.isHittable { app.swipeDown(velocity: .fast); pause(1) }
-        XCTAssert(dock.waitForExistence(timeout: 10), "Couldn't get back to the feed from the editor")
+        // the app's own writer opens, filled with the post's words; a change saved shows in the feed
+        let kinds = "(elementType == \(XCUIElement.ElementType.textView.rawValue) OR elementType == \(XCUIElement.ElementType.textField.rawValue))"
+        let filled = app.descendants(matching: .any).matching(NSPredicate(format: kinds + " AND value CONTAINS %@", words)).firstMatch
+        XCTAssert(filled.waitForExistence(timeout: 20), "Edit didn't open the post's words in the writer"); shot("editor")
+        let save = app.buttons["compose-send"]
+        XCTAssertEqual(save.label, "Save", "The writer opened by Edit doesn't offer Save")
+        // the cursor waits at the end of the words; a tap, if needed, goes to the end too
+        if !filled.hasKeyboardFocus { filled.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap(); pause(0.5) }
+        filled.typeText(" edited"); pause(0.8)
+        save.tap()
+        let edited = words + " edited"
+        XCTAssert(card(edited).waitForExistence(timeout: 25), "The edited words never showed in the feed"); shot("edited")
 
-        deletePost(words)
-        XCTAssert(card(words).waitForNonExistence(timeout: 15), "The post was still in the feed after Delete")
+        deletePost(edited)
+        XCTAssert(card(edited).waitForNonExistence(timeout: 15), "The post was still in the feed after Delete")
         settle()
         refreshFeed()
-        XCTAssertFalse(card(words).exists, "The deleted post came back after a refresh"); shot("deleted")
+        XCTAssertFalse(card(edited).exists, "The deleted post came back after a refresh"); shot("deleted")
     }
 
     /// Opens a post's menu, taps Delete, checks the confirmation names the post, and confirms.

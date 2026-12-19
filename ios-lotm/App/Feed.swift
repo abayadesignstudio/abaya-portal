@@ -1006,7 +1006,12 @@ struct PostActions: View {
             if mine {
                 Card14 {
                     Eyebrow(t: "Your post").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
-                    if Date().timeIntervalSince(max(p.created, p.publishAt ?? p.created)) < 300 { GroupRow(icon: "pencil", label: "Edit", action: { close(); web.goTop("/write/\(p.id)") }) { EmptyView() }; GroupLine() }
+                    if Date().timeIntervalSince(max(p.created, p.publishAt ?? p.created)) < 300 { GroupRow(icon: "pencil", label: "Edit", action: {
+                        close()
+                        // notes are edited in the app; articles and voice notes still on the website
+                        if p.article || p.audio { web.goTop("/write/\(p.id)") }
+                        else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { web.composer.present(name: m.myName, avatar: m.myAvatar, edit: p.id) } }
+                    }) { EmptyView() }; GroupLine() }
                     GroupRow(icon: "plus", label: "Continue this thread", action: { close(); web.goTop("/write?continue=\(p.id)") }) { EmptyView() }; GroupLine()
                     GroupRow(icon: "x", label: "Hide a reply…", action: { close(); web.goTop("/post/\(p.id)?hide=1") }) { EmptyView() }; GroupLine()
                     GroupRow(icon: "reply", label: "Who can reply", action: { Task { await m.setReplies(p, on: !p.canReply) }; close() }) { Text(p.canReply ? "Everyone ›" : "No one ›").font(.sans(15)).foregroundStyle(T.muted) }; GroupLine()

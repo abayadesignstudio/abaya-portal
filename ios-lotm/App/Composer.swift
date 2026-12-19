@@ -19,7 +19,10 @@ struct DraftPost: Identifiable, Equatable {
     let id = UUID()
     var text = ""
     var images: [UIImage] = []
-    static func == (a: DraftPost, b: DraftPost) -> Bool { a.id == b.id && a.text == b.text && a.images.count == b.images.count }
+    /// Photos already on the server (a post being edited).
+    var remote: [URL] = []
+    var photoCount: Int { images.count + remote.count }
+    static func == (a: DraftPost, b: DraftPost) -> Bool { a.id == b.id && a.text == b.text && a.images.count == b.images.count && a.remote == b.remote }
 }
 
 /// The words left once list and quote marks ("• ", "1. ", "> ") are taken away: a draft of marks alone is empty.
@@ -70,23 +73,88 @@ final class ComposeModel: ObservableObject {
     /// Where this goes: out to the feed, or into your private notebook. One composer serves both.
     @Published var toNotes = false
     @Published var noteTitle = ""
+    /// Set when an existing post is being edited (its id): the writer opens filled in, and Save updates that post.
+    @Published var editing: String? = nil
+    @Published var loading = false
     var auth: () async -> SupaAuth? = { nil }
     var close: () -> Void = {}
     var article: () -> Void = {}
     private static let key = "lotm.nativeDraft"
 
-    init(name: String, avatar: URL?) {
-        self.name = name; self.avatar = avatar
-        // An unsent draft (its words; photos aren't kept) comes back the next time.
-        let saved = UserDefaults.standard.dictionary(forKey: Self.key)
+    init(name: String, avatar: URL?, editing: String? = nil) {
+        self.name = name; self.avatar = avatar; self.editing = editing
+        // An unsent draft (its words; photos aren't kept) comes back the next time (not when editing a post).
+        let saved = editing == nil ? UserDefaults.standard.dictionary(forKey: Self.key) : nil
         let texts = (saved?["texts"] as? [String]) ?? []
         posts = texts.isEmpty ? [DraftPost()] : texts.map { DraftPost(text: $0) }
         policy = (saved?["policy"] as? String) ?? "everyone"
     }
-    var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || !$0.images.isEmpty } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
-    var canPost: Bool { hasContent && !busy && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
-    func saveDraft() { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) }
-    func clearDraft() { UserDefaults.standard.removeObject(forKey: Self.key) }
+    var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || $0.photoCount > 0 } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+    var canPost: Bool { hasContent && !busy && !loading && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
+    func saveDraft() { if editing == nil { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) } }
+    func clearDraft() { if editing == nil { UserDefaults.standard.removeObject(forKey: Self.key) } }
+
+    /// Fills the writer with the post being edited: its words (a quoted passage apart), photos, link, book, topics, who can reply.
+    @MainActor func loadEdit() async {
+        guard let id = editing else { return }
+        loading = true; defer { loading = false }
+        do {
+            guard let a = await auth() else { throw Publish.fail("You’re signed out.") }
+            let db = Supa(a: a)
+            async let P = db.rows("/rest/v1/asides?id=eq.\(id)&select=body,body_html,link_url,thumbnail_url,image_urls,reply_policy,allow_comments,selected_edition_id,related_edition_id")
+            async let T = db.rows("/rest/v1/aside_tags?aside_id=eq.\(id)&select=tag")
+            let (rows, tagRows) = try await (P, T)
+            guard let r = rows.first else { throw Publish.fail("This post was deleted.") }
+            var text = (r["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            // The app writes a quoted passage as the last paragraph, in curly quotes, and as a <blockquote> in the HTML.
+            if (r["body_html"] as? String ?? "").contains("<blockquote>"), let cut = text.range(of: "\n\n\u{201C}", options: .backwards), text.hasSuffix("\u{201D}") {
+                quote = String(text[cut.upperBound..<text.index(before: text.endIndex)])
+                text = String(text[..<cut.lowerBound])
+            } else if text.hasPrefix("\u{201C}"), text.hasSuffix("\u{201D}"), (r["body_html"] as? String ?? "").hasPrefix("<p></p><blockquote>") {
+                quote = String(text.dropFirst().dropLast()); text = ""
+            }
+            let urls = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
+            posts = [DraftPost(text: text, remote: urls)]
+            link = r["link_url"] as? String ?? ""
+            policy = (r["reply_policy"] as? String) == "none" || (r["allow_comments"] as? Bool) == false ? "none" : "everyone"
+            tags = tagRows.compactMap { $0["tag"] as? String }
+            if let eid = (r["selected_edition_id"] as? String) ?? (r["related_edition_id"] as? String),
+               let e = try? await db.rows("/rest/v1/editions?id=eq.\(eid)&select=title,author,cover_url").first {
+                book = ComposeBook(title: e["title"] as? String ?? "", author: e["author"] as? String, cover: (e["cover_url"] as? String).flatMap(URL.init(string:)))
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+    /// Saves the edited post (one call: edit_post), then closes.
+    private func saveEdit(_ id: String) {
+        busy = true; error = nil
+        let p = posts[0], q = (quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines), policy = self.policy, link = self.link, tags = allTags, book = self.book
+        Task { @MainActor in
+            do {
+                guard let a = await self.auth() else { throw Publish.fail("You’re signed out. Sign in, then save again.") }
+                let db = Supa(a: a)
+                let text = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !wordsOnly(text).isEmpty || p.photoCount > 0 || !q.isEmpty else { throw Publish.fail("Write something first") }
+                var images = p.remote.map(\.absoluteString)
+                for img in p.images { images.append(try await db.upload(img)) }
+                let body = [text, q.isEmpty ? "" : "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                let html = Publish.html(text) + (q.isEmpty ? "" : "<blockquote>\(Publish.html(q))</blockquote>")
+                let eid = try await Publish.edition(db, book.map { ($0.title, $0.author, $0.cover?.absoluteString) })
+                let edition: Any = eid.map { $0 as Any } ?? NSNull()
+                let args: [String: Any] = ["p_id": id, "p_body": body, "p_body_html": html, "p_link": link.trimmingCharacters(in: .whitespaces),
+                                           "p_images": images, "p_policy": policy, "p_edition": edition, "p_tags": tags,
+                                           "p_mentions": Publish.mentioned(body, me: a.me)]
+                try await db.req("POST", "/rest/v1/rpc/edit_post", json: args)
+                self.busy = false
+                UINotificationFeedbackGenerator().notificationOccurred(.success); self.close()
+                NotificationCenter.default.post(name: .lotmFeedChanged, object: nil)
+            } catch {
+                self.busy = false
+                UINotificationFeedbackGenerator().notificationOccurred(.error); self.error = error.localizedDescription
+            }
+        }
+    }
 
     /// The topics: any chosen before, and every #word typed into the writing.
     private var allTags: [String] { var t = tags; for h in hashtags(posts.map(\.text).joined(separator: "\n")) where !t.contains(h) { t.append(h) }; return t }
@@ -110,6 +178,7 @@ final class ComposeModel: ObservableObject {
     }
     func post() {
         guard canPost else { return }
+        if let id = editing { saveEdit(id); return }
         if toNotes { saveNote(); return }
         busy = true; error = nil
         var extras = Publish.Extras(link: link, quote: quote ?? "", tags: allTags)
@@ -150,6 +219,7 @@ struct ComposeView: View {
             // top bar
             ZStack {
                 // One composer for both: out to the feed, or into your private notebook.
+                if m.editing != nil { Text("Edit post").font(.sans(16, .semibold)).foregroundStyle(C.ink) } else {
                 HStack(spacing: 0) {
                     ForEach([false, true], id: \.self) { notes in
                         let on = m.toNotes == notes
@@ -160,8 +230,9 @@ struct ComposeView: View {
                     }
                 }
                 .padding(2).background(Capsule().fill(Color(hex: 0x0c0e08).opacity(0.18)))
+                }
                 HStack {
-                    Button("Cancel") { flushTyping(); if m.hasContent { confirmCancel = true } else { m.close() } }
+                    Button("Cancel") { flushTyping(); if m.hasContent && !m.loading { confirmCancel = true } else { m.close() } }
                         .font(.sans(17)).foregroundStyle(C.ink)
                     Spacer()
                     // (Articles are set aside for now: there is no way into the article editor from here.)
@@ -198,16 +269,16 @@ struct ComposeView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
             HStack(spacing: 0) {
-                PhotosPicker(selection: $picks, maxSelectionCount: max(1, 10 - target.images.count), matching: .images) { barTool("image") }.disabled(target.images.count >= 10)
+                PhotosPicker(selection: $picks, maxSelectionCount: max(1, 10 - target.photoCount), matching: .images) { barTool("image") }.disabled(target.photoCount >= 10)
                 Button { cameraFor = target.id } label: { barTool("camera") }
                 Button { focus = nil; sheet = .link } label: { barTool("link") }.foregroundStyle(m.link.isEmpty ? C.muted : C.ink)
                 Button { if m.quote == nil { withAnimation(.snappy) { m.quote = "" } } } label: { barTool("quote2") }.foregroundStyle(m.quote == nil ? C.muted : C.ink)
                 Button { focus = nil; sheet = .book } label: { barTool("book") }.foregroundStyle(m.book == nil ? C.muted : C.ink)
                 Button { if focus == nil { focus = target.id }; insertTool("#") } label: { barTool("hash") }
-                if !m.toNotes { Button { withAnimation(.snappy) { if m.poll == nil { m.poll = ["", ""] } } } label: { barTool("pollbars") }.foregroundStyle(m.poll == nil ? C.muted : C.ink).accessibilityLabel("Poll") }
+                if !m.toNotes && m.editing == nil { Button { withAnimation(.snappy) { if m.poll == nil { m.poll = ["", ""] } } } label: { barTool("pollbars") }.foregroundStyle(m.poll == nil ? C.muted : C.ink).accessibilityLabel("Poll") }
                 Button { listTool("bullet") } label: { Image(systemName: "list.bullet").font(.system(size: 19)).frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle()) }.accessibilityLabel("Bullet list")
                 Button { listTool("number") } label: { Image(systemName: "list.number").font(.system(size: 19)).frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle()) }.accessibilityLabel("Numbered list")
-                if !m.toNotes {
+                if !m.toNotes && m.editing == nil {
                     let canAdd = !(m.posts.last?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) || (m.posts.last?.images.isEmpty == false)
                     Button {
                         flushTyping(); guard canAdd else { return }
@@ -226,7 +297,7 @@ struct ComposeView: View {
                 Task {
                     var out: [UIImage] = []
                     for it in items { if let d = try? await it.loadTransferable(type: Data.self), let img = UIImage(data: d) { out.append(img) } }
-                    await MainActor.run { if let k = m.posts.firstIndex(where: { $0.id == id }) { withAnimation(.snappy) { m.posts[k].images.append(contentsOf: out.prefix(10 - m.posts[k].images.count)) } }; picks = [] }
+                    await MainActor.run { if let k = m.posts.firstIndex(where: { $0.id == id }) { withAnimation(.snappy) { m.posts[k].images.append(contentsOf: out.prefix(10 - m.posts[k].photoCount)) } }; picks = [] }
                 }
             }
             MentionBar(text: Binding(get: { current.text }, set: { v in if let k = m.posts.firstIndex(where: { $0.id == current.id }) { m.posts[k].text = v } })).background(C.card)
@@ -256,7 +327,7 @@ struct ComposeView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { flushTyping(); DispatchQueue.main.async { m.post() } }
                 } label: {
-                    Group { if m.busy { ProgressView().tint(C.paper) } else { Text(m.toNotes ? "Save" : "Post").font(.sans(16, .semibold)) } }
+                    Group { if m.busy { ProgressView().tint(C.paper) } else { Text(m.toNotes || m.editing != nil ? "Save" : "Post").font(.sans(16, .semibold)) } }
                         .frame(minWidth: 44).padding(.horizontal, 18).frame(height: 38)
                         .foregroundStyle(m.canPost ? C.paper : C.faint)
                         .background(Capsule().fill(m.canPost ? C.ink : .clear))
@@ -271,15 +342,23 @@ struct ComposeView: View {
         .tint(C.ink)
         .preferredColorScheme(.dark)
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focus = m.posts.last?.id } }
+        // editing: the post's own words replace the empty first post once they arrive; the keyboard comes back to them
+        .onChange(of: m.loading) { was, still in if was && !still { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focus = m.posts.last?.id } } }
+        .overlay { if m.loading { ProgressView().tint(C.ink).accessibilityIdentifier("compose-loading") } }
         // The draft is kept a moment after the typing pauses, not on every letter.
         .task(id: m.posts.map(\.text)) { try? await Task.sleep(nanoseconds: 700_000_000); if !Task.isCancelled { m.saveDraft() } }
         .onChange(of: m.policy) { _, _ in m.saveDraft() }
         .confirmationDialog("", isPresented: $confirmCancel, titleVisibility: .hidden) {
-            Button("Delete post", role: .destructive) { m.clearDraft(); m.close() }
-            Button("Save draft") { m.saveDraft(); m.close() }
-            Button("Keep writing", role: .cancel) {}
+            if m.editing != nil {
+                Button("Discard changes", role: .destructive) { m.close() }
+                Button("Keep editing", role: .cancel) {}
+            } else {
+                Button("Delete post", role: .destructive) { m.clearDraft(); m.close() }
+                Button("Save draft") { m.saveDraft(); m.close() }
+                Button("Keep writing", role: .cancel) {}
+            }
         }
-        .alert(m.toNotes ? "Couldn’t save" : "Couldn’t post", isPresented: Binding(get: { m.error != nil }, set: { if !$0 { m.error = nil } })) {
+        .alert(m.toNotes || m.editing != nil ? "Couldn’t save" : "Couldn’t post", isPresented: Binding(get: { m.error != nil }, set: { if !$0 { m.error = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(m.error ?? "") }
         .interactiveDismissDisabled(m.hasContent)
@@ -333,12 +412,23 @@ private struct PostRow: View {
                            onFocus: { on in let id = post.id; DispatchQueue.main.async { if on { focus = id } else if focus == id { focus = nil } } })
                     .padding(.trailing, 14)      // room between the words and the edge of the screen
                 if index == 0 { extras }
-                if !post.images.isEmpty {
+                if post.photoCount > 0 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
+                            ForEach(Array(post.remote.enumerated()), id: \.element) { k, u in
+                                NetImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color(rgb: 0x444530) }
+                                    .frame(width: post.photoCount > 1 ? 150 : 260, height: post.photoCount > 1 ? 190 : 300).clipped()
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(C.rule, lineWidth: 1))
+                                    .overlay(alignment: .topTrailing) {
+                                        Button { withAnimation(.snappy) { _ = post.remote.remove(at: k) } } label: {
+                                            Text("×").font(.sans(16)).foregroundStyle(.white).frame(width: 26, height: 26).background(Circle().fill(Color(rgb: 0x0a0c06, 0.72)))
+                                        }.padding(6).accessibilityLabel("Remove photo")
+                                    }
+                            }
                             ForEach(Array(post.images.enumerated()), id: \.offset) { k, img in
                                 Image(uiImage: img).resizable().scaledToFill()
-                                    .frame(width: post.images.count > 1 ? 150 : 260, height: post.images.count > 1 ? 190 : 300).clipped()
+                                    .frame(width: post.photoCount > 1 ? 150 : 260, height: post.photoCount > 1 ? 190 : 300).clipped()
                                     .clipShape(RoundedRectangle(cornerRadius: 14))
                                     .overlay(RoundedRectangle(cornerRadius: 14).stroke(C.rule, lineWidth: 1))
                                     .overlay(alignment: .topTrailing) {
@@ -352,7 +442,9 @@ private struct PostRow: View {
                     .padding(.top, 8)
                 }
                 let n = words(post.text)
-                if n > LIMIT && !m.toNotes {
+                if n > LIMIT && !m.toNotes && m.editing != nil {
+                    Text("Over \(LIMIT) words: shorten it to save").font(.sans(15, .semibold)).foregroundStyle(C.red).padding(.top, 4)
+                } else if n > LIMIT && !m.toNotes {
                     Button(action: splitOver) {
                         Text("Over \(LIMIT) words — continue as a thread").font(.sans(15, .semibold)).foregroundStyle(C.red)
                     }.padding(.top, 4)
@@ -593,16 +685,17 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
         let name = info["name"] as? String ?? "", avatar = (info["avatar"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
         DispatchQueue.main.async { self.present(name: name, avatar: avatar) }
     }
-    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false) {
+    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil) {
         let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
         var top = root; while let p = top?.presentedViewController { top = p }
         guard let top, !(top is UIHostingController<ComposeView>) else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let model = ComposeModel(name: name, avatar: avatar)
+        let model = ComposeModel(name: name, avatar: avatar, editing: edit)
         if !text.isEmpty, !model.posts.isEmpty { model.posts[0].text = text }
         model.toNotes = toNotes
         model.auth = { await Session.shared.auth() }
         NotesModel.shared.alt = model.auth
+        if edit != nil { Task { @MainActor in await model.loadEdit() } }
         let vc = UIHostingController(rootView: ComposeView(m: model))
         vc.overrideUserInterfaceStyle = .dark
         vc.view.backgroundColor = UIColor(red: 0.255, green: 0.271, blue: 0.188, alpha: 1)
@@ -636,6 +729,18 @@ enum Publish {
         return (o as? [[String: Any]])?.first ?? (o as? [String: Any])
     }
 
+    /// The book's record (found by title, else added), or nil with no book.
+    static func edition(_ db: Supa, _ b: (String, String?, String?)?) async throws -> String? {
+        guard let b, !b.0.isEmpty else { return nil }
+        if let id = try await db.rows("/rest/v1/editions?title=ilike.\(enc(b.0))&select=id&limit=1").first?["id"] as? String { return id }
+        let d = try await db.req("POST", "/rest/v1/editions?select=id", json: ["title": b.0, "author": val(b.1), "cover_url": val(b.2), "created_by": db.a.me] as [String: Any], prefer: "return=representation")
+        return one(d)?["id"] as? String
+    }
+    /// Members tagged by @first name in the words (never oneself).
+    static func mentioned(_ all: String, me: String) -> [String] {
+        Array(Set(Roster.ids.filter { name, id in id != me && all.contains("@" + (name.split(separator: " ").first.map(String.init) ?? name)) }.map(\.value)))
+    }
+
     /// Returns the new post's id.
     static func post(_ db: Supa, parts raw: [(String, [UIImage])], policy: String, extras: Extras) async throws -> String {
         var parts = raw.map { (text: $0.0.trimmingCharacters(in: .whitespacesAndNewlines), images: $0.1) }
@@ -654,14 +759,7 @@ enum Publish {
         let q = extras.quote.trimmingCharacters(in: .whitespacesAndNewlines)
         let firstText = parts[0].text
         if !q.isEmpty { parts[0].text = [firstText, "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n") }
-        var edition: String?
-        if let b = extras.book, !b.0.isEmpty {
-            edition = try await db.rows("/rest/v1/editions?title=ilike.\(enc(b.0))&select=id&limit=1").first?["id"] as? String
-            if edition == nil {
-                let d = try await db.req("POST", "/rest/v1/editions?select=id", json: ["title": b.0, "author": val(b.1), "cover_url": val(b.2), "created_by": me] as [String: Any], prefer: "return=representation")
-                edition = one(d)?["id"] as? String
-            }
-        }
+        let edition = try await Self.edition(db, extras.book)
         let title = String((firstWords(parts[0].text).isEmpty ? "Photo" : firstWords(parts[0].text)).prefix(140))
         func row(_ t: String, _ imgs: [String]) -> [String: Any] {
             ["user_id": me, "title": title, "body": t, "body_html": html(t), "aside_type": "Reflection",
@@ -682,7 +780,7 @@ enum Publish {
         }
         // the extras: members tagged by @first name, topics, a poll
         let all = parts.map(\.text).joined(separator: "\n")
-        let tagged = Roster.ids.filter { name, id in id != me && all.contains("@" + (name.split(separator: " ").first.map(String.init) ?? name)) }.map(\.value)
+        let tagged = mentioned(all, me: me)
         let opts = (extras.poll?.0 ?? []).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         try await withThrowingTaskGroup(of: Void.self) { g in
             if !tagged.isEmpty { g.addTask { _ = try await db.req("POST", "/rest/v1/aside_member_tags", json: Array(Set(tagged)).map { ["aside_id": root, "user_id": $0, "tagged_by": me] }, prefer: "return=minimal") } }
