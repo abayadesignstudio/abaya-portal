@@ -245,7 +245,8 @@ struct ComposeView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach($m.posts) { $p in
+                        // editing: the writer appears once the post's words are in (so the cursor starts after them)
+                        if !m.loading { ForEach($m.posts) { $p in
                             let i = m.posts.firstIndex(where: { $0.id == p.id }) ?? 0
                             PostRow(post: $p, index: i, name: m.name, avatar: m.avatar, showLine: true, focus: $focus,
                                     remove: i > 0 ? { withAnimation(.snappy) { m.posts.removeAll { $0.id == p.id } } } : nil,
@@ -253,7 +254,7 @@ struct ComposeView: View {
                                                  let n = DraftPost(text: b); m.posts.insert(n, at: i + 1); focus = n.id },
                                     m: m, openSheet: { focus = nil; sheet = $0 }, camera: { cameraFor = p.id })
                                 .id(p.id)
-                        }
+                        } }
                         Color.clear.frame(height: 24).id("foot")
                     }
                     .padding(.top, 16)

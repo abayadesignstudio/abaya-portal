@@ -480,7 +480,7 @@ struct WriteField: View {
             .focused($on)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
             .contentShape(Rectangle()).onTapGesture { on = true }
-            .onAppear { local = text; typed.latest = text; if active == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { on = true } } }
+            .onAppear { local = text; typed.latest = text; if !text.isEmpty { sel = TextSelection(insertionPoint: local.endIndex) }; if active == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { on = true } } }
             .onChange(of: text) { _, v in if v == typed.sent { return }; if v != local { local = v; typed.latest = v; sel = TextSelection(insertionPoint: v.endIndex) } }   // our own copy coming back is not a change from outside
             .onChange(of: local) { old, new in typed.latest = new; if capitalLine(old, new) { return }; carryList(old, new); later(); if on, new.count >= old.count, caret == local.endIndex { NotificationCenter.default.post(name: .lotmTypedAtEnd, object: nil) } }
             .onChange(of: on) { _, v in WriteFocus.on = v; onFocus(v); if !v { flush() } }
