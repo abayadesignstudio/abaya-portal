@@ -410,6 +410,8 @@ struct FeedScreen: View {
     @ObservedObject var m: FeedModel
     @ObservedObject var web: WebModel
     @State private var acting: FPost?
+    /// A post to edit once its menu has finished closing (the writer can't open over a sheet that is leaving).
+    @State private var editAfter: String?
     @State private var reporting: FPost?
     @State private var reason = ""
     @State private var deleting: FPost?
@@ -446,8 +448,9 @@ struct FeedScreen: View {
         .background(T.paper.ignoresSafeArea())
         .overlay { if m.outdated { UpdateWall() } }
         .task { await m.load() }
-        .sheet(item: $acting) { p in
-            PostActions(p: p, m: m, web: web, close: { acting = nil }, report: { acting = nil; reporting = p; reason = "" }, delete: { acting = nil; deleting = p })
+        .sheet(item: $acting, onDismiss: { if let id = editAfter { editAfter = nil; web.composer.present(name: m.myName, avatar: m.myAvatar, edit: id) } }) { p in
+            PostActions(p: p, m: m, web: web, close: { acting = nil }, report: { acting = nil; reporting = p; reason = "" }, delete: { acting = nil; deleting = p },
+                        edit: { editAfter = $0.id; acting = nil })
                 .presentationDetents([.medium, .large])
         }
         .alert("What is wrong with this post?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } })) {
@@ -993,6 +996,8 @@ struct PostActions: View {
     @ObservedObject var m: FeedModel
     @ObservedObject var web: WebModel
     let close: () -> Void, report: () -> Void, delete: () -> Void
+    /// Edit in the app's writer: the caller closes this sheet and opens the writer once it has gone.
+    var edit: ((FPost) -> Void)? = nil
     @State private var pinned: String?
     private var mine: Bool { p.userId == m.me }
     private var link: URL { URL(string: "https://lotmstudy.org/next/#/post/\(p.id)")! }
@@ -1007,10 +1012,10 @@ struct PostActions: View {
                 Card14 {
                     Eyebrow(t: "Your post").frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 4)
                     if Date().timeIntervalSince(max(p.created, p.publishAt ?? p.created)) < 300 { GroupRow(icon: "pencil", label: "Edit", action: {
-                        close()
                         // notes are edited in the app; articles and voice notes still on the website
-                        if p.article || p.audio { web.goTop("/write/\(p.id)") }
-                        else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { web.composer.present(name: m.myName, avatar: m.myAvatar, edit: p.id) } }
+                        if p.article || p.audio { close(); web.goTop("/write/\(p.id)") }
+                        else if let edit { edit(p) }
+                        else { close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { web.composer.present(name: m.myName, avatar: m.myAvatar, edit: p.id) } }
                     }) { EmptyView() }; GroupLine() }
                     GroupRow(icon: "plus", label: "Continue this thread", action: { close(); web.goTop("/write?continue=\(p.id)") }) { EmptyView() }; GroupLine()
                     GroupRow(icon: "x", label: "Hide a reply…", action: { close(); web.goTop("/post/\(p.id)?hide=1") }) { EmptyView() }; GroupLine()

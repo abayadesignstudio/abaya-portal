@@ -685,9 +685,14 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
         let name = info["name"] as? String ?? "", avatar = (info["avatar"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
         DispatchQueue.main.async { self.present(name: name, avatar: avatar) }
     }
-    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil) {
+    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil, tries: Int = 0) {
         let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
         var top = root; while let p = top?.presentedViewController { top = p }
+        // A sheet still sliding away (the post's menu, just closed) can't present anything: wait until it has gone.
+        if let t = top, t.isBeingDismissed || t.isBeingPresented, tries < 20 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.present(name: name, avatar: avatar, text: text, toNotes: toNotes, edit: edit, tries: tries + 1) }
+            return
+        }
         guard let top, !(top is UIHostingController<ComposeView>) else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         let model = ComposeModel(name: name, avatar: avatar, editing: edit)
