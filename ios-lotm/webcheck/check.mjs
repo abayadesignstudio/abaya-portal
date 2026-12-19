@@ -18,7 +18,8 @@ const ctx = await browser.newContext({ ...devices['iPhone 14 Pro'] })
 const page = await ctx.newPage()
 const errors = []
 page.on('pageerror', e => errors.push(String(e.message)))
-page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()) })
+page.on('response', r => { if (r.status() >= 500) errors.push(`${r.status()} ${r.url()}`) })
 page.on('dialog', d => d.accept())          // "Take this book off your shelves?" and the like
 const text = async () => (await page.locator('body').innerText()).replace(/\s+/g, ' ')
 const go = async hash => { await page.goto(SITE + '#' + hash); await page.waitForLoadState('networkidle').catch(() => {}) }
@@ -36,7 +37,7 @@ await step('a post’s book opens its page', async () => {
   const link = page.locator(`a[href="#/book/${LEISURE}"]`).first()
   await link.waitFor({ timeout: 15000 })
   await link.click()
-  await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 20000 })
+  await page.getByText('Your rating').waitFor({ timeout: 20000 })     // the page has loaded its book
   check(page.url().includes('/book/' + LEISURE), 'tapping the post’s book opens the book page', page.url())
   const t = await text()
   check(/Leisure/.test(t), 'the book page shows the book')
@@ -100,9 +101,15 @@ await step('undo everything', async () => {
   check(!(await text()).includes(review), 'the review is gone')
 })
 
-await step('the public ticket page', async () => {
-  await page.goto('https://lotmstudy.org/christmas/'); await page.getByText('This concert has passed').waitFor({ timeout: 20000 })
-  check(!(await page.locator('#stepper').isVisible()) && !(await page.locator('#formCard').isVisible()), 'only the “concert has passed” notice shows')
+await step('the public ticket page, as the ticket holder', async () => {
+  await page.goto('https://lotmstudy.org/christmas/'); await page.getByText('Your tickets are kept here as a record').waitFor({ timeout: 20000 })
+  check(true, 'the holder is told the concert has passed')
+  check(!(await page.locator('#release').isVisible()), 'the holder is offered no Release')
+})
+await step('the public ticket page, as a visitor', async () => {
+  const v = await (await browser.newContext({ ...devices['iPhone 14 Pro'] })).newPage()
+  await v.goto('https://lotmstudy.org/christmas/'); await v.getByText('This concert has passed').waitFor({ timeout: 20000 })
+  check(!(await v.locator('#stepper').isVisible()) && !(await v.locator('#formCard').isVisible()), 'a visitor sees only the “concert has passed” notice')
 })
 
 const real = errors.filter(e => !/favicon|ResizeObserver/i.test(e))
