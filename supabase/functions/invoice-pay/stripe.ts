@@ -59,23 +59,32 @@ export async function notifyAdmins(db: SupabaseClient, text: string, href: strin
 // deno-lint-ignore no-explicit-any
 type Session = { id: string; metadata?: Record<string, string>; amount_total?: number; payment_method_types?: string[]; customer_details?: { email?: string | null } | any }
 
-/** Apply a successful Checkout payment to its invoice once (Stripe may deliver the same event more than once). */
+/** Apply a successful Checkout payment to its invoice exactly once (Stripe may deliver the same event more than once,
+ *  even at the same moment). The database does it in one transaction with the invoice locked: record_stripe_payment. */
 export async function recordPayment(db: SupabaseClient, s: Session) {
   const invoiceId = s.metadata?.invoice_id
   const applied = Number(s.metadata?.applied ?? 0)
-  if (!invoiceId || !(applied > 0)) return 'no invoice'
-  const { count } = await db.from('invoice_events').select('id', { count: 'exact', head: true }).eq('invoice_id', invoiceId).eq('kind', 'paid').like('detail', `%${s.id}%`)
-  if (count) return 'already recorded'
-  const { data: inv } = await db.from('invoices').select('id, number, total, amount_paid, status').eq('id', invoiceId).maybeSingle()
-  if (!inv) return 'invoice missing'
-  const how = s.metadata?.method === 'ach' ? 'ACH (Stripe)' : 'Card (Stripe)'
-  const paid = round2(Number(inv.amount_paid) + applied)
-  const full = paid >= Number(inv.total) - 0.005
-  const today = new Date().toISOString().slice(0, 10)
-  await db.from('invoices').update({ amount_paid: paid, status: full ? 'paid' : inv.status, paid_at: full ? today : null, payment_method: how }).eq('id', inv.id)
-  const fee = round2((s.amount_total ?? 0) / 100 - applied)
-  await db.from('invoice_events').insert({ invoice_id: inv.id, kind: 'paid', recipient: s.customer_details?.email ?? null,
-    detail: `${full ? 'Paid in full' : 'Partial payment'} online: ${money(applied)} by ${how}${fee > 0.004 ? ` (client also paid ${money(fee)} processing fee)` : ''}. Stripe ref ${s.id}` })
-  await notifyAdmins(db, `Invoice ${inv.number} ${full ? 'paid in full' : 'partly paid'} online: ${money(applied)} by ${how === 'ACH (Stripe)' ? 'bank transfer' : 'card'}.`, `#/invoices`)
+  if (!invoiceId || !/^[0-9a-f-]{36}$/i.test(invoiceId) || !(applied > 0)) return 'no invoice'
+  // what we say was applied can never exceed what Stripe says was charged
+  const charged = (s.amount_total ?? 0) / 100
+  if (applied > charged + 0.005) {
+    await notifyAdmins(db, `Invoice ${s.metadata?.invoice_number ?? ''}: an online payment (${s.id}) was NOT recorded because its amounts don’t agree. Check it in Stripe.`, '#/invoices')
+    return 'amount mismatch'
+  }
+  const fee = round2(charged - applied)
+  const { data, error } = await db.rpc('record_stripe_payment', { p_session: s.id, p_invoice: invoiceId, p_applied: applied, p_method: s.metadata?.method === 'ach' ? 'ach' : 'card', p_email: s.customer_details?.email ?? null, p_fee: fee })
+  if (error) throw new Error(`record_stripe_payment: ${error.message}`) // a 500 makes Stripe deliver the event again
+  const r = data as { result: string; number?: string; full?: boolean; overpaid?: number; how?: string }
+  if (r.result !== 'recorded') return r.result
+  const by = r.how === 'ACH (Stripe)' ? 'bank transfer' : 'card'
+  await notifyAdmins(db, `Invoice ${r.number} ${r.full ? 'paid in full' : 'partly paid'} online: ${money(applied)} by ${by}.`, '#/invoices')
+  if ((r.overpaid ?? 0) > 0.004) await notifyAdmins(db, `Invoice ${r.number} was OVERPAID by ${money(r.overpaid!)} online (paid more than once). Refund ${money(r.overpaid!)} in Stripe.`, '#/invoices')
   return 'recorded'
+}
+
+/** Note a session as processing / failed / expired. True only the first time, so repeats add no second event. */
+export async function markSession(db: SupabaseClient, s: Session, status: 'open' | 'processing' | 'failed' | 'expired') {
+  const { data, error } = await db.rpc('mark_stripe_session', { p_session: s.id, p_invoice: s.metadata?.invoice_id, p_method: s.metadata?.method === 'ach' ? 'ach' : 'card', p_applied: Number(s.metadata?.applied ?? 0), p_status: status })
+  if (error) throw new Error(`mark_stripe_session: ${error.message}`)
+  return data === true
 }

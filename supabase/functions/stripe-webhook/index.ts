@@ -4,7 +4,7 @@
 //  - Bank (ACH) payments take a few business days: logged as started, recorded when Stripe confirms, or marked failed.
 // verify_jwt is off: every request must carry a valid Stripe-Signature for STRIPE_WEBHOOK_SECRET.
 import { admin, json } from './mail.ts'
-import { verifySignature, recordPayment, notifyAdmins, stripe } from './stripe.ts'
+import { verifySignature, recordPayment, markSession, notifyAdmins, stripe } from './stripe.ts'
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405)
@@ -12,16 +12,17 @@ Deno.serve(async (req) => {
   if (!(await verifySignature(payload, req.headers.get('stripe-signature')))) return json({ error: 'Bad signature' }, 400)
   const ev = JSON.parse(payload)
   const s = ev.data?.object
-  if (!s?.metadata?.invoice_id) return json({ ignored: true })
+  if (!s?.metadata?.invoice_id || !/^[0-9a-f-]{36}$/i.test(s.metadata.invoice_id)) return json({ ignored: true })
   const db = admin()
   const num = s.metadata.invoice_number ?? ''
   if (ev.type === 'checkout.session.completed') {
     if (s.payment_status === 'paid') {
       const result = await recordPayment(db, s)
-      await refundDebitSurcharge(db, s)
+      if (result === 'recorded') await refundDebitSurcharge(db, s) // only the first delivery: never refund the surcharge twice
       return json({ result })
     }
-    // ACH: money is on its way
+    // ACH: money is on its way (a repeated delivery changes nothing and says nothing)
+    if (!(await markSession(db, s, 'processing'))) return json({ result: 'already noted' })
     await db.from('invoice_events').insert({ invoice_id: s.metadata.invoice_id, kind: 'payment_started', recipient: s.customer_details?.email ?? null,
       detail: `Bank transfer of $${s.metadata.applied} submitted; it usually clears in about 4 business days. Stripe ref ${s.id}` })
     await notifyAdmins(db, `Invoice ${num}: bank transfer of $${s.metadata.applied} submitted (clears in about 4 business days).`, '#/invoices')
@@ -29,6 +30,7 @@ Deno.serve(async (req) => {
   }
   if (ev.type === 'checkout.session.async_payment_succeeded') return json({ result: await recordPayment(db, s) })
   if (ev.type === 'checkout.session.async_payment_failed') {
+    if (!(await markSession(db, s, 'failed'))) return json({ result: 'already noted' })
     await db.from('invoice_events').insert({ invoice_id: s.metadata.invoice_id, kind: 'payment_failed', detail: `Bank transfer of $${s.metadata.applied} failed. Stripe ref ${s.id}` })
     await notifyAdmins(db, `Invoice ${num}: bank transfer of $${s.metadata.applied} failed.`, '#/invoices')
     return json({ result: 'failed' })

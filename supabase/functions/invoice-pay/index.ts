@@ -3,7 +3,7 @@
 //  (plus the processing fee when the invoice passes it to the client). verify_jwt is off: the invoice's unguessable
 //  view token is the key, the same as the invoice page itself. GET → { configured, mode } for the Settings page.
 import { admin, json, CORS } from './mail.ts'
-import { stripeConfigured, stripeMode, stripe, cardSurcharge, achFee, cardAllowed } from './stripe.ts'
+import { stripeConfigured, stripeMode, stripe, cardSurcharge, achFee, cardAllowed, markSession } from './stripe.ts'
 
 const UUID = /^[0-9a-f-]{36}$/i
 
@@ -27,6 +27,23 @@ Deno.serve(async (req) => {
   if (method === 'card' && !cardAllowed(balance)) return json({ error: 'Card payment isn’t available for an invoice of this size. Please pay by bank (ACH), wire or check.' }, 400)
   const fee = method === 'card' ? (inv.pass_card_fee ? cardSurcharge(balance) : 0) : (inv.pass_ach_fee ? achFee(balance) : 0)
 
+  // One live checkout per invoice. A bank transfer still clearing blocks a second payment; an abandoned
+  // checkout page is closed at Stripe before a new one opens, so the same balance can't be paid twice.
+  const { data: live } = await db.from('stripe_sessions').select('session_id, status').eq('invoice_id', inv.id).in('status', ['open', 'processing'])
+  if ((live ?? []).some((x) => x.status === 'processing')) return json({ error: 'A bank transfer for this invoice is already on its way. It usually clears in about 4 business days.', code: 'processing' }, 409)
+  for (const x of live ?? []) {
+    const old = { id: x.session_id as string, metadata: { invoice_id: inv.id, method, applied: balance.toFixed(2) } }
+    try { await stripe('POST', `/checkout/sessions/${x.session_id}/expire`); await markSession(db, old, 'expired') }
+    catch {
+      // it wouldn't close: it has either just been paid, or it already timed out
+      let st = ''
+      try { st = String((await stripe('GET', `/checkout/sessions/${x.session_id}`))?.status ?? '') } catch { /* unknown */ }
+      if (st === 'expired') await markSession(db, old, 'expired')
+      else if (st === 'complete') return json({ error: 'A payment for this invoice was just submitted. Refresh this page in a moment.', code: 'just_paid' }, 409)
+      else return json({ error: 'Online payment couldn’t start. Please try again in a minute.' }, 502)
+    }
+  }
+
   let email: string | null = null
   if (UUID.test(b.r ?? '')) { const { data } = await db.from('invoice_recipients').select('email').eq('invoice_id', inv.id).eq('track_token', b.r!).maybeSingle(); email = data?.email ?? null }
   const { data: fs } = await db.from('firm_settings').select('public_base_url').eq('id', 1).maybeSingle()
@@ -47,6 +64,7 @@ Deno.serve(async (req) => {
       payment_intent_data: { description: `Abaya Design Studio · Invoice ${inv.number}`, metadata: meta },
       submit_type: 'pay',
     })
+    await markSession(db, { id: s.id, metadata: { invoice_id: inv.id, method, applied: balance.toFixed(2) } }, 'open').catch((e) => console.error(e)) // tracked so it can be closed or matched later
     await db.from('invoice_events').insert({ invoice_id: inv.id, kind: 'payment_started', recipient: email, detail: `Opened ${method === 'ach' ? 'bank transfer' : 'card'} checkout` })
     return json({ url: s.url })
   } catch (e) {
