@@ -8,7 +8,7 @@ import WebKit
 struct Me { var name = "", bio = "", avatar: URL? = nil, role = "member", since = "" }
 struct Pref: Equatable { var tagged = true, likes = true, study = true, reading = true, email = false }
 struct Reminders: Equatable { var morning = false, noon = false, evening = false, morningAt = "07:00", noonAt = "12:00", eveningAt = "19:00" }
-private struct Draft: Identifiable { let id: String, title: String, when: Date, scheduled: Bool }
+private struct Draft: Identifiable { let id: String, title: String, when: Date, scheduled: Bool; var article = false }
 private struct Report: Identifiable { let id: String, reporter: String, reason: String, post: String?, created: Date }
 
 /// A post or note the server is keeping for 30 days after it was deleted.
@@ -36,7 +36,7 @@ final class SettingsModel: ObservableObject {
         async let P = db.rows("/rest/v1/profiles?id=eq.\(a.me)&select=display_name,bio,avatar_url,role,created_at")
         async let N = db.rows("/rest/v1/notification_preferences?user_id=eq.\(a.me)&select=*")
         async let R = db.rows("/rest/v1/devotion_reminders?user_id=eq.\(a.me)&select=morning,noon,evening,morning_at,noon_at,evening_at")
-        async let D = db.rows("/rest/v1/post_drafts?user_id=eq.\(a.me)&select=id,title,body,updated_at&order=updated_at.desc")
+        async let D = db.rows("/rest/v1/post_drafts?user_id=eq.\(a.me)&select=id,title,body,updated_at,post_format&order=updated_at.desc")
         async let SC = db.rows("/rest/v1/asides?user_id=eq.\(a.me)&publish_at=not.is.null&select=id,title,publish_at&order=publish_at")
         async let M = db.rows("/rest/v1/member_mutes?user_id=eq.\(a.me)&select=muted_user_id")
         async let ALL = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,role,status&order=display_name")
@@ -56,7 +56,7 @@ final class SettingsModel: ObservableObject {
                                   morningAt: t("morning_at", "07:00"), noonAt: t("noon_at", "12:00"), eveningAt: t("evening_at", "19:00"))
         }
         drafts = sc.map { Draft(id: $0["id"] as? String ?? "", title: $0["title"] as? String ?? "Untitled", when: parseDate($0["publish_at"]), scheduled: true) }
-            + d.map { x in Draft(id: x["id"] as? String ?? "", title: (x["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? String((x["body"] as? String ?? "Untitled").prefix(60)), when: parseDate(x["updated_at"]), scheduled: false) }
+            + d.map { x in Draft(id: x["id"] as? String ?? "", title: (x["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? String((x["body"] as? String ?? "Untitled").prefix(60)), when: parseDate(x["updated_at"]), scheduled: false, article: x["post_format"] as? String == "article") }
         mutes = m.compactMap { $0["muted_user_id"] as? String }
         let person = { (x: [String: Any]) in Person(name: x["display_name"] as? String ?? "", avatar: (x["avatar_url"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }) }
         members = all.filter { $0["status"] as? String == "approved" }.map { ($0["id"] as? String ?? "", person($0), $0["role"] as? String ?? "member") }
@@ -170,6 +170,8 @@ struct SettingsScreen: View {
     @State private var confirmDelete = false
     @State private var deletingAccount = false
     @State private var deleteError: String?
+    /// A draft to open in the writer once the Drafts sheet has gone (iOS can't present over a closing sheet).
+    @State private var draftAfter: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -230,7 +232,10 @@ struct SettingsScreen: View {
         .preferredColorScheme(.dark)
         .task { m.feed = feed; await m.load() }
         .onReceive(NotificationCenter.default.publisher(for: .lotmProfileChanged)) { _ in Task { await m.load() } }
-        .sheet(item: $sheet) { s in sheetView(s).presentationDetents([.medium, .large]) }
+        .onReceive(NotificationCenter.default.publisher(for: .lotmDraftsChanged)) { _ in Task { await m.load() } }
+        .sheet(item: $sheet, onDismiss: {
+            if let id = draftAfter { draftAfter = nil; web.composer.present(name: feed.myName, avatar: feed.myAvatar, draft: id) }
+        }) { s in sheetView(s).presentationDetents([.medium, .large]) }
         .confirmationDialog("Delete your account?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete my account", role: .destructive) { Task { await deleteAccount() } }
         } message: { Text("This permanently removes your profile, posts, replies, notes and chat keys. It cannot be undone.") }
@@ -260,7 +265,10 @@ struct SettingsScreen: View {
         case .profile: ProfileSheet(m: m) { sheet = nil; web.go("/member/\(feed.me)") }
         case .members: MembersSheet(m: m) { id in sheet = nil; web.go("/member/\(id)") }
         case .notifications: NotificationsSheet(m: m)
-        case .drafts: DraftsSheet(m: m) { id in sheet = nil; web.go("/write?draft=\(id)") }
+        case .drafts: DraftsSheet(m: m) { d in
+            // Posts open in the app's writer; articles still in the website's editor.
+            if d.article { sheet = nil; web.go("/write?draft=\(d.id)") } else { draftAfter = d.id; sheet = nil }
+        }
         case .mutes: MutesSheet(m: m, people: feed.people)
         case .reports: ReportsSheet(m: m, people: feed.people) { id in sheet = nil; feed.open(id, false) }
         case .seasons: SeasonsSheet(auth: { await feed.auth() })
@@ -435,7 +443,7 @@ private struct NotificationsSheet: View {
 
 private struct DraftsSheet: View {
     @ObservedObject var m: SettingsModel
-    let open: (String) -> Void
+    let open: (Draft) -> Void
     @State private var deleting: Draft?
     var body: some View {
         SheetBody {
@@ -447,7 +455,7 @@ private struct DraftsSheet: View {
             SheetEyebrow(t: "Drafts").padding(.top, 8)
             Card14 {
                 if drafts.isEmpty { Text("No drafts.").font(.sans(15)).foregroundStyle(T.muted).padding(16).frame(maxWidth: .infinity, alignment: .leading) }
-                ForEach(Array(drafts.enumerated()), id: \.element.id) { k, d in if k > 0 { GroupLine() }; row(d, ago(d.when)) { open(d.id) } }
+                ForEach(Array(drafts.enumerated()), id: \.element.id) { k, d in if k > 0 { GroupLine() }; row(d, ago(d.when)) { open(d) } }
             }
         }
         .confirmationDialog("Delete this scheduled post?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {

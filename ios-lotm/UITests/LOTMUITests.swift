@@ -488,4 +488,43 @@ final class LOTMUITests: XCTestCase {
         deletePost(comment); settle()
         deletePost(words); settle()
     }
+
+    /// Cancel → Save draft keeps the writing in Settings › Drafts; it opens in the app's writer, posts, and leaves Drafts.
+    func testDraft() throws {
+        try signedIn()
+        let words = mark("draft")
+        dock.tap()
+        XCTAssert(app.buttons["compose-send"].waitForExistence(timeout: 10), "The writer didn't open")
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        if app.keyboards.count == 0 { field.tap(); pause(0.5) }
+        app.typeText(words); pause(1)
+        app.buttons["Cancel"].firstMatch.tap()
+        let keep = app.buttons["Save draft"]
+        XCTAssert(keep.waitForExistence(timeout: 5), "Cancel didn't offer Save draft"); keep.tap()
+        XCTAssert(app.buttons["compose-send"].waitForNonExistence(timeout: 10), "The writer didn't close after Save draft")
+        pause(3)
+
+        app.buttons["Settings"].firstMatch.tap(); pause(2)
+        let drafts = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Drafts and scheduled'")).firstMatch
+        scrollTo(drafts)
+        XCTAssert(drafts.waitForExistence(timeout: 10), "No Drafts and scheduled in Settings")
+        drafts.tap()
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssert(row.waitForExistence(timeout: 15), "The saved draft isn't in Drafts"); shot("drafts")
+        row.tap()
+        let kinds = "(elementType == \(XCUIElement.ElementType.textView.rawValue) OR elementType == \(XCUIElement.ElementType.textField.rawValue))"
+        let filled = app.descendants(matching: .any).matching(NSPredicate(format: kinds + " AND value CONTAINS %@", words)).firstMatch
+        XCTAssert(filled.waitForExistence(timeout: 20), "The draft didn't open in the app's writer with its words"); shot("draft-opened")
+        let send = app.buttons["compose-send"]
+        XCTAssert(send.isEnabled, "Post stayed greyed out on an opened draft")
+        send.tap()
+        XCTAssert(send.waitForNonExistence(timeout: 30), "The writer didn't close after posting the draft")
+        pause(3)
+        scrollTo(drafts); drafts.tap(); pause(3)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.exists, "The posted draft is still listed in Drafts")
+        app.swipeDown(velocity: .fast); pause(1)
+        app.buttons["Feed"].firstMatch.tap(); pause(1); refreshFeed()
+        XCTAssert(card(words).waitForExistence(timeout: 25), "The posted draft never appeared in the feed"); shot("draft-posted")
+        deletePost(words); settle()
+    }
 }

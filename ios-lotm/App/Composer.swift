@@ -80,24 +80,83 @@ final class ComposeModel: ObservableObject {
     /// Set when quoting a post: the new post carries it.
     @Published var quoting: QuotedPost? = nil
     @Published var loading = false
+    /// The saved draft this writing came from or goes to (post_drafts, shared with the website): deleted once posted.
+    var draftId: String? = nil
     var auth: () async -> SupaAuth? = { nil }
     var close: () -> Void = {}
     var article: () -> Void = {}
     private static let key = "lotm.nativeDraft"
 
-    init(name: String, avatar: URL?, editing: String? = nil, quoting: QuotedPost? = nil) {
-        self.name = name; self.avatar = avatar; self.editing = editing; self.quoting = quoting
-        // An unsent draft (its words; photos aren't kept) comes back the next time (not when editing or quoting a post).
-        let saved = editing == nil && quoting == nil ? UserDefaults.standard.dictionary(forKey: Self.key) : nil
+    init(name: String, avatar: URL?, editing: String? = nil, quoting: QuotedPost? = nil, draft: String? = nil) {
+        self.name = name; self.avatar = avatar; self.editing = editing; self.quoting = quoting; self.draftId = draft
+        // An unsent draft (its words; photos aren't kept) comes back the next time (not when editing, quoting or opening a saved draft).
+        let saved = editing == nil && quoting == nil && draft == nil ? UserDefaults.standard.dictionary(forKey: Self.key) : nil
         let texts = (saved?["texts"] as? [String]) ?? []
         posts = texts.isEmpty ? [DraftPost()] : texts.map { DraftPost(text: $0) }
         policy = (saved?["policy"] as? String) ?? "everyone"
     }
     var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || $0.photoCount > 0 } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     var canPost: Bool { hasContent && !busy && !loading && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
-    func saveDraft() { if editing == nil && quoting == nil { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) } }
-    func clearDraft() { if editing == nil && quoting == nil { UserDefaults.standard.removeObject(forKey: Self.key) } }
+    private var local: Bool { editing == nil && quoting == nil && draftId == nil }
+    func saveDraft() { if local { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) } }
+    func clearDraft() { if local { UserDefaults.standard.removeObject(forKey: Self.key) } }
 
+    /// Keeps the writing in Drafts (post_drafts, the same list the website shows): photos go up first. Closes at once;
+    /// if the save fails the words stay on the phone and come back the next time the writer opens.
+    func keepDraft() {
+        let parts = posts, q = (quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines), link = link.trimmingCharacters(in: .whitespaces)
+        let tags = allTags, id = draftId ?? UUID().uuidString.lowercased(), fallback = ["texts": posts.map(\.text), "policy": policy] as [String: Any]
+        let key = Self.key, auth = self.auth
+        close()
+        Task { @MainActor in
+            do {
+                guard let a = await auth() else { throw Publish.fail("signed out") }
+                let db = Supa(a: a)
+                var images = parts.flatMap { $0.remote.map(\.absoluteString) }
+                for img in parts.flatMap(\.images) { images.append(try await db.upload(img)) }
+                let text = parts.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+                let body = [text, q.isEmpty ? "" : "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n")
+                let html = Publish.html(text) + (q.isEmpty ? "" : "<blockquote>\(Publish.html(q))</blockquote>")
+                let nul = { (v: String?) -> Any in v.map { $0 as Any } ?? NSNull() }
+                let row: [String: Any] = ["id": id, "user_id": a.me, "title": NSNull(), "subtitle": NSNull(), "body": nul(body.isEmpty ? nil : body), "body_html": html,
+                                          "link_url": nul(link.isEmpty ? nil : link), "aside_type": "Reflection", "tags": tags.joined(separator: ","),
+                                          "thumbnail_url": nul(images.first), "image_urls": images.isEmpty ? NSNull() as Any : images as Any, "post_format": "post",
+                                          "updated_at": ISO8601DateFormatter().string(from: Date())]
+                try await db.req("POST", "/rest/v1/post_drafts?on_conflict=id", json: row, prefer: "resolution=merge-duplicates,return=minimal")
+                UserDefaults.standard.removeObject(forKey: key)
+                NotificationCenter.default.post(name: .lotmDraftsChanged, object: nil)
+            } catch {
+                UserDefaults.standard.set(fallback, forKey: key)
+            }
+        }
+    }
+    /// Fills the writer with a saved draft: its words (a quoted passage apart), photos, link and topics.
+    @MainActor func loadDraft() async {
+        guard let id = draftId else { return }
+        loading = true; defer { loading = false }
+        do {
+            guard let a = await auth() else { throw Publish.fail("You’re signed out.") }
+            guard let r = try await Supa(a: a).rows("/rest/v1/post_drafts?id=eq.\(id)&select=body,body_html,link_url,tags,thumbnail_url,image_urls").first else { throw Publish.fail("This draft was deleted.") }
+            let (text, q) = Self.unquote(r["body"] as? String ?? "", html: r["body_html"] as? String ?? "")
+            quote = q
+            let urls = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
+            posts = [DraftPost(text: text, remote: urls)]
+            link = r["link_url"] as? String ?? ""
+            tags = (r["tags"] as? String ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+    /// The app writes a quoted passage as the last paragraph, in curly quotes, and as a <blockquote> in the HTML.
+    static func unquote(_ body: String, html: String) -> (String, String?) {
+        var text = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        if html.contains("<blockquote>"), let cut = text.range(of: "\n\n\u{201C}", options: .backwards), text.hasSuffix("\u{201D}") {
+            let q = String(text[cut.upperBound..<text.index(before: text.endIndex)]); text = String(text[..<cut.lowerBound]); return (text, q)
+        } else if text.hasPrefix("\u{201C}"), text.hasSuffix("\u{201D}"), html.hasPrefix("<p></p><blockquote>") || html.hasPrefix("<blockquote>") {
+            return ("", String(text.dropFirst().dropLast()))
+        }
+        return (text, nil)
+    }
     /// Fills the writer with the post being edited: its words (a quoted passage apart), photos, link, book, topics, who can reply.
     @MainActor func loadEdit() async {
         guard let id = editing else { return }
@@ -109,14 +168,8 @@ final class ComposeModel: ObservableObject {
             async let T = db.rows("/rest/v1/aside_tags?aside_id=eq.\(id)&select=tag")
             let (rows, tagRows) = try await (P, T)
             guard let r = rows.first else { throw Publish.fail("This post was deleted.") }
-            var text = (r["body"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            // The app writes a quoted passage as the last paragraph, in curly quotes, and as a <blockquote> in the HTML.
-            if (r["body_html"] as? String ?? "").contains("<blockquote>"), let cut = text.range(of: "\n\n\u{201C}", options: .backwards), text.hasSuffix("\u{201D}") {
-                quote = String(text[cut.upperBound..<text.index(before: text.endIndex)])
-                text = String(text[..<cut.lowerBound])
-            } else if text.hasPrefix("\u{201C}"), text.hasSuffix("\u{201D}"), (r["body_html"] as? String ?? "").hasPrefix("<p></p><blockquote>") {
-                quote = String(text.dropFirst().dropLast()); text = ""
-            }
+            let (text, q) = Self.unquote(r["body"] as? String ?? "", html: r["body_html"] as? String ?? "")
+            quote = q
             let urls = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
             posts = [DraftPost(text: text, remote: urls)]
             link = r["link_url"] as? String ?? ""
@@ -160,6 +213,18 @@ final class ComposeModel: ObservableObject {
         }
     }
 
+    /// Cancel → Delete: the writing goes, and a saved draft leaves Drafts.
+    func discard() {
+        clearDraft(); close()
+        guard draftId != nil else { return }
+        Task { @MainActor in if let a = await self.auth() { await self.dropDraft(a) } }
+    }
+    /// A saved draft, once posted, leaves Drafts.
+    @MainActor private func dropDraft(_ a: SupaAuth) async {
+        guard let id = draftId else { return }
+        _ = try? await Supa(a: a).req("DELETE", "/rest/v1/post_drafts?id=eq.\(id)")
+        NotificationCenter.default.post(name: .lotmDraftsChanged, object: nil)
+    }
     /// The topics: any chosen before, and every #word typed into the writing.
     private var allTags: [String] { var t = tags; for h in hashtags(posts.map(\.text).joined(separator: "\n")) where !t.contains(h) { t.append(h) }; return t }
     /// Kept in the notebook instead: the words as a thought (or, with a passage, a quote), with its photo, book, topics and link.
@@ -175,7 +240,10 @@ final class ComposeModel: ObservableObject {
         Task { @MainActor in
             let notes = NotesModel.shared
             if let photo { n.image = await notes.upload(photo) }
-            if await notes.save(n, new: true) { UINotificationFeedbackGenerator().notificationOccurred(.success); self.noteTitle = ""; self.clearDraft(); self.close() }
+            if await notes.save(n, new: true) {
+                UINotificationFeedbackGenerator().notificationOccurred(.success); self.noteTitle = ""; self.clearDraft(); self.close()
+                if let a = await self.auth() { await self.dropDraft(a) }
+            }
             else { self.error = notes.toast ?? "The note couldn’t be saved." }
             self.busy = false
         }
@@ -196,6 +264,7 @@ final class ComposeModel: ObservableObject {
                 _ = try await Publish.post(Supa(a: a), parts: parts, policy: policy, extras: extras)
                 self.busy = false
                 UINotificationFeedbackGenerator().notificationOccurred(.success); self.clearDraft(); self.close()
+                await self.dropDraft(a)
                 NotificationCenter.default.post(name: .lotmFeedChanged, object: nil)
             } catch {
                 self.busy = false
@@ -359,8 +428,8 @@ struct ComposeView: View {
                 Button("Discard changes", role: .destructive) { m.close() }
                 Button("Keep editing", role: .cancel) {}
             } else {
-                Button("Delete post", role: .destructive) { m.clearDraft(); m.close() }
-                Button("Save draft") { m.saveDraft(); m.close() }
+                Button(m.draftId != nil ? "Delete draft" : "Delete post", role: .destructive) { m.discard() }
+                Button("Save draft") { m.keepDraft() }
                 Button("Keep writing", role: .cancel) {}
             }
         }
@@ -706,22 +775,23 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
         let name = info["name"] as? String ?? "", avatar = (info["avatar"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
         DispatchQueue.main.async { self.present(name: name, avatar: avatar) }
     }
-    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil, quoting: QuotedPost? = nil, tries: Int = 0) {
+    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil, quoting: QuotedPost? = nil, draft: String? = nil, tries: Int = 0) {
         let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
         var top = root; while let p = top?.presentedViewController { top = p }
         // A sheet still sliding away (the post's menu, just closed) can't present anything: wait until it has gone.
         if let t = top, t.isBeingDismissed || t.isBeingPresented, tries < 20 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.present(name: name, avatar: avatar, text: text, toNotes: toNotes, edit: edit, quoting: quoting, tries: tries + 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.present(name: name, avatar: avatar, text: text, toNotes: toNotes, edit: edit, quoting: quoting, draft: draft, tries: tries + 1) }
             return
         }
         guard let top, !(top is UIHostingController<ComposeView>) else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let model = ComposeModel(name: name, avatar: avatar, editing: edit, quoting: quoting)
+        let model = ComposeModel(name: name, avatar: avatar, editing: edit, quoting: quoting, draft: draft)
         if !text.isEmpty, !model.posts.isEmpty { model.posts[0].text = text }
         model.toNotes = toNotes
         model.auth = { await Session.shared.auth() }
         NotesModel.shared.alt = model.auth
         if edit != nil { Task { @MainActor in await model.loadEdit() } }
+        if draft != nil { Task { @MainActor in await model.loadDraft() } }
         let vc = UIHostingController(rootView: ComposeView(m: model))
         vc.overrideUserInterfaceStyle = .dark
         vc.view.backgroundColor = UIColor(red: 0.255, green: 0.271, blue: 0.188, alpha: 1)

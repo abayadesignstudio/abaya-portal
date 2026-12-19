@@ -74,7 +74,7 @@ func ago(_ d: Date) -> String {
 
 /// The signed-in member's session. The app keeps it itself (Session); the web page no longer lends it.
 @MainActor func webAuth(_ web: WKWebView?) async -> SupaAuth? { await Session.shared.auth() }
-extension Notification.Name { static let lotmFeedChanged = Notification.Name("lotmFeedChanged") }
+extension Notification.Name { static let lotmFeedChanged = Notification.Name("lotmFeedChanged"); static let lotmDraftsChanged = Notification.Name("lotmDraftsChanged") }
 
 // MARK: - Model
 
