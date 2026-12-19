@@ -147,7 +147,8 @@ struct ChatDocCard: View {
 
 /// A recording or song, played right in the chat: play/pause, how far along, how long.
 @MainActor final class ChatAudio: NSObject, ObservableObject, AVAudioPlayerDelegate {
-    @Published var playing = false, loading = false
+    @Published var playing = false
+    @Published var loading = false
     @Published var at: Double = 0
     private var player: AVAudioPlayer?
     private var tick: Timer?
