@@ -374,7 +374,8 @@ final class LOTMUITests: XCTestCase {
     /// Tickets for an event that is over sit folded under "Past tickets" at the foot of My Library, without Release.
     func testPastTickets() throws {
         try signedIn()
-        app.buttons["Library"].tap()
+        app.buttons["Library"].tap(); pause(1.5)
+        if app.buttons["My Library"].firstMatch.exists { app.buttons["My Library"].firstMatch.tap(); pause(1.5) }
         let past = app.buttons["past-tickets"]
         var n = 0; while !past.exists && n < 25 { app.swipeUp(); n += 1 }
         guard past.exists else { throw XCTSkip("The test member holds no past tickets (seeded only for a full check)") }
