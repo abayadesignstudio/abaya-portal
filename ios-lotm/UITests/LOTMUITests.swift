@@ -166,9 +166,10 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(card(words).waitForExistence(timeout: 30), "The new post never appeared"); shot("posted")
 
         deletePost(words)
-        XCTAssert(card(words).waitForNonExistence(timeout: 10), "Delete didn't take the post off the feed")
+        // Undo lasts 5 seconds: look for it first, then check the post left the feed
         let undo = app.buttons["Undo"]
-        XCTAssert(undo.waitForExistence(timeout: 3), "No Undo after deleting"); shot("undo-offered")
+        XCTAssert(undo.waitForExistence(timeout: 4), "No Undo after deleting"); shot("undo-offered")
+        XCTAssertFalse(card(words).exists, "Delete didn't take the post off the feed")
         undo.tap()
         XCTAssert(card(words).waitForExistence(timeout: 5), "Undo didn't bring the post back")
         pause(7); refreshFeed()

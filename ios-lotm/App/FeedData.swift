@@ -329,6 +329,7 @@ final class FeedModel: ObservableObject {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
         let on = !posts[k].liked
         show(Reaction(kind: .like, id: p.id, on: on))
+        stash()                                            // the copy the app opens on shows the tap, even if the app closes now
         if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         if let e = await Reactions.shared.set(.like, p.id, on, auth: { await self.auth() }) { await failed(p.id, on ? "like it" : "take the like back", e) }
         stash()
@@ -337,6 +338,7 @@ final class FeedModel: ObservableObject {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
         let on = !posts[k].saved
         show(Reaction(kind: .save, id: p.id, on: on))
+        stash()                                            // the copy the app opens on shows the tap, even if the app closes now
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if let e = await Reactions.shared.set(.save, p.id, on, auth: { await self.auth() }) { await failed(p.id, on ? "save it" : "unsave it", e) }
         else { say(on ? "Saved" : "Removed from saved") }
