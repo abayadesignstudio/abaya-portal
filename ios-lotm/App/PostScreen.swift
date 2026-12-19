@@ -72,13 +72,27 @@ func ago(_ d: Date) -> String {
     return d.formatted(.dateTime.month(.abbreviated).day())
 }
 
+/// A post's date and time: "Today, 3:21 PM", "Yesterday, 9:05 AM", "Dec 19, 3:21 PM", "Dec 19, 2025, 3:21 PM".
+func stamp(_ d: Date) -> String {
+    let c = Calendar.current, t = d.formatted(date: .omitted, time: .shortened)
+    if c.isDateInToday(d) { return "Today, \(t)" }
+    if c.isDateInYesterday(d) { return "Yesterday, \(t)" }
+    let sameYear = c.component(.year, from: d) == c.component(.year, from: Date())
+    return (sameYear ? d.formatted(.dateTime.month(.abbreviated).day()) : d.formatted(.dateTime.month(.abbreviated).day().year())) + ", " + t
+}
+
 /// The signed-in member's session. The app keeps it itself (Session); the web page no longer lends it.
 @MainActor func webAuth(_ web: WKWebView?) async -> SupaAuth? { await Session.shared.auth() }
 extension Notification.Name { static let lotmFeedChanged = Notification.Name("lotmFeedChanged"); static let lotmDraftsChanged = Notification.Name("lotmDraftsChanged") }
 
 // MARK: - Model
 
-struct Person { let name: String, avatar: URL? }
+struct Person {
+    let name: String, avatar: URL?
+    var username: String? = nil
+    /// "@name" when the member has set a username, else nil.
+    var handle: String? { username.flatMap { $0.isEmpty ? nil : "@" + $0 } }
+}
 
 struct NPost: Identifiable {
     let id: String, userId: String
@@ -441,8 +455,9 @@ private struct PostBody: View {
                 HStack(spacing: 10) {
                     Button { m.close(); m.webGo("/member/\(p.userId)") } label: { Face(name: m.person(p.userId).name, url: m.person(p.userId).avatar, s: 44 * z) }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(m.person(p.userId).name).font(.sans(14 * z, .semibold)).foregroundStyle(T.ink)
-                        Text((["Reflection"] + p.tags).joined(separator: " · ")).font(.sans(13 * z)).foregroundStyle(T.muted)
+                        Text(m.person(p.userId).name).font(.sans(15 * z, .bold)).foregroundStyle(T.ink)
+                        let sub = ([m.person(p.userId).handle].compactMap { $0 } + p.tags.map { "#" + $0 }).joined(separator: " · ")
+                        if !sub.isEmpty { Text(sub).font(.sans(13 * z)).foregroundStyle(T.muted).lineLimit(1) }
                     }
                     Spacer()
                     ShareLink(item: link) { Text("···").font(.sans(15 * z, .bold)).tracking(1).foregroundStyle(T.muted) }
@@ -464,18 +479,23 @@ private struct PostBody: View {
             }
             if let l = p.link { LinkCard(url: l).padding(.top, 10) }
             if first {
-                (Text("\(p.created.formatted(date: .omitted, time: .shortened)) · \(p.created.formatted(.dateTime.month(.abbreviated).day()))\(p.edited ? " · Edited" : "") · ").foregroundColor(T.muted)
+                (Text("\(stamp(p.created))\(p.edited ? " · Edited" : "") · ").foregroundColor(T.muted)
                  + Text("\(p.views)").font(.sans(13 * z, .bold)).foregroundColor(T.ink) + Text(" views").foregroundColor(T.muted))
                     .font(.sans(13 * z)).padding(.top, 10 * z)
             }
-            HStack(spacing: 8) {
-                Button(action: onReply) { HStack(spacing: 6) { GlyphView(n: "reply", s: 20); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
-                    .buttonStyle(PillStyle(big: true)).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45)
-                Button { Task { await m.like(p.id) } } label: { HStack(spacing: 6) { GlyphView(n: "heart", s: 20, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } } }
-                    .buttonStyle(PillStyle(liked: p.liked, big: true))
-                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 20, fill: p.saved).symbolPop(p.saved) }.buttonStyle(PillStyle(big: true))
-                ShareLink(item: link) { GlyphView(n: "share", s: 20) }.buttonStyle(PillStyle(big: true))
+            HStack(spacing: 0) {
+                Button(action: onReply) { HStack(spacing: 6) { GlyphView(n: "reply", s: 23); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
+                    .buttonStyle(ActionStyle()).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+                Spacer(minLength: 8)
+                Button { Task { await m.like(p.id) } } label: { HStack(spacing: 6) { GlyphView(n: "heart", s: 23, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } } }
+                    .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
+                Spacer(minLength: 8)
+                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 23, fill: p.saved).symbolPop(p.saved) }
+                    .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
+                Spacer(minLength: 8)
+                ShareLink(item: link) { GlyphView(n: "share", s: 23) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
             }
+            .padding(.horizontal, -12)
             .padding(.top, 12 * z).padding(.top, 12).overlay(alignment: .top) { Color(rgb: 0x4a4c35).frame(height: 1).padding(.top, 12 * z) }
         }
         .padding(.horizontal, 20 * z).padding(.top, 16 * z).padding(.bottom, 12 * z)
@@ -715,7 +735,7 @@ final class PostHandler: NSObject, WKScriptMessageHandler {
     func userContentController(_ c: WKUserContentController, didReceive msg: WKScriptMessage) {
         guard let s = msg.body as? String, let d = s.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], let id = o["id"] as? String else { return }
         var people: [String: Person] = [:]
-        for (k, v) in (o["members"] as? [String: [String: String]]) ?? [:] { people[k] = Person(name: v["name"] ?? "", avatar: (v["avatar"]).flatMap { $0.isEmpty ? nil : URL(string: $0) }) }
+        for (k, v) in (o["members"] as? [String: [String: String]]) ?? [:] { people[k] = Person(name: v["name"] ?? "", avatar: (v["avatar"]).flatMap { $0.isEmpty ? nil : URL(string: $0) }, username: v["user"]) }
         let reply = o["reply"] as? Bool ?? false
         DispatchQueue.main.async { self.open(id: id, people: people, reply: reply) }
     }

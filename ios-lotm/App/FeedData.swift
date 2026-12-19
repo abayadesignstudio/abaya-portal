@@ -93,7 +93,7 @@ final class FeedModel: ObservableObject {
         ]
     }
     private static func people(_ d: [String: [String: String]]) -> [String: Person] {
-        d.mapValues { Person(name: $0["name"] ?? "", avatar: ($0["avatar"]).flatMap { $0.isEmpty ? nil : URL(string: $0) }) }
+        d.mapValues { Person(name: $0["name"] ?? "", avatar: ($0["avatar"]).flatMap { $0.isEmpty ? nil : URL(string: $0) }, username: $0["user"]) }
     }
 
     @MainActor func auth() async -> SupaAuth? {
@@ -116,7 +116,7 @@ final class FeedModel: ObservableObject {
         Task { await Seasons.shared.load(db) }
         Task { await self.checkBuild(db) }      // the seasonal header's calendar (on its own, so it can't hold the feed up)
         do {
-            async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status,role")
+            async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status,role,username")
             let lim = rowLimit                 // the pages asked for now; more() may add one while this runs
             async let feed = loadPosts(db, limit: lim)
             async let pinList = loadPins(db)
@@ -129,7 +129,7 @@ final class FeedModel: ObservableObject {
             let kept = grew ? posts.filter { p in p.created < oldest && !Fe.contains { $0.id == p.id } } : []
             if !grew { ended = got.rows < lim }
             var map: [String: [String: String]] = [:]
-            for p in Pr { if let id = p["id"] as? String { map[id] = ["name": p["display_name"] as? String ?? "", "avatar": p["avatar_url"] as? String ?? ""] } }
+            for p in Pr { if let id = p["id"] as? String { map[id] = ["name": p["display_name"] as? String ?? "", "avatar": p["avatar_url"] as? String ?? "", "user": p["username"] as? String ?? ""] } }
             admin = Pr.first { $0["id"] as? String == a.me }?["role"] as? String == "administrator"
             people = Self.people(map); UserDefaults.standard.set(map, forKey: "lotm.people"); Roster.names = map.values.compactMap { $0["name"] }.filter { !$0.isEmpty }; Roster.ids = Dictionary(map.compactMap { k, v in v["name"].flatMap { $0.isEmpty ? nil : ($0, k) } }, uniquingKeysWith: { a, _ in a })
             posts = (Fe + kept).filter { doomed[$0.id] == nil }; pins = Pi; unread = Nn.count; loaded = true; failed = nil

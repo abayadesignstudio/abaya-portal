@@ -750,9 +750,10 @@ struct PostCard: View {
     @State private var open = false
     private let z = T.z
     private var person: Person? { m.people[p.userId] }
+    /// The date and time it was posted (no "5h", no category); a scheduled post says when it will go out.
     private var kindLine: String {
-        if let s = p.publishAt { return "Scheduled · posts \(s.formatted(.dateTime.weekday(.abbreviated).hour().minute()))" }
-        return "\(p.kind) · \(ago(p.created))\(p.edited ? " · Edited" : "")"
+        if let s = p.publishAt { return "Scheduled · posts \(stamp(s))" }
+        return "\(stamp(p.created))\(p.edited ? " · Edited" : "")"
     }
     var body: some View {
         // The header — face, name, kind and time — set off by a rule; the writing then runs the card's full width.
@@ -760,7 +761,10 @@ struct PostCard: View {
             HStack(spacing: 10) {
                 Button { openMember(p.userId, web) } label: { Face(person, s: 36) }.buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(person?.name ?? "Member").font(.sans(15, .semibold)).foregroundStyle(T.ink).lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(person?.name ?? "Member").font(.sans(15, .bold)).foregroundStyle(T.ink).lineLimit(1).layoutPriority(1)
+                        if let h = person?.handle { Text(h).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1) }
+                    }
                     Text(kindLine).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -828,20 +832,24 @@ struct PostCard: View {
         .padding(.top, 8)
     }
 
-    // The buttons sit apart, each only as wide as it needs, with open card around them: a tap there opens the post,
-    // never a like or a save (they used to fill the card's whole bottom edge).
+    // Bare icons spread across the card (Reply at the left edge, Share at the right), each a 44 pt target with open
+    // card between them, so a tap meant to open the post lands between buttons, not on one.
     private var actions: some View {
-        HStack(spacing: 12) {
-            Button { m.open(p.id, true) } label: { HStack(spacing: 5) { GlyphView(n: "reply", s: 20); if p.replies > 0 { Text("\(p.replies)") } } }
-                .buttonStyle(PillStyle(compact: true)).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+        HStack(spacing: 0) {
+            Button { m.open(p.id, true) } label: { HStack(spacing: 5) { GlyphView(n: "reply", s: 21); if p.replies > 0 { Text("\(p.replies)") } } }
+                .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+            Spacer(minLength: 8)
             Button { Task { await m.like(p) } } label: {
-                HStack(spacing: 5) { GlyphView(n: "heart", s: 20, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
+                HStack(spacing: 5) { GlyphView(n: "heart", s: 21, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
-            .buttonStyle(PillStyle(liked: p.liked, compact: true)).accessibilityLabel(p.liked ? "Liked" : "Like")
-            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 20, fill: p.saved).symbolPop(p.saved) }.buttonStyle(PillStyle(compact: true)).accessibilityLabel(p.saved ? "Saved" : "Save")
-            Spacer(minLength: 12)
-            Button(action: more) { GlyphView(n: "share", s: 20) }.buttonStyle(PillStyle(compact: true)).accessibilityLabel("Share")
+            .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
+            Spacer(minLength: 8)
+            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 21, fill: p.saved).symbolPop(p.saved) }
+                .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
+            Spacer(minLength: 8)
+            Button(action: more) { GlyphView(n: "share", s: 21) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
         }
+        .padding(.horizontal, -12).padding(.bottom, -8)
     }
 }
 
@@ -868,24 +876,21 @@ extension View { func symbolPop(_ on: Bool) -> some View { modifier(Pop(on: on))
 
 // MARK: - Pieces inside a post
 
-/// One photo full width; several in a sideways row. Tap for the full-screen view.
+/// Photos as thumbnails about half the card's width, each in a standard shape for how it was taken (portrait 3:4,
+/// landscape 4:3, square 1:1), not stretched across the post; several sit in a sideways row. A tap grows the photo
+/// out of its thumbnail to full screen (the zoom transition, as in Photos), and closing shrinks it back.
 struct PhotoRow: View {
     let urls: [URL]
     @State private var openAt: Int?
+    @Namespace private var zoom
     var body: some View {
-        ZStack {
+        Group {
             if urls.count == 1 {
-                NetImage(url: urls[0]) { $0.resizable().scaledToFit() } placeholder: { Color(rgb: 0x2a2d1d).frame(height: 240) }
-                    .frame(maxWidth: .infinity, maxHeight: 560).clipShape(RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
-                    .onTapGesture { openAt = 0 }.imageMenu(urls[0])
+                Thumb(url: urls[0], zoom: zoom, id: 0) { openAt = 0 }.frame(maxWidth: .infinity, alignment: .leading)
             } else if urls.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(Array(urls.enumerated()), id: \.offset) { i, u in
-                            NetImage(url: u) { $0.resizable().scaledToFill() } placeholder: { Color(rgb: 0x2a2d1d) }
-                                .frame(width: 240, height: 300).clipShape(RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
-                                .onTapGesture { openAt = i }.imageMenu(u)
-                        }
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(Array(urls.enumerated()), id: \.offset) { i, u in Thumb(url: u, zoom: zoom, id: i) { openAt = i } }
                     }
                     .scrollTargetLayout()
                 }
@@ -893,7 +898,35 @@ struct PhotoRow: View {
                 .padding(.trailing, -16)
             }
         }
-        .fullScreenCover(item: Binding(get: { openAt.map { PhotoIndex(v: $0) } }, set: { openAt = $0?.v })) { b in Lightbox(urls: urls, start: b.v) }
+        .fullScreenCover(item: Binding(get: { openAt.map { PhotoIndex(v: $0) } }, set: { openAt = $0?.v })) { b in
+            Lightbox(urls: urls, start: b.v).navigationTransition(.zoom(sourceID: b.v, in: zoom))
+        }
+    }
+}
+
+/// One photo's thumbnail: half the screen's width at most (260 pt on iPad), in the photo's own standard shape.
+private struct Thumb: View {
+    let url: URL, zoom: Namespace.ID, id: Int
+    let open: () -> Void
+    @State private var shape: CGFloat = 3.0 / 4.0
+    private static func standard(_ s: CGSize) -> CGFloat {
+        guard s.width > 0, s.height > 0 else { return 3.0 / 4.0 }
+        let r = s.width / s.height
+        return r > 1.1 ? 4.0 / 3.0 : r < 0.9 ? 3.0 / 4.0 : 1
+    }
+    var body: some View {
+        Color(rgb: 0x2a2d1d)
+            .aspectRatio(shape, contentMode: .fit)
+            .overlay { NetImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear } }
+            .clipShape(RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(T.rule))
+            .containerRelativeFrame(.horizontal) { w, _ in min(w * 0.46, 260) }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .matchedTransitionSource(id: id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 12)) }
+            .onTapGesture(perform: open).imageMenu(url)
+            .accessibilityElement().accessibilityLabel("Photo").accessibilityAddTraits(.isButton).accessibilityIdentifier("post-photo")
+            .task(id: url) {
+                if let img = Pictures.have(url) ?? (await Pictures.load(url)) { shape = Self.standard(img.size) }
+            }
     }
 }
 

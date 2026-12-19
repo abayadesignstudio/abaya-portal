@@ -123,6 +123,22 @@ struct Press: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? scale : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
 }
 
+/// A post's Reply, Like, Save and Share: a bare icon (no pill), spread across the card, each a 44 pt target that
+/// lights up softly under the finger. `on` colours it when it's on (the heart red, a saved bookmark cream).
+struct ActionStyle: ButtonStyle {
+    var on: Color? = nil
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label
+            .font(.sans(14, .medium)).monospacedDigit()
+            .foregroundStyle(on ?? T.sub)
+            .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            .background(Capsule().fill(.white.opacity(c.isPressed ? 0.08 : 0)))
+            .contentShape(Capsule())
+            .scaleEffect(c.isPressed ? 0.92 : 1)
+            .animation(.easeOut(duration: 0.1), value: c.isPressed)
+    }
+}
+
 /// .page .bar — Back on the left, the title in the middle, an optional control on the right.
 struct PageBar<Right: View>: View {
     let title: String

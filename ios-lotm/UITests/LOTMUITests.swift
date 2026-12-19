@@ -625,6 +625,37 @@ final class LOTMUITests: XCTestCase {
         deletePost(words); settle()
     }
 
+    /// A post card shows the date and time (not "5h") and no category; Reply, Like, Save and Share are spread across
+    /// the card with Share at its right edge; a photo is a thumbnail about half the card's width that opens full screen
+    /// when tapped and closes again.
+    func testPostLooks() throws {
+        try signedIn()
+        let words = mark("looks")
+        write(words)
+        let c = card(words)
+        XCTAssert(c.waitForExistence(timeout: 30), "The new post never appeared")
+        XCTAssert(c.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Today, '")).firstMatch.exists, "The new post doesn't say Today and the time")
+        XCTAssertFalse(c.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Reflection' OR label MATCHES '^(now|[0-9]+[mhd])( ·.*)?$'")).firstMatch.exists, "The post still shows a category or a short time")
+        let like = c.buttons.matching(NSPredicate(format: "label == 'Like' OR label == 'Liked'")).firstMatch, share = c.buttons["Share"].firstMatch
+        XCTAssert(like.exists && share.exists, "The post's buttons are missing")
+        XCTAssertGreaterThan(share.frame.minX - like.frame.maxX, 60, "Like and Share aren't spread apart: \(like.frame) \(share.frame)")
+        XCTAssertLessThan(c.frame.maxX - share.frame.maxX, 40, "Share isn't at the card's right edge: \(share.frame) in \(c.frame)")
+        shot("post-looks")
+        deletePost(words); settle()
+        refreshFeed(); pause(1)
+        var photo = app.descendants(matching: .any).matching(identifier: "post-photo").firstMatch
+        for _ in 0..<8 where !(photo.exists && photo.isHittable) { app.swipeUp(velocity: .slow); pause(0.8); photo = app.descendants(matching: .any).matching(identifier: "post-photo").firstMatch }
+        guard photo.exists && photo.isHittable else { print("TREE[post-looks] no photo post near the top of the feed; the thumbnail wasn't checked"); return }
+        let w = app.windows.firstMatch.frame.width
+        XCTAssertLessThan(photo.frame.width, w * 0.6, "The photo still fills the post: \(photo.frame.width) of \(w)")
+        XCTAssertGreaterThan(photo.frame.width, w * 0.3, "The photo thumbnail is too small: \(photo.frame.width) of \(w)")
+        photo.tap()
+        let x = app.buttons["✕"].firstMatch
+        XCTAssert(x.waitForExistence(timeout: 5), "Tapping the photo didn't open it full screen"); pause(1); shot("photo-open")
+        x.tap()
+        XCTAssert(x.waitForNonExistence(timeout: 5), "The full-screen photo didn't close")
+    }
+
     /// The chat looks and behaves like Messages: a search field on the list; in a chat, the send arrow appears inside
     /// the text field only once something is typed, and goes again when it is cleared. Nothing is ever sent.
     func testChatLooks() throws {
@@ -649,5 +680,8 @@ final class LOTMUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)); pause(0.6)
         XCTAssertFalse(send.exists, "The send arrow stayed after clearing the text")
         XCTAssert(app.buttons["chat-details"].exists, "The chat's top bar has no name to open its details")
+        XCTAssert(app.buttons["chat-shared"].exists, "The chat's top bar has no Photos and files button")
+        let plus = app.buttons["Add a photo, file or poll"].firstMatch
+        if plus.exists { XCTAssertGreaterThanOrEqual(plus.frame.width, 37, "The + is still small: \(plus.frame)") }
     }
 }
