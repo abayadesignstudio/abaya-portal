@@ -249,7 +249,13 @@ struct ComposeView: View {
                 let n = words(current.text)
                 Text("\(n)/\(LIMIT)").font(.sans(14).monospacedDigit())
                     .foregroundStyle(n > LIMIT ? C.red : n > LIMIT - 30 ? C.ink : C.muted).opacity(m.toNotes ? 0 : 1)
-                Button { flushTyping(); focus = nil; DispatchQueue.main.async { m.post() } } label: {   // a beat later, so the last words typed are in what is sent
+                Button {
+                    // End editing first (the keyboard commits its last word), then copy what is on screen into the post and send
+                    // a beat later. Sending straight away once posted only the first word of what had been typed.
+                    flushTyping(); focus = nil
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { flushTyping(); DispatchQueue.main.async { m.post() } }
+                } label: {
                     Group { if m.busy { ProgressView().tint(C.paper) } else { Text(m.toNotes ? "Save" : "Post").font(.sans(16, .semibold)) } }
                         .frame(minWidth: 44).padding(.horizontal, 18).frame(height: 38)
                         .foregroundStyle(m.canPost ? C.paper : C.faint)

@@ -101,16 +101,22 @@ final class FeedModel: ObservableObject {
         Task { await self.checkBuild(db) }      // the seasonal header's calendar (on its own, so it can't hold the feed up)
         do {
             async let profiles = db.rows("/rest/v1/profiles?select=id,display_name,avatar_url,status,role")
-            async let feed = loadPosts(db)
+            let lim = rowLimit                 // the pages asked for now; more() may add one while this runs
+            async let feed = loadPosts(db, limit: lim)
             async let pinList = loadPins(db)
             async let notes = db.rows("/rest/v1/notifications?user_id=eq.\(a.me)&read_at=is.null&select=id&limit=99")
             let (Pr, got, Pi, Nn) = try await (profiles, feed, pinList, notes)
-            let Fe = got.posts; ended = got.rows < rowLimit
+            let Fe = got.posts
+            // If older pages arrived while this ran, keep them below: a refresh must never cut the feed short (it did, and
+            // then marked it finished, so older posts stopped loading).
+            let grew = rowLimit > lim, oldest = Fe.last?.created ?? .distantFuture
+            let kept = grew ? posts.filter { p in p.created < oldest && !Fe.contains { $0.id == p.id } } : []
+            if !grew { ended = got.rows < lim }
             var map: [String: [String: String]] = [:]
             for p in Pr { if let id = p["id"] as? String { map[id] = ["name": p["display_name"] as? String ?? "", "avatar": p["avatar_url"] as? String ?? ""] } }
             admin = Pr.first { $0["id"] as? String == a.me }?["role"] as? String == "administrator"
             people = Self.people(map); UserDefaults.standard.set(map, forKey: "lotm.people"); Roster.names = map.values.compactMap { $0["name"] }.filter { !$0.isEmpty }; Roster.ids = Dictionary(map.compactMap { k, v in v["name"].flatMap { $0.isEmpty ? nil : ($0, k) } }, uniquingKeysWith: { a, _ in a })
-            posts = Fe.filter { doomed[$0.id] == nil }; pins = Pi; unread = Nn.count; loaded = true; failed = nil
+            posts = (Fe + kept).filter { doomed[$0.id] == nil }; pins = Pi; unread = Nn.count; loaded = true; failed = nil
             if only == nil, let d = try? JSONEncoder().encode(Array(Fe.prefix(25))) { UserDefaults.standard.set(d, forKey: cacheKey) }
         } catch {
             if posts.isEmpty { failed = error.localizedDescription } else if !quiet { say("Couldn’t refresh: \(error.localizedDescription)") }
