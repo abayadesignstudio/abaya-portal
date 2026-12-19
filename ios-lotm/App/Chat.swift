@@ -16,14 +16,32 @@ struct CMsg: Identifiable, Equatable {
     /// shown at once when you send; pending until the server has it, failed if it couldn't be sent
     var pending = false, failed = false
     var att: CAtt? = nil, poll: CPoll? = nil
+    /// the first link in the words, with the preview the sender's phone made for it
+    var link: CLink? = nil
     /// emoji → who reacted; member → the poll option they chose
     var reacts: [String: [String]] = [:], votes: [String: Int] = [:]
     // reactions and votes are messages too (encrypted like the rest); they are folded into their target, not shown
     var ctl: String? = nil, target: String? = nil, emoji: String? = nil, option: Int? = nil
 }
 struct CAtt: Equatable { let path: String, name: String, mime: String, size: Int
+    /// the preview the sender's phone made (ChatPreview): a small picture, a length in seconds, a PDF's pages
+    var thumb: Data? = nil, dur: Double? = nil, pages: Int? = nil
     var isImage: Bool { mime.hasPrefix("image/") }
     var isVideo: Bool { mime.hasPrefix("video/") }
+    var isAudio: Bool { mime.hasPrefix("audio/") }
+    mutating func preview(_ a: [String: Any]) {
+        if let t = a["th"] as? String { thumb = Data(base64Encoded: t) }
+        if let d = a["d"] as? Double { dur = d } else if let d = a["d"] as? Int { dur = Double(d) }
+        if let p = a["pg"] as? Int { pages = p }
+    }
+}
+struct CLink: Equatable {
+    let url: URL
+    var title: String? = nil, site: String? = nil, thumb: Data? = nil
+    init?(_ o: [String: Any]) {
+        guard let s = o["u"] as? String, let u = URL(string: s), u.scheme == "http" || u.scheme == "https" else { return nil }
+        url = u; title = o["t"] as? String; site = o["s"] as? String; thumb = (o["th"] as? String).flatMap { Data(base64Encoded: $0) }
+    }
 }
 struct CPoll: Equatable { let q: String, opts: [String]; var ends: Date? = nil; var closed: Bool { ends.map { $0 < Date() } ?? false } }
 /// Something about to be sent with a message: a photo, GIF, video or any file.
@@ -414,7 +432,9 @@ final class ChatModel: ObservableObject {
                     m.text = p["t"] as? String ?? ""; m.replyTo = p["r"] as? String
                     if let a = p["att"] as? [String: Any], let path = a["p"] as? String {
                         m.att = CAtt(path: path, name: a["n"] as? String ?? "File", mime: a["m"] as? String ?? "application/octet-stream", size: a["s"] as? Int ?? 0)
-                    } else if let path = p["img"] as? String { m.att = CAtt(path: path, name: "Photo.jpg", mime: "image/jpeg", size: 0) }
+                        m.att?.preview(a)
+                    }
+                    if let l = p["lk"] as? [String: Any] { m.link = CLink(l) } else if let path = p["img"] as? String { m.att = CAtt(path: path, name: "Photo.jpg", mime: "image/jpeg", size: 0) }
                     if let q = p["poll"] as? [String: Any], let o = q["o"] as? [String] { m.poll = CPoll(q: q["q"] as? String ?? "", opts: o, ends: (q["e"] as? Double).map { Date(timeIntervalSince1970: $0) }) }
                     m.ctl = p["k"] as? String; m.target = (p["m"] as? String)?.lowercased(); m.emoji = p["e"] as? String; m.option = p["o"] as? Int
                     m.unverified = !ChatCrypto.verify(r["signature"] as? String ?? "", ChatCrypto.msgText(conv: conv, epoch: e, user: m.userId, id: mid, ct: ct), signer: s.people[m.userId]?.sign)
@@ -485,14 +505,32 @@ final class ChatModel: ObservableObject {
     }
 
     private func deliver(_ mid: String) {
-        guard let job = outbox[mid], let db, let k = keys[job.epoch] else { return }
+        guard let job0 = outbox[mid], let db, let k = keys[job0.epoch] else { return }
         Task {
             do {
+                // the previews are made here, on the sender's phone, and sealed in with the message (ChatPreview)
+                var p = job0.p
+                if let a = job0.attach, !a.mime.hasPrefix("image/"), var att = p["att"] as? [String: Any], att["done"] == nil {
+                    for (key, v) in await ChatPreview.make(a.data, name: a.name, mime: a.mime) { att[key] = v }
+                    att["done"] = true; p["att"] = att
+                    if var x = cache[mid]?.att { x.preview(att); cache[mid]?.att = x; if let i = msgs.firstIndex(where: { $0.id == mid }) { msgs[i].att = x } }
+                }
+                if p["lk"] == nil, p["lkd"] == nil, let t = p["t"] as? String, !t.isEmpty {
+                    p["lkd"] = true
+                    if let lk = await ChatPreview.link(in: t) {
+                        p["lk"] = lk
+                        let l = CLink(lk); cache[mid]?.link = l; if let i = msgs.firstIndex(where: { $0.id == mid }) { msgs[i].link = l }
+                    }
+                }
+                outbox[mid]?.p = p
+                let job = (p: p, attach: job0.attach, epoch: job0.epoch)
                 if let a = job.attach, let path = (job.p["att"] as? [String: Any])?["p"] as? String {
                     let sealed = try ChatCrypto.encrypt(a.data, key: k, aad: "lotm-chat-img|\(conv)|\(job.epoch)|\(path)")
                     try await db.req("POST", "/storage/v1/object/chat-sealed/\(path)", raw: sealed, type: "application/octet-stream", prefer: nil, extra: ["x-upsert": "true"])
                 }
-                try await post(job.p, mid: mid, epoch: job.epoch)
+                var sent = job.p; sent["lkd"] = nil      // the phone's own "already tried" marks stay on the phone
+                if var att = sent["att"] as? [String: Any] { att["done"] = nil; sent["att"] = att }
+                try await post(sent, mid: mid, epoch: job.epoch)
                 outbox[mid] = nil
                 cache[mid]?.pending = false
                 if let i = msgs.firstIndex(where: { $0.id == mid }) { msgs[i].pending = false }
@@ -1130,12 +1168,20 @@ struct ChatScreen: View {
                 bubble(mine: mine, tail: tail) { Text(msg.deleted ? "Message deleted" : "Sent before you joined").italic().opacity(0.55) }
             } else {
                 if let a = msg.att {
-                    Group { if a.isImage { picture(msg, a) } else { fileCard(msg, a) } }
+                    Group {
+                        if a.isImage { picture(msg, a) }
+                        else if a.isVideo { ChatVideoCard(a: a, busy: opening == msg.id) { openFile(msg) } }
+                        else if a.isAudio { ChatAudioCard(a: a, mine: mine) { await m.file(msg) } }
+                        else if a.thumb != nil || a.pages != nil { ChatDocCard(a: a, busy: opening == msg.id) { openFile(msg) } }
+                        else { fileCard(msg, a) }
+                    }
                         .onTapGesture(count: 2) { Task { await m.react(msg, "❤️") } }
                         .contextMenu { menu(msg, mine) }
                 }
                 if let p = msg.poll { pollCard(msg, p).contextMenu { menu(msg, mine) } }
-                if !msg.text.isEmpty || (parent != nil && msg.att == nil && msg.poll == nil) {
+                // a message that is only a link shows just its card (as Messages)
+                let onlyLink = msg.link != nil && parent == nil && !msg.text.trimmingCharacters(in: .whitespacesAndNewlines).contains(where: \.isWhitespace)
+                if (!msg.text.isEmpty && !onlyLink) || (parent != nil && msg.att == nil && msg.poll == nil) {
                     bubble(mine: mine, tail: tail) {
                         VStack(alignment: .leading, spacing: 4) {
                             if let parent {
@@ -1149,6 +1195,7 @@ struct ChatScreen: View {
                     .onTapGesture(count: 2) { Task { await m.react(msg, "❤️") } }
                     .contextMenu { menu(msg, mine) }
                 }
+                if let l = msg.link { ChatLinkCard(link: l).contextMenu { menu(msg, mine) } }
                 if !msg.reacts.isEmpty {
                     // the reactions, as a small badge tucked against the message (as Messages does): tap to add or change yours
                     let all = msg.reacts.keys.sorted(), count = msg.reacts.values.reduce(0) { $0 + $1.count }
@@ -1212,13 +1259,15 @@ struct ChatScreen: View {
         }
     }
 
-    /// A video or any other file: a card that opens it.
+    /// Open a video or file with Quick Look (it plays a video, shows any document).
+    private func openFile(_ msg: CMsg) {
+        guard opening == nil else { return }
+        opening = msg.id
+        Task { let u = await m.file(msg); opening = nil; if let u { preview = u } else { m.problem = "Couldn’t open that." } }
+    }
+    /// A file sent before previews (or one with nothing to show): a card that opens it.
     private func fileCard(_ msg: CMsg, _ a: CAtt) -> some View {
-        Button {
-            guard opening == nil else { return }
-            opening = msg.id
-            Task { let u = await m.file(msg); opening = nil; if let u { preview = u } else { m.problem = "Couldn’t open that." } }
-        } label: {
+        Button { openFile(msg) } label: {
             HStack(spacing: 10) {
                 Image(systemName: a.isVideo ? "play.fill" : a.mime.hasPrefix("audio/") ? "waveform" : "doc.fill").font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(T.paper).frame(width: 40, height: 40).background(Circle().fill(T.ink))

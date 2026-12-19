@@ -832,24 +832,21 @@ struct PostCard: View {
         .padding(.top, 8)
     }
 
-    // Bare icons spread across the card (Reply at the left edge, Share at the right), each a 44 pt target with open
-    // card between them, so a tap meant to open the post lands between buttons, not on one.
+    // As Threads: heart, reply, bookmark, share together at the left, each icon with its count right after it.
     private var actions: some View {
-        HStack(spacing: 0) {
-            Button { m.open(p.id, true) } label: { HStack(spacing: 6) { GlyphView(n: "reply", s: 24, w: 1.8); if p.replies > 0 { Text("\(p.replies)") } } }
-                .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
-            Spacer(minLength: 8)
+        HStack(spacing: 2) {
             Button { Task { await m.like(p) } } label: {
-                HStack(spacing: 6) { GlyphView(n: "heart", s: 24, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
+                HStack(spacing: 4) { GlyphView(n: "heart", s: 20, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
             .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
-            Spacer(minLength: 8)
-            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 24, w: 1.8, fill: p.saved).symbolPop(p.saved) }
+            Button { m.open(p.id, true) } label: { HStack(spacing: 4) { GlyphView(n: "reply", s: 20, w: 1.8); if p.replies > 0 { Text("\(p.replies)") } } }
+                .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 20, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                 .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-            Spacer(minLength: 8)
-            Button(action: more) { GlyphView(n: "share", s: 24, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+            Button(action: more) { GlyphView(n: "share", s: 20, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+            Spacer(minLength: 0)
         }
-        .padding(.leading, -10).padding(.trailing, -24).padding(.bottom, -8)
+        .padding(.leading, -9).padding(.bottom, -6)
     }
 }
 
@@ -876,9 +873,9 @@ extension View { func symbolPop(_ on: Bool) -> some View { modifier(Pop(on: on))
 
 // MARK: - Pieces inside a post
 
-/// Photos as thumbnails about half the card's width, each in a standard shape for how it was taken (portrait 3:4,
-/// landscape 4:3, square 1:1), not stretched across the post; several sit in a sideways row. A tap grows the photo
-/// out of its thumbnail to full screen (the zoom transition, as in Photos), and closing shrinks it back.
+/// Photos as Threads shows them: one photo in its own shape (a landscape one across the post, a portrait one narrower,
+/// never taller than 420 pt), corners slightly rounded; several in a sideways row at one height, each in its shape.
+/// A tap grows the photo out of where it sits to full screen (the zoom transition, as in Photos); closing shrinks it back.
 struct PhotoRow: View {
     let urls: [URL]
     @State private var openAt: Int?
@@ -886,11 +883,11 @@ struct PhotoRow: View {
     var body: some View {
         Group {
             if urls.count == 1 {
-                Thumb(url: urls[0], zoom: zoom, id: 0) { openAt = 0 }.frame(maxWidth: .infinity, alignment: .leading)
+                Thumb(url: urls[0], zoom: zoom, id: 0, single: true) { openAt = 0 }.frame(maxWidth: .infinity, alignment: .leading)
             } else if urls.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 8) {
-                        ForEach(Array(urls.enumerated()), id: \.offset) { i, u in Thumb(url: u, zoom: zoom, id: i) { openAt = i } }
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach(Array(urls.enumerated()), id: \.offset) { i, u in Thumb(url: u, zoom: zoom, id: i, single: false) { openAt = i } }
                     }
                     .scrollTargetLayout()
                 }
@@ -904,30 +901,28 @@ struct PhotoRow: View {
     }
 }
 
-/// One photo's thumbnail: half the screen's width at most (260 pt on iPad), in the photo's own standard shape.
+/// One photo: its own shape (kept between 4:5 tall and 2:1 wide); alone, as wide as the post allows but at most 420 pt
+/// tall; in a row, 240 pt tall.
 private struct Thumb: View {
-    let url: URL, zoom: Namespace.ID, id: Int
+    let url: URL, zoom: Namespace.ID, id: Int, single: Bool
     let open: () -> Void
-    @State private var shape: CGFloat = 3.0 / 4.0
-    private static func standard(_ s: CGSize) -> CGFloat {
-        guard s.width > 0, s.height > 0 else { return 3.0 / 4.0 }
-        let r = s.width / s.height
-        return r > 1.1 ? 4.0 / 3.0 : r < 0.9 ? 3.0 / 4.0 : 1
-    }
+    @State private var shape: CGFloat = 4.0 / 5.0
     var body: some View {
+        let h: CGFloat = single ? 420 : 240
         Color(rgb: 0x2a2d1d)
             .aspectRatio(shape, contentMode: .fit)
             .overlay { NetImage(url: url) { $0.resizable().scaledToFill() } placeholder: { Color.clear } }
-            .clipShape(RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(T.rule))
-            .containerRelativeFrame(.horizontal) { w, _ in min(w * 0.46, 260) }
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-            .matchedTransitionSource(id: id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 12)) }
+            .clipShape(RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(T.rule))
+            .frame(maxWidth: single ? h * shape : nil, maxHeight: h)
+            .frame(width: single ? nil : h * shape, height: single ? nil : h)
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+            .matchedTransitionSource(id: id, in: zoom) { $0.clipShape(RoundedRectangle(cornerRadius: 10)) }
             .onTapGesture(perform: open).imageMenu(url)
             .accessibilityElement().accessibilityLabel("Photo").accessibilityAddTraits(.isButton).accessibilityIdentifier("post-photo")
             .task(id: url) {
                 var img = Pictures.have(url)
                 if img == nil { img = await Pictures.load(url) }
-                if let img { shape = Self.standard(img.size) }
+                if let img, img.size.height > 0 { shape = min(2, max(0.8, img.size.width / img.size.height)) }
             }
     }
 }

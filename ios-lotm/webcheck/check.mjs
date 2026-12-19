@@ -70,12 +70,12 @@ await step('a post card shows the date and time, spread buttons and a photo thum
   const head = await testCard().locator('.who').innerText()
   check(!/Reflection|·\s*(now|\d+[mhd])\b/.test(head) && /\d:\d\d/.test(head), 'the test post shows its date and time, no category', head.replace(/\s+/g, ' '))
   const like = await heart().boundingBox(), share = await testCard().locator('button[aria-label="Share"]').boundingBox(), card = await testCard().boundingBox()
-  check(like && share && card && share.x - (like.x + like.width) > 60 && card.x + card.width - (share.x + share.width) < 40, 'Like and Share are spread apart, Share at the right edge')
+  check(like && share && card && like.x < share.x && share.x + share.width - card.x < card.width * 0.75, 'the buttons sit together at the left, heart first (as Threads)')
   const photo = page.locator('[data-test=post-photo]').first()
   for (let k = 0; k < 6 && !(await photo.count()); k++) { await page.mouse.wheel(0, 1500); await page.waitForTimeout(800) }
   if (!(await photo.count())) { console.log('NOTE no photo post near the top of the feed; the thumbnail wasn’t checked'); return }
   await photo.scrollIntoViewIfNeeded(); const pb = await photo.boundingBox(), cb = await page.locator('article.postcard').filter({ has: photo }).first().boundingBox()
-  check(pb && cb && pb.width < cb.width * 0.6 && pb.width > cb.width * 0.3, 'a photo is a thumbnail about half the card wide', `${pb?.width} of ${cb?.width}`)
+  check(pb && cb && pb.height <= 421 && pb.width > cb.width * 0.4, 'a photo keeps its shape, at most 420px tall', `${pb?.width}×${pb?.height} in ${cb?.width}`)
   await photo.click(); const box = page.getByRole('dialog', { name: 'Photos' })
   await box.waitFor({ timeout: 5000 }); check(true, 'tapping the photo opens it full screen')
   await page.waitForTimeout(500); await box.getByRole('button', { name: 'Close' }).click()

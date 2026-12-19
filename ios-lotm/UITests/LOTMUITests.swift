@@ -626,9 +626,8 @@ final class LOTMUITests: XCTestCase {
         deletePost(words); settle()
     }
 
-    /// A post card shows the date and time (not "5h") and no category; Reply, Like, Save and Share are spread across
-    /// the card with Share at its right edge; a photo is a thumbnail about half the card's width that opens full screen
-    /// when tapped and closes again.
+    /// A post card shows the date and time (not "5h") and no category; the buttons sit together at the left in Threads'
+    /// order; a photo keeps its shape, at most 420 pt tall, and opens full screen when tapped and closes again.
     func testPostLooks() throws {
         try signedIn()
         let words = mark("looks")
@@ -639,8 +638,10 @@ final class LOTMUITests: XCTestCase {
         XCTAssertFalse(c.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Reflection' OR label MATCHES '^(now|[0-9]+[mhd])( ·.*)?$'")).firstMatch.exists, "The post still shows a category or a short time")
         let like = c.buttons.matching(NSPredicate(format: "label == 'Like' OR label == 'Liked'")).firstMatch, share = c.buttons["Share"].firstMatch
         XCTAssert(like.exists && share.exists, "The post's buttons are missing")
-        XCTAssertGreaterThan(share.frame.minX - like.frame.maxX, 60, "Like and Share aren't spread apart: \(like.frame) \(share.frame)")
-        XCTAssertLessThan(c.frame.maxX - share.frame.maxX, 40, "Share isn't at the card's right edge: \(share.frame) in \(c.frame)")
+        let reply = c.buttons["Reply"].firstMatch
+        XCTAssert(like.frame.minX < reply.frame.minX && reply.frame.minX < share.frame.minX, "The buttons aren't in the order heart, reply, …, share")
+        XCTAssertLessThan(share.frame.maxX - c.frame.minX, c.frame.width * 0.75, "The buttons aren't together at the left (as Threads): \(share.frame) in \(c.frame)")
+        XCTAssertGreaterThanOrEqual(like.frame.height, 34, "The heart's button is too small: \(like.frame)")
         shot("post-looks")
         deletePost(words); settle()
         refreshFeed(); pause(1)
@@ -648,8 +649,8 @@ final class LOTMUITests: XCTestCase {
         for _ in 0..<8 where !(photo.exists && photo.isHittable) { app.swipeUp(velocity: .slow); pause(0.8); photo = app.descendants(matching: .any).matching(identifier: "post-photo").firstMatch }
         guard photo.exists && photo.isHittable else { print("TREE[post-looks] no photo post near the top of the feed; the thumbnail wasn't checked"); return }
         let w = app.windows.firstMatch.frame.width
-        XCTAssertLessThan(photo.frame.width, w * 0.6, "The photo still fills the post: \(photo.frame.width) of \(w)")
-        XCTAssertGreaterThan(photo.frame.width, w * 0.3, "The photo thumbnail is too small: \(photo.frame.width) of \(w)")
+        XCTAssertLessThanOrEqual(photo.frame.height, 421, "The photo is taller than 420 pt: \(photo.frame)")
+        XCTAssertGreaterThan(photo.frame.width, w * 0.4, "The photo is too small: \(photo.frame.width) of \(w)")
         photo.tap()
         let x = app.buttons["✕"].firstMatch
         XCTAssert(x.waitForExistence(timeout: 5), "Tapping the photo didn't open it full screen"); pause(1); shot("photo-open")

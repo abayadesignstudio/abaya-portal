@@ -483,19 +483,17 @@ private struct PostBody: View {
                  + Text("\(p.views)").font(.sans(13 * z, .bold)).foregroundColor(T.ink) + Text(" views").foregroundColor(T.muted))
                     .font(.sans(13 * z)).padding(.top, 10 * z)
             }
-            HStack(spacing: 0) {
-                Button(action: onReply) { HStack(spacing: 6) { GlyphView(n: "reply", s: 25, w: 1.8); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
-                    .buttonStyle(ActionStyle()).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45).accessibilityLabel("Reply")
-                Spacer(minLength: 8)
-                Button { Task { await m.like(p.id) } } label: { HStack(spacing: 6) { GlyphView(n: "heart", s: 25, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } } }
+            HStack(spacing: 2) {
+                Button { Task { await m.like(p.id) } } label: { HStack(spacing: 4) { GlyphView(n: "heart", s: 21, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } } }
                     .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
-                Spacer(minLength: 8)
-                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 25, w: 1.8, fill: p.saved).symbolPop(p.saved) }
+                Button(action: onReply) { HStack(spacing: 4) { GlyphView(n: "reply", s: 21, w: 1.8); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
+                    .buttonStyle(ActionStyle()).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 21, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                     .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-                Spacer(minLength: 8)
-                ShareLink(item: link) { GlyphView(n: "share", s: 25, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+                ShareLink(item: link) { GlyphView(n: "share", s: 21, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+                Spacer(minLength: 0)
             }
-            .padding(.leading, -10).padding(.trailing, -24)
+            .padding(.leading, -9)
             .padding(.top, 12 * z).padding(.top, 12).overlay(alignment: .top) { Color(rgb: 0x4a4c35).frame(height: 1).padding(.top, 12 * z) }
         }
         .padding(.horizontal, 20 * z).padding(.top, 16 * z).padding(.bottom, 12 * z)

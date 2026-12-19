@@ -123,21 +123,19 @@ struct Press: ButtonStyle {
     func makeBody(configuration c: Configuration) -> some View { c.label.scaleEffect(c.isPressed ? scale : 1).animation(.easeOut(duration: 0.1), value: c.isPressed) }
 }
 
-/// A post's Reply, Like, Save and Share: a bare icon (no pill), spread across the card, each a 44 pt target that
-/// lights up softly under the finger. `on` colours it when it's on (the heart red, a saved bookmark cream).
+/// A post's Like, Reply, Save and Share, as Threads draws them: a bare icon with its count right after it, the four
+/// together at the left under the post, a soft pill showing under the finger. 36 pt tall with 44 pt of touch.
 struct ActionStyle: ButtonStyle {
     var on: Color? = nil
-    /// Every button gets the same slot (icon at its left, the count after it), so the four sit evenly spaced and the
-    /// same size whether or not they show a number.
     func makeBody(configuration c: Configuration) -> some View {
         c.label
-            .font(.sans(15, .semibold)).monospacedDigit()
+            .font(.sans(13.5, .medium)).monospacedDigit()
             .foregroundStyle(on ?? T.sub)
-            .padding(.horizontal, 10).frame(width: 66, height: 44, alignment: .leading)
-            .background(Capsule().fill(.white.opacity(c.isPressed ? 0.08 : 0)))
-            .contentShape(Capsule())
-            .scaleEffect(c.isPressed ? 0.92 : 1)
-            .animation(.easeOut(duration: 0.1), value: c.isPressed)
+            .padding(.horizontal, 9).frame(minWidth: 38).frame(height: 36)
+            .background(Capsule().fill(.white.opacity(c.isPressed ? 0.10 : 0)))
+            .contentShape(Rectangle().inset(by: -4))
+            .scaleEffect(c.isPressed ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.12), value: c.isPressed)
     }
 }
 
