@@ -390,4 +390,57 @@ final class LOTMUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Release"].exists, "A past ticket offers Release")
         shot("past-tickets")
     }
+
+    // MARK: live updates
+
+    /// The test member, signed in a second time from the test itself: what it changes there must reach the open feed by itself.
+    struct Outside {
+        static let url = "https://keyelnsyogvcxolrmbey.supabase.co", key = "sb_publishable_76pO8qwW49SUA7kLUqzyqw_N88y0LmV"
+        var token = "", me = ""
+        func call(_ method: String, _ path: String, _ json: Any? = nil, auth: Bool = true) throws -> Any? {
+            var r = URLRequest(url: URL(string: Self.url + path)!); r.httpMethod = method; r.timeoutInterval = 30
+            r.setValue(Self.key, forHTTPHeaderField: "apikey"); r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if auth { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+            r.setValue("return=representation", forHTTPHeaderField: "Prefer")
+            if let json { r.httpBody = try JSONSerialization.data(withJSONObject: json) }
+            var out: (Data?, Int) = (nil, 0)
+            let done = DispatchSemaphore(value: 0)
+            URLSession.shared.dataTask(with: r) { d, resp, _ in out = (d, (resp as? HTTPURLResponse)?.statusCode ?? 0); done.signal() }.resume()
+            _ = done.wait(timeout: .now() + 35)
+            guard (200..<300).contains(out.1) else { throw NSError(domain: "outside", code: out.1, userInfo: [NSLocalizedDescriptionKey: "\(method) \(path.prefix(40)): \(out.1) " + String(decoding: out.0 ?? Data(), as: UTF8.self).prefix(200)]) }
+            return out.0.flatMap { d -> Any? in d.isEmpty ? nil : (try? JSONSerialization.jsonObject(with: d)) }
+        }
+        static func signIn() throws -> Outside {
+            let env = ProcessInfo.processInfo.environment
+            guard let email = env["LOTM_EMAIL"], let pw = env["LOTM_PASSWORD"], !email.isEmpty else { throw XCTSkip("No test member is set up") }
+            let d = try Outside().call("POST", "/auth/v1/token?grant_type=password", ["email": email, "password": pw], auth: false) as? [String: Any]
+            let user = d?["user"] as? [String: Any]
+            return Outside(token: d?["access_token"] as? String ?? "", me: user?["id"] as? String ?? "")
+        }
+    }
+
+    /// A post, a like and a delete made elsewhere show in the open feed without pulling to refresh.
+    func testLiveUpdates() throws {
+        try signedIn()
+        XCTAssert(dock.waitForExistence(timeout: 20), "The feed didn't open")
+        pause(4)                                                    // the live connection joins after the feed loads
+        let o = try Outside.signIn()
+        let words = mark("live")
+        let row: [String: Any] = ["user_id": o.me, "title": words, "body": words, "body_html": "<p>\(words)</p>", "aside_type": "Reflection",
+                                  "allow_comments": true, "reply_policy": "everyone", "post_format": "note", "visibility": "public"]
+        let made = try o.call("POST", "/rest/v1/asides?select=id", row) as? [[String: Any]]
+        let id = made?.first?["id"] as? String ?? ""
+        XCTAssertFalse(id.isEmpty, "The test couldn't make its post")
+        defer { _ = try? o.call("DELETE", "/rest/v1/asides?id=eq.\(id)") }
+        XCTAssert(card(words).waitForExistence(timeout: 20), "A post made elsewhere never appeared without a refresh"); shot("live-post")
+
+        _ = try o.call("POST", "/rest/v1/aside_likes", ["aside_id": id, "user_id": o.me])
+        XCTAssert(card(words).buttons["Liked"].waitForExistence(timeout: 20), "A like made elsewhere never showed without a refresh"); shot("live-like")
+
+        _ = try o.call("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(id)&user_id=eq.\(o.me)")
+        XCTAssert(card(words).buttons["Like"].waitForExistence(timeout: 20), "A like taken back elsewhere still showed"); shot("live-unlike")
+
+        _ = try o.call("DELETE", "/rest/v1/asides?id=eq.\(id)")
+        XCTAssert(card(words).waitForNonExistence(timeout: 20), "A post deleted elsewhere stayed in the feed"); shot("live-deleted")
+    }
 }

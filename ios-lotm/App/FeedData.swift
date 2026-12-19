@@ -13,6 +13,8 @@ struct FPost: Identifiable, Codable {
     var quoteId: String?, quoteUser: String?, quoteText: String?
     var poll: FPoll?, book: FBook?
     var tags: [String] = [], thumb: URL? = nil
+    /// The exact time it was posted, as the database wrote it: where the next page starts.
+    var stamp: String? = nil
     var showTitle: Bool {
         if article { return !title.isEmpty }
         let n = { (t: String) in t.replacingOccurrences(of: quoteMark, with: "").lowercased().replacingOccurrences(of: #"[…\.\s"“”'‘’,:;!?-]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
@@ -64,6 +66,7 @@ final class FeedModel: ObservableObject {
     var myName: String { people[me]?.name ?? "" }
     var myAvatar: URL? { people[me]?.avatar }
     private var watching: NSObjectProtocol?
+    private var live: [NSObjectProtocol] = []
     /// Set for a member's page: only that member's posts.
     let only: String?
 
@@ -76,6 +79,13 @@ final class FeedModel: ObservableObject {
             if let d = UserDefaults.standard.dictionary(forKey: "lotm.people") as? [String: [String: String]] { people = Self.people(d) }
         }
         watching = NotificationCenter.default.addObserver(forName: .lotmFeedChanged, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in await self?.load(quiet: true) } }
+        live = [
+            NotificationCenter.default.addObserver(forName: .lotmLive, object: nil, queue: .main) { [weak self] n in
+                guard let c = n.userInfo?["change"] as? LiveChange else { return }
+                Task { @MainActor in self?.apply(c) }
+            },
+            NotificationCenter.default.addObserver(forName: .lotmLiveResync, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.soon(reload: true) } },
+        ]
     }
     private static func people(_ d: [String: [String: String]]) -> [String: Person] {
         d.mapValues { Person(name: $0["name"] ?? "", avatar: ($0["avatar"]).flatMap { $0.isEmpty ? nil : URL(string: $0) }) }
@@ -119,15 +129,16 @@ final class FeedModel: ObservableObject {
             people = Self.people(map); UserDefaults.standard.set(map, forKey: "lotm.people"); Roster.names = map.values.compactMap { $0["name"] }.filter { !$0.isEmpty }; Roster.ids = Dictionary(map.compactMap { k, v in v["name"].flatMap { $0.isEmpty ? nil : ($0, k) } }, uniquingKeysWith: { a, _ in a })
             posts = (Fe + kept).filter { doomed[$0.id] == nil }; pins = Pi; unread = Nn.count; loaded = true; failed = nil
             if only == nil, let d = try? JSONEncoder().encode(Array(Fe.prefix(25))) { UserDefaults.standard.set(d, forKey: cacheKey) }
+            Live.shared.start()
         } catch {
             if posts.isEmpty { failed = error.localizedDescription } else if !quiet { say("Couldn’t refresh: \(error.localizedDescription)") }
         }
     }
 
-    private static let cols = "id,user_id,title,subtitle,body,body_html,aside_type,link_url,thumbnail_url,image_urls,created_at,edited_at,allow_comments,reply_policy,thread_parent_id,quote_of_id,post_format,selected_edition_id,related_edition_id,audio_url,publish_at"
     /// Signed out: the last member's feed is forgotten, on screen and on the phone.
     @MainActor func signedOut() {
         if !me.isEmpty { UserDefaults.standard.removeObject(forKey: cacheKey) }
+        if only == nil { Live.shared.stop() }
         posts = []; pins = []; unread = 0; loaded = false; me = ""; rowLimit = Self.page; ended = false
     }
     /// The saved copy the app opens on. Kept in step with every like, save and vote, so the next opening shows what was last done.
@@ -150,62 +161,107 @@ final class FeedModel: ObservableObject {
         defer { loadingMore = false; if moreAgain { moreAgain = false; Task { await self.more() } } }
         guard let a = await auth() else { return }
         do {
-            let r = try await loadPosts(Supa(a: a), offset: rowLimit, limit: Self.page)
+            let oldest = posts.last.map { $0.stamp ?? ISO8601DateFormatter().string(from: $0.created) }
+            let r = try await loadPosts(Supa(a: a), before: oldest, limit: Self.page)
             let have = Set(posts.map(\.id))
             posts += r.posts.filter { !have.contains($0.id) && doomed[$0.id] == nil }
             ended = r.rows < Self.page; rowLimit += Self.page
         } catch { say("Couldn’t load more: \(error.localizedDescription)") }
     }
-    private func loadPosts(_ db: Supa, offset: Int = 0, limit: Int? = nil) async throws -> (posts: [FPost], rows: Int) {
+    /// One page of the feed, built by the database in one call (`feed_page`): each post with its likes, replies, tags, poll,
+    /// quoted post and book. `before`: only posts older than this (the oldest already shown). `ids`: exactly these posts.
+    private func loadPosts(_ db: Supa, before: String? = nil, limit: Int? = nil, ids: [String]? = nil) async throws -> (posts: [FPost], rows: Int) {
         let limit = limit ?? rowLimit
-        let me = db.a.me
-        let rows = try await db.rows("/rest/v1/asides?select=\(Self.cols)&or=(visibility.eq.public,visibility.is.null,and(user_id.eq.\(me),publish_at.not.is.null))\(only.map { "&user_id=eq.\($0)" } ?? "")&order=created_at.desc&limit=\(limit)&offset=\(offset)")
-        let muted = Set(try await db.rows("/rest/v1/member_mutes?user_id=eq.\(me)&select=muted_user_id").compactMap { $0["muted_user_id"] as? String })
-        let top = rows.filter { ($0["thread_parent_id"] as? String) == nil && !muted.contains($0["user_id"] as? String ?? "") }
-        let ids = top.compactMap { $0["id"] as? String }
-        guard !ids.isEmpty else { return ([], rows.count) }
-        let list = ids.joined(separator: ",")
-        let qids = top.compactMap { $0["quote_of_id"] as? String }, eids = Set(top.compactMap { ($0["selected_edition_id"] as? String) ?? ($0["related_edition_id"] as? String) })
-        async let L = db.rows("/rest/v1/aside_likes?aside_id=in.(\(list))&select=aside_id,user_id")
-        async let C = db.rows("/rest/v1/comments?aside_id=in.(\(list))&select=aside_id")
-        async let S = db.rows("/rest/v1/saved_posts?user_id=eq.\(me)&aside_id=in.(\(list))&select=aside_id")
-        async let PO = db.rows("/rest/v1/polls?aside_id=in.(\(list))&select=id,aside_id,options,closes_at,poll_votes(user_id,option_index)")
-        async let T = db.rows("/rest/v1/asides?thread_root_id=in.(\(list))&select=thread_root_id")
-        async let Q = db.rowsIf(!qids.isEmpty, "/rest/v1/asides?id=in.(\(qids.joined(separator: ",")))&select=id,user_id,title,body")
-        async let TG = db.rows("/rest/v1/aside_tags?aside_id=in.(\(list))&select=aside_id,tag")
-        async let E = db.rowsIf(!eids.isEmpty, "/rest/v1/editions?id=in.(\(eids.joined(separator: ",")))&select=id,title,author,cover_url")
-        let (likes, cs, saved, polls, conts, quotes, eds, tagRows) = try await (L, C, S, PO, T, Q, E, TG)
-        func count(_ a: [[String: Any]], _ k: String, _ id: String) -> Int { a.filter { $0[k] as? String == id }.count }
-        let out: [FPost] = top.map { r in
-            let id = r["id"] as? String ?? "", body = r["body"] as? String ?? ""
-            let photos = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
-            let fmt = r["post_format"] as? String
-            let article = fmt == "article" || (fmt == nil && body.split(whereSeparator: \.isWhitespace).count > 250)
-            let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-            let link = (r["link_url"] as? String).flatMap(URL.init(string:)) ?? detector?.firstMatch(in: body, range: NSRange(body.startIndex..., in: body))?.url
-            let q = (r["quote_of_id"] as? String).flatMap { qid in quotes.first { $0["id"] as? String == qid } }
-            let pr = polls.first { $0["aside_id"] as? String == id }
-            let poll = pr.map { p -> FPoll in
-                var v: [String: Int] = [:]; for x in (p["poll_votes"] as? [[String: Any]]) ?? [] { if let u = x["user_id"] as? String { v[u] = x["option_index"] as? Int ?? 0 } }
-                return FPoll(id: p["id"] as? String ?? "", options: p["options"] as? [String] ?? [], closes: (p["closes_at"] as? String).map { parseDate($0) }, votes: v)
-            }
-            let eid = (r["selected_edition_id"] as? String) ?? (r["related_edition_id"] as? String)
-            let book = eid.flatMap { e in eds.first { $0["id"] as? String == e } }.map { FBook(title: $0["title"] as? String ?? "", author: $0["author"] as? String, cover: ($0["cover_url"] as? String).flatMap(URL.init(string:)), id: $0["id"] as? String) }
-            let audio = (r["audio_url"] as? String) != nil
-            let kind = (r["publish_at"] as? String) != nil ? "Scheduled" : article ? "Article" : (r["quote_of_id"] as? String) != nil ? "Quote" : poll != nil ? "Poll" : audio ? "Voice note" : (r["aside_type"] as? String ?? "Reflection")
-            return FPost(id: id, userId: r["user_id"] as? String ?? "", title: r["title"] as? String ?? "", subtitle: r["subtitle"] as? String ?? "", body: article ? body : quoteMarked(body, r["body_html"] as? String), kind: kind,
-                         created: parseDate(r["created_at"]), edited: (r["edited_at"] as? String) != nil, publishAt: (r["publish_at"] as? String).map { parseDate($0) },
-                         photos: article ? [] : photos, link: photos.isEmpty && !audio ? link : nil, article: article, audio: audio,
-                         likes: count(likes, "aside_id", id), liked: likes.contains { $0["aside_id"] as? String == id && $0["user_id"] as? String == me },
-                         replies: count(cs, "aside_id", id), saved: saved.contains { $0["aside_id"] as? String == id },
-                         canReply: (r["allow_comments"] as? Bool ?? true) && (r["reply_policy"] as? String) != "none",
-                         continuations: count(conts, "thread_root_id", id),
-                         quoteId: q?["id"] as? String, quoteUser: q?["user_id"] as? String,
-                         quoteText: q.map { (($0["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? ($0["title"] as? String ?? "") },
-                         poll: poll, book: book, tags: tagRows.filter { $0["aside_id"] as? String == id }.compactMap { $0["tag"] as? String },
-                         thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)))
+        var args: [String: Any] = ["p_limit": ids.map { max($0.count, 1) } ?? limit]
+        if let before { args["p_before"] = before }
+        if let only { args["p_user"] = only }
+        if let ids { args["p_ids"] = ids }
+        let d = try await db.req("POST", "/rest/v1/rpc/feed_page", json: args)
+        let rows = ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]]) ?? []
+        return (rows.map { Self.post($0, me: db.a.me) }, rows.count)
+    }
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    private static func post(_ r: [String: Any], me: String) -> FPost {
+        let id = r["id"] as? String ?? "", body = r["body"] as? String ?? ""
+        let photos = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
+        let fmt = r["post_format"] as? String
+        let article = fmt == "article" || (fmt == nil && body.split(whereSeparator: \.isWhitespace).count > 250)
+        let link = (r["link_url"] as? String).flatMap(URL.init(string:)) ?? detector?.firstMatch(in: body, range: NSRange(body.startIndex..., in: body))?.url
+        let q = r["quoted"] as? [String: Any]
+        let poll = (r["poll"] as? [String: Any]).map { p -> FPoll in
+            var v: [String: Int] = [:]; for x in (p["votes"] as? [[String: Any]]) ?? [] { if let u = x["user_id"] as? String { v[u] = x["option_index"] as? Int ?? 0 } }
+            return FPoll(id: p["id"] as? String ?? "", options: p["options"] as? [String] ?? [], closes: (p["closes_at"] as? String).map { parseDate($0) }, votes: v)
         }
-        return (out, rows.count)
+        let book = (r["book"] as? [String: Any]).map { FBook(title: $0["title"] as? String ?? "", author: $0["author"] as? String, cover: ($0["cover_url"] as? String).flatMap(URL.init(string:)), id: $0["id"] as? String) }
+        let audio = (r["audio_url"] as? String) != nil
+        let kind = (r["publish_at"] as? String) != nil ? "Scheduled" : article ? "Article" : (r["quote_of_id"] as? String) != nil ? "Quote" : poll != nil ? "Poll" : audio ? "Voice note" : (r["aside_type"] as? String ?? "Reflection")
+        return FPost(id: id, userId: r["user_id"] as? String ?? "", title: r["title"] as? String ?? "", subtitle: r["subtitle"] as? String ?? "", body: article ? body : quoteMarked(body, r["body_html"] as? String), kind: kind,
+                     created: parseDate(r["created_at"]), edited: (r["edited_at"] as? String) != nil, publishAt: (r["publish_at"] as? String).map { parseDate($0) },
+                     photos: article ? [] : photos, link: photos.isEmpty && !audio ? link : nil, article: article, audio: audio,
+                     likes: r["likes"] as? Int ?? 0, liked: r["liked"] as? Bool ?? false,
+                     replies: r["replies"] as? Int ?? 0, saved: r["saved"] as? Bool ?? false,
+                     canReply: (r["allow_comments"] as? Bool ?? true) && (r["reply_policy"] as? String) != "none",
+                     continuations: r["continuations"] as? Int ?? 0,
+                     quoteId: q?["id"] as? String, quoteUser: q?["user_id"] as? String,
+                     quoteText: q.map { (($0["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? ($0["title"] as? String ?? "") },
+                     poll: poll, book: book, tags: r["tags"] as? [String] ?? [],
+                     thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)), stamp: r["created_at"] as? String)
+    }
+
+    // MARK: live updates (Live.swift): changes are gathered for a moment, then fetched in one call
+
+    private var pendingIds: Set<String> = []
+    private var pendingAll = false
+    private var pendingReload = false
+    private var flushing: Task<Void, Never>?
+    /// Posts with a like, save or vote still on its way: a refresh leaves them as the member set them.
+    private var sending: Set<String> = []
+
+    @MainActor private func apply(_ c: LiveChange) {
+        guard loaded, !me.isEmpty else { return }
+        switch (c.table, c.type) {
+        case ("asides", "INSERT"):
+            if let root = c.record["thread_root_id"] as? String { soon([root]) }                 // a thread's next part: its first post's count
+            else if only == nil || c.record["user_id"] as? String == only { soon(reload: true) }  // a new post: load the top again
+        case ("asides", "DELETE"):
+            guard let id = c.old["id"] as? String, posts.contains(where: { $0.id == id }), doomed[id] == nil else { return }
+            withAnimation(.snappy) { posts.removeAll { $0.id == id } }; stash()
+        case ("asides", _):
+            if let id = c.record["id"] as? String { soon([id]) }
+        default:                                                                                   // likes and replies
+            if c.type == "DELETE" { soon(nil) }                                                    // which post isn't sent: recount all on screen
+            else if let id = c.record["aside_id"] as? String { soon([id]) }
+        }
+    }
+    @MainActor private func soon(_ ids: Set<String>? = nil, reload: Bool = false) {
+        if reload { pendingReload = true } else if let ids { pendingIds.formUnion(ids) } else { pendingAll = true }
+        guard flushing == nil else { return }
+        flushing = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard let self else { return }
+            let reload = self.pendingReload, all = self.pendingAll, ids = self.pendingIds
+            self.pendingReload = false; self.pendingAll = false; self.pendingIds = []
+            if reload { await self.load(quiet: true) }
+            else { await self.refresh(all ? Set(self.posts.map(\.id)) : ids) }
+            self.flushing = nil
+            if self.pendingReload || self.pendingAll || !self.pendingIds.isEmpty { self.soon([]) }   // more arrived meanwhile
+        }
+    }
+    /// Fetches these posts again and puts them in place; one that no longer comes back (deleted, hidden) leaves the feed.
+    @MainActor private func refresh(_ want: Set<String>) async {
+        let ids = want.filter { id in posts.contains { $0.id == id } && doomed[id] == nil }
+        guard !ids.isEmpty, let a = await auth(), let got = try? await loadPosts(Supa(a: a), ids: Array(ids)).posts else { return }
+        let byId = Dictionary(got.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var next = posts
+        for k in next.indices {
+            let id = next[k].id
+            guard ids.contains(id), !sending.contains(id), let p = byId[id] else { continue }
+            next[k] = p
+        }
+        next.removeAll { ids.contains($0.id) && byId[$0.id] == nil && !sending.contains($0.id) }
+        let held = ids.filter { sending.contains($0) }
+        if !held.isEmpty { pendingIds.formUnion(held); soon([]) }   // fetched again once the member's own change has gone
+        posts = next; stash()
     }
 
     private func loadPins(_ db: Supa) async throws -> [FPin] {
@@ -263,6 +319,7 @@ final class FeedModel: ObservableObject {
         posts[k].liked.toggle(); posts[k].likes += posts[k].liked ? 1 : -1
         let on = posts[k].liked; if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
         stash()
+        sending.insert(p.id); defer { sending.remove(p.id) }
         await send(on ? "like it" : "take the like back", back: { [weak self] in self?.flip(p.id) { $0.liked = !on; $0.likes += on ? -1 : 1 } }) { db in
             if on { try await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": p.id, "user_id": db.a.me]) }
             else { try await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
@@ -271,6 +328,7 @@ final class FeedModel: ObservableObject {
     @MainActor func save(_ p: FPost) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
         posts[k].saved.toggle(); let on = posts[k].saved; UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        sending.insert(p.id); defer { sending.remove(p.id) }
         await send(on ? "save it" : "unsave it", back: { [weak self] in self?.flip(p.id) { $0.saved = !on } }) { db in
             if on { try await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": p.id, "user_id": db.a.me]) }
             else { try await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
@@ -283,6 +341,7 @@ final class FeedModel: ObservableObject {
         if mine == i { poll.votes[me] = nil } else { poll.votes[me] = i }
         posts[k].poll = poll; UISelectionFeedbackGenerator().selectionChanged()
         let me = self.me
+        sending.insert(p.id); defer { sending.remove(p.id) }
         await send("record your vote", back: { [weak self] in self?.flip(p.id) { $0.poll?.votes[me] = mine } }) { db in
             if mine != nil { try await db.req("DELETE", "/rest/v1/poll_votes?poll_id=eq.\(poll.id)&user_id=eq.\(db.a.me)") }
             if mine != i { try await db.req("POST", "/rest/v1/poll_votes", json: ["poll_id": poll.id, "user_id": db.a.me, "option_index": i]) }
