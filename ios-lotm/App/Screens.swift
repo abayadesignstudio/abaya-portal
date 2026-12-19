@@ -13,11 +13,13 @@ extension EnvironmentValues { var closeScreen: CloseAction { get { self[CloseKey
 /// How many screens are up over the app's first page. While any is, that page's moving parts rest.
 final class Overlays: ObservableObject { static let shared = Overlays(); @Published var count = 0 }
 
-final class SlideHost: UIHostingController<AnyView> {
+final class SlideHost: UIHostingController<AnyView>, UIGestureRecognizerDelegate {
     let slide = SlideIn()
+    /// How far in from the left edge a swipe back can start (wider than the system's own edge, as in Messages).
+    static let grab: CGFloat = 44
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); if isBeingPresented || isMovingToParent { Overlays.shared.count += 1 } }
     override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); if isBeingDismissed || isMovingFromParent { Overlays.shared.count = max(0, Overlays.shared.count - 1) } }
-    @objc func edge(_ g: UIScreenEdgePanGestureRecognizer) {
+    @objc func edge(_ g: UIPanGestureRecognizer) {
         let w = max(view.bounds.width, 1), p = max(0, min(1, g.translation(in: view).x / w))
         switch g.state {
         case .began: slide.interactive = true; view.endEditing(true); dismiss(animated: true)
@@ -28,6 +30,16 @@ final class SlideHost: UIHostingController<AnyView> {
             slide.interactive = false
         default: break
         }
+    }
+    // The swipe back: only for a touch that starts near the left edge, only rightward, and ahead of what the page itself
+    // does with a drag there (scrolling, a message's swipe to reply), so going back to the list is never a fight.
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive t: UITouch) -> Bool { t.location(in: view).x <= Self.grab }
+    func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        guard let pan = g as? UIPanGestureRecognizer else { return true }
+        let v = pan.velocity(in: view); return v.x > 0 && abs(v.x) > abs(v.y)
+    }
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other.view?.isDescendant(of: view) == true
     }
 }
 
@@ -43,7 +55,7 @@ func presentSlide<V: View>(_ screen: V) {
     vc.view.backgroundColor = UIColor(red: 0.231, green: 0.243, blue: 0.165, alpha: 1)
     vc.modalPresentationStyle = .overFullScreen
     vc.transitioningDelegate = vc.slide
-    let pan = UIScreenEdgePanGestureRecognizer(target: vc, action: #selector(SlideHost.edge(_:))); pan.edges = .left
+    let pan = UIPanGestureRecognizer(target: vc, action: #selector(SlideHost.edge(_:))); pan.delegate = vc
     vc.view.addGestureRecognizer(pan)
     top.present(vc, animated: true)
 }

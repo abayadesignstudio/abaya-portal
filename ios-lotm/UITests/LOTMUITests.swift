@@ -449,4 +449,19 @@ final class LOTMUITests: XCTestCase {
         _ = try o.call("DELETE", "/rest/v1/asides?id=eq.\(id)")
         XCTAssert(card(words).waitForNonExistence(timeout: 20), "A post deleted elsewhere stayed in the feed"); shot("live-deleted")
     }
+
+    /// A screen that slid in (a conversation, Notifications) goes back with a swipe that starts a thumb's width in from the
+    /// left edge, not only on the edge itself (as in Messages).
+    func testSwipeBack() throws {
+        try signedIn()
+        let bell = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Notifications'")).firstMatch
+        XCTAssert(bell.waitForExistence(timeout: 20), "No notifications bell"); bell.tap()
+        let page = app.buttons["Read all"]
+        XCTAssert(page.waitForExistence(timeout: 10), "Notifications didn't open"); pause(1); shot("slid-in")
+        let w = app.frame.width
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: app.frame.height * 0.55))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: w * 0.7, dy: 0)))
+        XCTAssert(page.waitForNonExistence(timeout: 5), "Swiping right from near the left edge didn't go back"); shot("swiped-back")
+        XCTAssert(dock.waitForExistence(timeout: 5), "Back from Notifications didn't show the feed")
+    }
 }
