@@ -290,8 +290,9 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(dock.waitForExistence(timeout: 40), "The app didn't reopen to the feed")
         // a plain text lookup: asking for "the card containing" on every swipe made the simulator time out
         let oldest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "For Consideration")).firstMatch
+        // swipe in fives and look between them: a lookup after every swipe kept the simulator from ever settling
         var swipes = 0
-        while !oldest.exists && swipes < 70 { app.swipeUp(velocity: .fast); swipes += 1 }
+        while !oldest.exists && swipes < 70 { for _ in 0..<5 { app.swipeUp(velocity: .fast) }; swipes += 5; pause(1) }
         print("TREE[older] oldest post found: \(oldest.exists) after \(swipes) swipes")
         XCTAssert(oldest.exists, "Scrolling never reached the club's oldest post: older pages didn't load")
     }
@@ -336,8 +337,12 @@ final class LOTMUITests: XCTestCase {
         let page = app.descendants(matching: .any).matching(identifier: "book-page").firstMatch
         XCTAssert(page.waitForExistence(timeout: 40), "The book page didn't open")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Leisure")).firstMatch.waitForExistence(timeout: 20), "The book page didn't load its book"); shot("book")
+        // start clean, whatever an interrupted earlier run left
+        if app.buttons["shelf-reading"].isSelected { app.buttons["shelf-reading"].tap(); if app.buttons["Remove"].waitForExistence(timeout: 5) { app.buttons["Remove"].tap() }; pause(2) }
+        if let on = (1...5).last(where: { app.buttons["star-\($0)"].isSelected }) { app.buttons["star-\(on)"].tap(); pause(2) }
         app.buttons["shelf-reading"].tap(); pause(2)
         app.buttons["star-4"].tap(); pause(2)
+        XCTAssert(app.buttons["star-4"].isSelected && !app.buttons["star-5"].isSelected, "The rating didn't take")
         app.buttons["review-write"].tap()
         let words = "Test review \(Int(Date().timeIntervalSince1970) % 100000)"
         let field = app.textViews["review-text"].exists ? app.textViews["review-text"] : app.textFields["review-text"]
@@ -348,7 +353,7 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(page.waitForExistence(timeout: 40), "The book page didn't open again")
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 20), "The review wasn't kept")
         XCTAssert(app.buttons["shelf-reading"].isSelected, "The shelf wasn't kept")
-        XCTAssert(app.buttons["star-4"].exists, "No stars"); shot("kept")
+        XCTAssert(app.buttons["star-4"].isSelected && !app.buttons["star-5"].isSelected, "The 4-star rating wasn't kept"); shot("kept")
         // undo: clear the rating and review, take it off the shelf
         app.buttons["star-4"].tap(); pause(2)
         let f2 = app.textViews["review-text"].exists ? app.textViews["review-text"] : app.textFields["review-text"]

@@ -240,7 +240,7 @@ struct BookScreen: View {
                         Image(systemName: (m.rating ?? 0) >= i ? "star.fill" : "star").font(.system(size: 26, weight: .semibold))
                             .foregroundStyle(Color(rgb: 0xd9b26a)).frame(width: 44, height: 44).contentShape(Rectangle())
                             .scaleEffect((m.rating ?? 0) == i ? 1.08 : 1).animation(Motion.spring, value: m.rating)
-                    }.buttonStyle(.plain).accessibilityLabel("\(i) star\(i == 1 ? "" : "s")").accessibilityIdentifier("star-\(i)")
+                    }.buttonStyle(.plain).accessibilityLabel("\(i) star\(i == 1 ? "" : "s")").accessibilityIdentifier("star-\(i)").accessibilityAddTraits((m.rating ?? 0) >= i ? .isSelected : [])
                 }
             }
             if editing || !m.review.isEmpty {
