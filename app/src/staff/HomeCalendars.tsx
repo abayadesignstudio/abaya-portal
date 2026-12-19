@@ -805,6 +805,17 @@ export function MonthCalendar({ me, admin, people, projects, phone, native }: { 
   const [lateOpen, setLateOpen] = useState(false)
   useCalendarChanges((kind) => { if (kind === 'tasks') { tasks.reload(); evs.reload(); marks.reload(); late.reload() } else { feed.reload(); links.reload() } })
   const reload = () => calendarChanged('tasks')
+  // Fresh data without leaving the page: when the tab or the phone app comes back to the front, every 5 minutes while it is showing,
+  // and when the phone app asks (opening its Calendar tab, pull to refresh). At most once every 15 seconds.
+  const lastFresh = useRef(Date.now())
+  const refreshAll = useRef(() => {})
+  refreshAll.current = () => { if (Date.now() - lastFresh.current < 15000) return; lastFresh.current = Date.now(); calendarChanged('tasks'); calendarChanged('events') }
+  useEffect(() => {
+    const vis = () => { if (document.visibilityState === 'visible') refreshAll.current() }
+    const t = setInterval(vis, 5 * 60000)
+    document.addEventListener('visibilitychange', vis); window.addEventListener('focus', vis)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', vis); window.removeEventListener('focus', vis) }
+  }, [])
   const today = isoDate(new Date())
   const shift = (n: number) => setCursor(phone && view !== 'month' ? addDays(day0, 7 * n) : view === 'month' ? new Date(month.getFullYear(), month.getMonth() + n, 1) : addDays(day0, n * (view === 'week' ? 7 * weeks : view === 'day' ? 1 : 7)))
   const last = new Date(month.getFullYear(), month.getMonth() + 1, 0)
@@ -898,7 +909,7 @@ export function MonthCalendar({ me, admin, people, projects, phone, native }: { 
   const act = useRef<(m: Record<string, any>) => void>(() => {}) // eslint-disable-line @typescript-eslint/no-explicit-any
   act.current = async (m) => {
     const at = document.body
-    if (m.act === 'hello') { sent.current = ''; setMsg((x) => x) ; return setCursor((c) => new Date(c)) }
+    if (m.act === 'hello') { sent.current = ''; refreshAll.current(); return setCursor((c) => new Date(c)) }
     if (m.act === 'cursor' && m.day) return setCursor(parseDate(String(m.day)))
     if (m.act === 'view' && (m.view === 'list' || m.view === 'day' || m.view === 'month')) return setPhoneView(m.view)
     if (m.act === 'who') return setWho(String(m.id || 'all'))
