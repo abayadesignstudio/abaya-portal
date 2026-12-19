@@ -17,6 +17,7 @@ struct Shell: View {
     @StateObject private var library = LibraryModel()
     @State private var splash = true
     @ObservedObject private var session = Session.shared
+    @ObservedObject private var books = BookOpener.shared
     /// The web's own tab screens; anything else it shows (a profile, the devotion, a web form) is a page over the app.
     private static let webTabs: Set<String> = ["/native", "/reading", "/people", "/settings", "/notebook/index", "/chat", "/loading", "/login", "/pending", ""]
     private var path: String { String(web.route.split(separator: "?", maxSplits: 1).first ?? "") }
@@ -40,7 +41,14 @@ struct Shell: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: session.state)
-        .task { await Session.shared.start(web.view) }
+        .task {
+            await Session.shared.start(web.view)
+            // the checks open a book's page directly (-lotmOpenBook <id>)
+            if let b = UserDefaults.standard.string(forKey: "lotmOpenBook") { try? await Task.sleep(nanoseconds: 1_500_000_000); BookOpener.shared.show(b) }
+        }
+        .sheet(item: $books.open) { b in
+            BookScreen(id: b.id, openPost: { id in feed.open(id, false) }).presentationDetents([.large]).presentationBackground(T.paper)
+        }
         // Signed in (or out): the feed and the chat start again as the member now signed in.
         .onChange(of: session.state) { old, new in
             if new == .signedIn && old != .signedIn { Task { await feed.load(); if chatOpen { await ChatSession.shared.start(web.view) } } }
@@ -777,7 +785,7 @@ struct PostCard: View {
         }
         if p.audio { Button { m.open(p.id, false) } label: { Label("Voice note", systemImage: "play.fill") }.buttonStyle(PillStyle()).padding(.top, 10) }
         PhotoRow(urls: p.photos).padding(.top, p.photos.isEmpty ? 0 : 14)
-        if let b = p.book { BookCard(b: b).padding(.top, 14) }
+        if let b = p.book { Button { BookOpener.shared.show(b.id) } label: { BookCard(b: b) }.buttonStyle(Press(scale: 0.98)).padding(.top, 14).accessibilityIdentifier("post-book") }
         if let q = p.quoteId { QuoteEmbed(userId: p.quoteUser ?? "", text: p.quoteText ?? "", m: m).onTapGesture { m.open(q, false) }.padding(.top, 14) }
         if let poll = p.poll { PollView(poll: poll, me: m.me) { i in Task { await m.vote(p, i) } }.padding(.top, 14) }
         if let l = p.link { LinkCard(url: l).padding(.top, 14) }

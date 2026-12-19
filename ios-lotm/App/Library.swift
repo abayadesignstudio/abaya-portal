@@ -6,9 +6,9 @@ import WebKit
 
 // MARK: - Data
 
-struct LRead: Identifiable, Equatable { let id: String; var page: Int, status: String, title: String, author: String?, cover: URL?, total: Int?, bookURL: String?, sort: Int }
-struct LUpdate: Identifiable, Equatable { let id: String; var title: String, author: String?, synopsis: String?, position: String?, clubPage: Int? = nil, clubTotal: Int? = nil, bookURL: String?, cover: URL?, file: String?, studyAt: Date?, place: String?, placeURL: String?, created: Date }
-struct LPast: Identifiable, Equatable { let id: String; var title: String, author: String?, cover: URL?, bookURL: String?, created: Date }
+struct LRead: Identifiable, Equatable { let id: String; var page: Int, status: String, title: String, author: String?, cover: URL?, total: Int?, bookURL: String?, sort: Int; var book: String? = nil }
+struct LUpdate: Identifiable, Equatable { let id: String; var title: String, author: String?, synopsis: String?, position: String?, clubPage: Int? = nil, clubTotal: Int? = nil, bookURL: String?, cover: URL?, file: String?, studyAt: Date?, place: String?, placeURL: String?, created: Date; var book: String? = nil }
+struct LPast: Identifiable, Equatable { let id: String; var title: String, author: String?, cover: URL?, bookURL: String?, created: Date; var book: String? = nil }
 struct LEvent: Identifiable, Equatable { let id: String; var title: String, details: String?, place: String?, placeURL: String?, starts: Date, link: String? }
 struct LSug: Identifiable, Equatable { let id: String; var user: String, title: String, dateRaw: String?, place: String?, details: String? }
 struct LLink: Identifiable, Equatable { let id: String; var user: String, url: String, title: String, publication: String?, image: URL?, likes: Int }
@@ -84,8 +84,8 @@ final class LibraryModel: ObservableObject {
         guard let db = await db() else { loaded = true; return }
         let me = db.a.me
         async let U = db.rows("/rest/v1/club_updates?select=*&order=created_at.desc&limit=30")
-        async let R = db.rows("/rest/v1/current_reads?user_id=eq.\(me)&select=id,current_page,status,sort_order,custom_title,custom_author,custom_cover_url,custom_total_pages,editions(title,author,cover_url,total_pages,book_url)&order=sort_order")
-        async let B = db.rows("/rest/v1/books_read?select=id,title,author,cover_url,book_url,created_at&order=created_at.desc")
+        async let R = db.rows("/rest/v1/current_reads?user_id=eq.\(me)&select=id,edition_id,current_page,status,sort_order,custom_title,custom_author,custom_cover_url,custom_total_pages,editions(title,author,cover_url,total_pages,book_url)&order=sort_order")
+        async let B = db.rows("/rest/v1/books_read?select=id,edition_id,title,author,cover_url,book_url,created_at&order=created_at.desc")
         async let O = db.rows("/rest/v1/club_shelf_order?year=eq.\(year)&select=titles")
         async let N = db.rows("/rest/v1/private_notes?user_id=eq.\(me)&book_title=not.is.null&select=book_title")
         async let P = db.rows("/rest/v1/profiles?id=eq.\(me)&select=role")
@@ -93,14 +93,14 @@ final class LibraryModel: ObservableObject {
         // what is on screen stays until an answer actually arrives. The books are tried once more before giving up.
         let u = (try? await U) ?? [], bGot = try? await B
         var rGot = try? await R
-        if rGot == nil { try? await Task.sleep(nanoseconds: 600_000_000); rGot = try? await db.rows("/rest/v1/current_reads?user_id=eq.\(me)&select=id,current_page,status,sort_order,custom_title,custom_author,custom_cover_url,custom_total_pages,editions(title,author,cover_url,total_pages,book_url)&order=sort_order") }
+        if rGot == nil { try? await Task.sleep(nanoseconds: 600_000_000); rGot = try? await db.rows("/rest/v1/current_reads?user_id=eq.\(me)&select=id,edition_id,current_page,status,sort_order,custom_title,custom_author,custom_cover_url,custom_total_pages,editions(title,author,cover_url,total_pages,book_url)&order=sort_order") }
         let b = bGot ?? []
-        if bGot != nil || past.isEmpty { past = b.compactMap { x in (x["id"] as? String).map { LPast(id: $0, title: x["title"] as? String ?? "", author: x["author"] as? String, cover: lurl(x["cover_url"]), bookURL: x["book_url"] as? String, created: parseDate(x["created_at"])) } } }
+        if bGot != nil || past.isEmpty { past = b.compactMap { x in (x["id"] as? String).map { LPast(id: $0, title: x["title"] as? String ?? "", author: x["author"] as? String, cover: lurl(x["cover_url"]), bookURL: x["book_url"] as? String, created: parseDate(x["created_at"]), book: x["edition_id"] as? String) } } }
         let rows: [LUpdate] = u.compactMap { x in
             guard let id = x["id"] as? String else { return nil }
             return LUpdate(id: id, title: x["book_title"] as? String ?? "", author: x["book_author"] as? String, synopsis: x["synopsis"] as? String, position: x["reading_position"] as? String, clubPage: x["club_page"] as? Int, clubTotal: x["club_total"] as? Int,
                            bookURL: x["book_url"] as? String, cover: lurl(x["cover_url"]) ?? lurl(x["cover_image_url"]), file: (x["reading_file_url"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                           studyAt: (x["study_at"] as? String).map { parseDate($0) }, place: x["study_location"] as? String, placeURL: x["study_location_url"] as? String, created: parseDate(x["created_at"]))
+                           studyAt: (x["study_at"] as? String).map { parseDate($0) }, place: x["study_location"] as? String, placeURL: x["study_location_url"] as? String, created: parseDate(x["created_at"]), book: x["edition_id"] as? String)
         }
         var seen: [String: LUpdate] = [:], order: [String] = []
         let newest = rows.first?.created ?? Date()
@@ -115,7 +115,7 @@ final class LibraryModel: ObservableObject {
             let e = x["editions"] as? [String: Any]
             return LRead(id: id, page: x["current_page"] as? Int ?? 0, status: x["status"] as? String ?? "reading", title: (e?["title"] as? String) ?? (x["custom_title"] as? String) ?? "Book",
                          author: (e?["author"] as? String) ?? (x["custom_author"] as? String), cover: lurl(e?["cover_url"]) ?? lurl(x["custom_cover_url"]),
-                         total: (e?["total_pages"] as? Int) ?? (x["custom_total_pages"] as? Int), bookURL: e?["book_url"] as? String, sort: x["sort_order"] as? Int ?? 0)
+                         total: (e?["total_pages"] as? Int) ?? (x["custom_total_pages"] as? Int), bookURL: e?["book_url"] as? String, sort: x["sort_order"] as? Int ?? 0, book: x["edition_id"] as? String)
         } }
         shelfOrder = ((try? await O)?.first?["titles"] as? [String]) ?? []
         var c: [String: Int] = [:]; for x in (try? await N) ?? [] { if let t = x["book_title"] as? String { c[lnorm(t), default: 0] += 1 } }; notes = c
@@ -689,6 +689,7 @@ private struct CoverBack: View {
         VStack(spacing: 0) {
             Menu {
                 if r.status != "finished" { Button { close(); Task { await m.setStatus(r, "finished") } } label: { Label("Mark complete", systemImage: "checkmark") } }
+                if r.book != nil { Button { close(); BookOpener.shared.show(r.book) } label: { Label("About this book", systemImage: "book") } }
                 Button { UIApplication.shared.open(amazon(r.title, r.author, r.bookURL)) } label: { Label("Amazon", systemImage: "arrow.up.right") }
                 Button(role: .destructive) { confirmRemove = true } label: { Label("Remove", systemImage: "trash") }
             } label: { Image(systemName: "ellipsis").font(.system(size: 16, weight: .bold)).foregroundStyle(dark.opacity(0.7)).frame(width: 56, height: 32).contentShape(Rectangle()) }
@@ -894,7 +895,7 @@ struct LibraryScreen: View {
         for (i, b) in m.doneThisYear.enumerated() {
             let month = b.created.formatted(.dateTime.month(.wide))
             let item = ShelfItem(id: "done" + b.id, title: lshort(b.title), cover: b.cover, shade: SHADES[(i + 4) % SHADES.count], movable: m.admin,
-                                 sub: AnyView(Text("Read · \(month)").font(.sans(12)).foregroundStyle(T.muted)), open: { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) })
+                                 sub: AnyView(Text("Read · \(month)").font(.sans(12)).foregroundStyle(T.muted)), open: { if b.book != nil { BookOpener.shared.show(b.book) } else { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) } })
             books.append((rank(b.title, done: true), item))
         }
         var out: [ShelfItem] = m.admin ? [ShelfItem(id: "addclub", title: "Add an LOTM book", plus: true, open: { pending = nil; clubSearch = true })] : []
@@ -1398,7 +1399,10 @@ private struct ClubBookSheet: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(lshort(b.title)).font(.serif(19, .semibold)).foregroundStyle(T.ink)
                         if let a = b.author { Text("by \(a)").font(.serif(15, italic: true)).foregroundStyle(T.muted) }
-                        Button("Amazon ↗") { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) }.font(.sans(13, .semibold)).foregroundStyle(T.ink).padding(.top, 4)
+                        HStack(spacing: 16) {
+                            if b.book != nil { Button("Book page") { close(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { BookOpener.shared.show(b.book) } }.accessibilityIdentifier("club-book-page") }
+                            Button("Amazon ↗") { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) }
+                        }.font(.sans(13, .semibold)).foregroundStyle(T.ink).padding(.top, 4)
                     }
                 }
                 if let line = assigned { Text(line).font(.sans(15, .semibold)).foregroundStyle(T.ink) }

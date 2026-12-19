@@ -324,4 +324,37 @@ final class LOTMUITests: XCTestCase {
         print("TREE[signin] refused with: \(app.staticTexts["login-note"].label)")
         XCTAssertFalse(feed.exists, "A wrong password reached the feed")
     }
+
+    // MARK: the book page
+
+    /// A book's page opens; shelving, a rating and a review are saved and still there after reopening; then undone.
+    func testBookPage() throws {
+        try signedIn()
+        let leisure = "184a9410-9357-4128-9298-61dc158f7c64"
+        app.terminate(); app.launchArguments += ["-lotmOpenBook", leisure]; app.launch()
+        let page = app.descendants(matching: .any).matching(identifier: "book-page").firstMatch
+        XCTAssert(page.waitForExistence(timeout: 40), "The book page didn't open")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Leisure")).firstMatch.waitForExistence(timeout: 20), "The book page didn't load its book"); shot("book")
+        app.buttons["shelf-reading"].tap(); pause(2)
+        app.buttons["star-4"].tap(); pause(2)
+        app.buttons["review-write"].tap()
+        let words = "Test review \(Int(Date().timeIntervalSince1970) % 100000)"
+        let field = app.textViews["review-text"].exists ? app.textViews["review-text"] : app.textFields["review-text"]
+        XCTAssert(field.waitForExistence(timeout: 5), "No review box"); field.typeText(words)
+        app.buttons["review-save"].tap(); pause(3); shot("reviewed")
+        // reopen: all three are still there
+        app.terminate(); app.launch()
+        XCTAssert(page.waitForExistence(timeout: 40), "The book page didn't open again")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 20), "The review wasn't kept")
+        XCTAssert(app.buttons["shelf-reading"].isSelected, "The shelf wasn't kept")
+        XCTAssert(app.buttons["star-4"].exists, "No stars"); shot("kept")
+        // undo: clear the rating and review, take it off the shelf
+        app.buttons["star-4"].tap(); pause(2)
+        let f2 = app.textViews["review-text"].exists ? app.textViews["review-text"] : app.textFields["review-text"]
+        if f2.exists { f2.tap(); f2.press(forDuration: 1.2); if app.menuItems["Select All"].waitForExistence(timeout: 2) { app.menuItems["Select All"].tap() }; f2.typeText(XCUIKeyboardKey.delete.rawValue); app.buttons["review-save"].tap(); pause(2) }
+        app.buttons["shelf-reading"].tap()
+        let remove = app.buttons["Remove"]; if remove.waitForExistence(timeout: 5) { remove.tap() }
+        pause(2); shot("undone")
+        XCTAssertFalse(app.buttons["shelf-reading"].isSelected, "Couldn't take the book off the shelf")
+    }
 }

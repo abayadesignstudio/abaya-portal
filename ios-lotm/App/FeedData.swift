@@ -4,7 +4,7 @@ import WebKit
 // MARK: - Feed data
 
 struct FPoll: Codable { let id: String; let options: [String]; let closes: Date?; var votes: [String: Int] }   // member → choice
-struct FBook: Codable { let title: String; let author: String?; let cover: URL? }
+struct FBook: Codable { let title: String; let author: String?; let cover: URL?; var id: String? = nil }
 struct FPost: Identifiable, Codable {
     let id: String, userId: String
     var title: String, subtitle: String, body: String, kind: String, created: Date, edited: Bool, publishAt: Date?
@@ -180,7 +180,7 @@ final class FeedModel: ObservableObject {
                 return FPoll(id: p["id"] as? String ?? "", options: p["options"] as? [String] ?? [], closes: (p["closes_at"] as? String).map { parseDate($0) }, votes: v)
             }
             let eid = (r["selected_edition_id"] as? String) ?? (r["related_edition_id"] as? String)
-            let book = eid.flatMap { e in eds.first { $0["id"] as? String == e } }.map { FBook(title: $0["title"] as? String ?? "", author: $0["author"] as? String, cover: ($0["cover_url"] as? String).flatMap(URL.init(string:))) }
+            let book = eid.flatMap { e in eds.first { $0["id"] as? String == e } }.map { FBook(title: $0["title"] as? String ?? "", author: $0["author"] as? String, cover: ($0["cover_url"] as? String).flatMap(URL.init(string:)), id: $0["id"] as? String) }
             let audio = (r["audio_url"] as? String) != nil
             let kind = (r["publish_at"] as? String) != nil ? "Scheduled" : article ? "Article" : (r["quote_of_id"] as? String) != nil ? "Quote" : poll != nil ? "Poll" : audio ? "Voice note" : (r["aside_type"] as? String ?? "Reflection")
             return FPost(id: id, userId: r["user_id"] as? String ?? "", title: r["title"] as? String ?? "", subtitle: r["subtitle"] as? String ?? "", body: article ? body : quoteMarked(body, r["body_html"] as? String), kind: kind,
