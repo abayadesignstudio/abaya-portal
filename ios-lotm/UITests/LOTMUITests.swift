@@ -272,7 +272,7 @@ final class LOTMUITests: XCTestCase {
         XCTAssertEqual(relaunchAndWatch(words), ["Like"], "After an unlike, the reopened app showed something other than not-liked throughout")
         card(words).buttons["Like"].tap()
         XCTAssertEqual(relaunchAndWatch(words), ["Liked"], "A like made just before closing the app was lost or shown late")
-        deletePost(words)
+        deletePost(words); settle()   // wait out Undo so the post really goes (it was left behind each run)
     }
     /// A bullet, a number or a quote mark with no words can't be posted.
     func testMarksAloneCantPost() throws {
