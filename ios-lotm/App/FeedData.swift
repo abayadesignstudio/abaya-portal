@@ -213,6 +213,7 @@ final class FeedModel: ObservableObject {
     private var pendingIds: Set<String> = []
     private var pendingAll = false
     private var pendingReload = false
+    private var pendingNew: Set<String> = []
     private var flushing: Task<Void, Never>?
     /// Posts with a like, save or vote still on its way: a refresh leaves them as the member set them.
     private var sending: Set<String> = []
@@ -222,7 +223,8 @@ final class FeedModel: ObservableObject {
         switch (c.table, c.type) {
         case ("asides", "INSERT"):
             if let root = c.record["thread_root_id"] as? String { soon([root]) }                 // a thread's next part: its first post's count
-            else if only == nil || c.record["user_id"] as? String == only { soon(reload: true) }  // a new post: load the top again
+            else if let id = c.record["id"] as? String, only == nil || c.record["user_id"] as? String == only,
+                    !posts.contains(where: { $0.id == id }) { soon(new: id) }                           // a new post not yet shown: load the top again
         case ("asides", "DELETE"):
             guard let id = c.old["id"] as? String, posts.contains(where: { $0.id == id }), doomed[id] == nil else { return }
             withAnimation(.snappy) { posts.removeAll { $0.id == id } }; stash()
@@ -233,18 +235,20 @@ final class FeedModel: ObservableObject {
             else if let id = c.record["aside_id"] as? String { soon([id]) }
         }
     }
-    @MainActor private func soon(_ ids: Set<String>? = nil, reload: Bool = false) {
-        if reload { pendingReload = true } else if let ids { pendingIds.formUnion(ids) } else { pendingAll = true }
+    @MainActor private func soon(_ ids: Set<String>? = nil, reload: Bool = false, new: String? = nil) {
+        if let new { pendingNew.insert(new) } else if reload { pendingReload = true } else if let ids { pendingIds.formUnion(ids) } else { pendingAll = true }
         guard flushing == nil else { return }
         flushing = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard let self else { return }
-            let reload = self.pendingReload, all = self.pendingAll, ids = self.pendingIds
-            self.pendingReload = false; self.pendingAll = false; self.pendingIds = []
+            // a new post the member's own refresh (after writing it) has already brought in needs no second load
+            let unseen = self.pendingNew.contains { id in self.doomed[id] == nil && !self.posts.contains { $0.id == id } }
+            let reload = self.pendingReload || unseen, all = self.pendingAll, ids = self.pendingIds
+            self.pendingReload = false; self.pendingAll = false; self.pendingIds = []; self.pendingNew = []
             if reload { await self.load(quiet: true) }
             else { await self.refresh(all ? Set(self.posts.map(\.id)) : ids) }
             self.flushing = nil
-            if self.pendingReload || self.pendingAll || !self.pendingIds.isEmpty { self.soon([]) }   // more arrived meanwhile
+            if self.pendingReload || self.pendingAll || !self.pendingIds.isEmpty || !self.pendingNew.isEmpty { self.soon([]) }   // more arrived meanwhile
         }
     }
     /// Fetches these posts again and puts them in place; one that no longer comes back (deleted, hidden) leaves the feed.
