@@ -26,10 +26,33 @@ final class LOTMUITests: XCTestCase {
         add(a)
     }
     func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
-    /// What is on screen, in words, written to the build log (the pictures are kept with the run).
+    /// What is on screen, written to the build log: the kinds of element, where they are and their test names.
+    /// The repository and its logs are public, so members' words and names are never printed: any label or value
+    /// is replaced by its length, unless it is the test member's own ("LOTM test …") or one of the app's own words.
     func tree(_ why: String) {
         let lines = app.debugDescription.components(separatedBy: "\n").filter { $0.contains("label:") || $0.contains("identifier:") || $0.contains("value:") }
-        print("TREE[\(why)] " + lines.prefix(140).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\nTREE  "))
+        print("TREE[\(why)] " + lines.prefix(140).map { Self.redact($0.trimmingCharacters(in: .whitespaces)) }.joined(separator: "\nTREE  "))
+    }
+    static let chrome: Set<String> = ["Like", "Liked", "Save", "Saved", "Reply", "Share", "More for this post", "Undo", "Delete", "Cancel", "Post", "Save draft",
+        "Feed", "Library", "Settings", "Notifications", "Search", "Write a post", "Edit", "Quote in a post", "Who can reply", "Everyone", "No one",
+        "Everyone in the club", "No one: replies off", "Recently deleted", "Restore", "Drafts and scheduled", "Post deleted", "Replies turned off", "Everyone can reply"]
+    static func redact(_ line: String) -> String {
+        var out = line
+        for key in ["label", "value", "placeholderValue", "title"] {
+            guard let r = try? NSRegularExpression(pattern: key + #": '((?:[^'\\]|\\.)*)'"#) else { continue }
+            let ns = out as NSString
+            for m in r.matches(in: out, range: NSRange(location: 0, length: ns.length)).reversed() {
+                let text = ns.substring(with: m.range(at: 1))
+                if text.contains("LOTM test") || text.hasPrefix("LOTM Test") || chrome.contains(text) || text.count <= 2 { continue }
+                out = (out as NSString).replacingCharacters(in: m.range(at: 1), with: "‹\(text.count) chars›")
+            }
+        }
+        // a text box's value is printed without quotes, to the end of the line
+        if let r = out.range(of: #"value: (?!')(.+)$"#, options: .regularExpression) {
+            let text = String(out[r].dropFirst("value: ".count))
+            if !(text.contains("LOTM test") || chrome.contains(text) || text.count <= 2) { out.replaceSubrange(r, with: "value: ‹\(text.count) chars›") }
+        }
+        return out
     }
     override func record(_ issue: XCTIssue) { tree("failure: \(issue.compactDescription.prefix(80))"); super.record(issue) }
     var dock: XCUIElement { app.buttons["Write a post"] }
