@@ -47,6 +47,7 @@ await step('a post’s book opens its page', async () => {
   check(/In the club/.test(t), 'it lists club members who have it')
 })
 
+let ticketLink = ''
 const review = 'Web check review ' + Date.now() % 100000
 await step('shelve, rate and review', async () => {
   await go('/book/' + LEISURE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
@@ -86,6 +87,7 @@ await step('past tickets', async () => {
   check(await page.getByText('Rejoice! · PCPC Christmas Concert').first().isVisible(), 'unfolding it shows the ticket')
   check(!(await page.getByRole('button', { name: 'Release' }).isVisible().catch(() => false)), 'a past ticket has no Release')
   const href = await page.getByRole('link', { name: 'Ticket' }).first().getAttribute('href')
+  ticketLink = new URL(href).searchParams.get('t') || ''
   const r = await ctx.request.get(href)
   check(r.status() === 200 && (r.headers()['content-type'] || '').includes('pdf'), 'the past ticket still opens', `${r.status()} ${r.headers()['content-type']}`)
 })
@@ -102,13 +104,13 @@ await step('undo everything', async () => {
 })
 
 await step('the public ticket page, as the ticket holder', async () => {
-  await page.goto('https://lotmstudy.org/christmas/'); await page.getByText('Your tickets are kept here as a record').waitFor({ timeout: 20000 })
+  await page.goto('https://lotmstudy.org/christmas/?t=' + ticketLink); await page.locator('#mineMsg', { hasText: 'kept here as a record' }).waitFor({ timeout: 20000 })
   check(true, 'the holder is told the concert has passed')
   check(!(await page.locator('#release').isVisible()), 'the holder is offered no Release')
 })
 await step('the public ticket page, as a visitor', async () => {
   const v = await (await browser.newContext({ ...devices['iPhone 14 Pro'] })).newPage()
-  await v.goto('https://lotmstudy.org/christmas/'); await v.getByText('This concert has passed').waitFor({ timeout: 20000 })
+  await v.goto('https://lotmstudy.org/christmas/'); await v.locator('#soldout', { hasText: 'This concert has passed' }).waitFor({ timeout: 20000 })
   check(!(await v.locator('#stepper').isVisible()) && !(await v.locator('#formCard').isVisible()), 'a visitor sees only the “concert has passed” notice')
 })
 
