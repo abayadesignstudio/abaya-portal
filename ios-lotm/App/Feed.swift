@@ -29,8 +29,22 @@ struct Shell: View {
     var body: some View {
         // An iPad wide enough for it (on its side, or the large one upright) shows the Feed, the Notes and the Library
         // side by side in three equal panels, as the web does. The phone, and a narrow iPad window, keep one page.
-        GeometryReader { geo in
-            content(wide: UIDevice.current.userInterfaceIdiom == .pad && geo.size.width >= 1000, width: geo.size.width)
+        ZStack {
+            // Signing in is the app's own screen. Nothing of the club is drawn (or reachable) until a member is in.
+            if session.state == .signedOut { SignInScreen().transition(.opacity) }
+            else if session.state == .signedIn && session.approved == false { WaitingScreen().transition(.opacity) }
+            else {
+                GeometryReader { geo in
+                    content(wide: UIDevice.current.userInterfaceIdiom == .pad && geo.size.width >= 1000, width: geo.size.width)
+                }
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: session.state)
+        .task { await Session.shared.start(web.view) }
+        // Signed in (or out): the feed and the chat start again as the member now signed in.
+        .onChange(of: session.state) { old, new in
+            if new == .signedIn && old != .signedIn { Task { await feed.load(); if chatOpen { await ChatSession.shared.start(web.view) } } }
+            if new == .signedOut { feed.signedOut(); web.select(.feed) }
         }
     }
     private func content(wide: Bool, width: CGFloat) -> some View {
@@ -72,19 +86,10 @@ struct Shell: View {
                     .ignoresSafeArea(.keyboard, edges: .bottom).transition(.opacity)
             }
             if let it = feed.detail { DropCard(it: it, m: feed, web: web).zIndex(5) }
-            // Signing in is the app's own screen; nothing of the club shows until a member is in.
-            if session.state == .signedOut { SignInScreen().zIndex(8).transition(.opacity) }
-            else if session.state == .signedIn && session.approved == false { WaitingScreen().zIndex(8).transition(.opacity) }
             if splash { Splash { splash = false }.zIndex(10) }
         }
         .animation(.easeOut(duration: 0.2), value: web.tab)
-        .animation(.easeOut(duration: 0.25), value: session.state)
-        .task { await Session.shared.start(web.view) }
-        // Signed in (or out): the feed and the chat start again as the member now signed in.
-        .onChange(of: session.state) { old, new in
-            if new == .signedIn && old != .signedIn { Task { await feed.load(); if chatOpen { await ChatSession.shared.start(web.view) } } }
-            if new == .signedOut { web.select(.feed) }
-        }
+
         .animation(.easeOut(duration: 0.18), value: showWeb)
         .animation(.easeOut(duration: 0.18), value: overlay)
         .task { guard chatOpen else { return }; try? await Task.sleep(nanoseconds: 2_500_000_000); await ChatSession.shared.start(web.view) }   // so Chat opens already loaded

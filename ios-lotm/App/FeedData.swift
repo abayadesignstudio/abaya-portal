@@ -118,6 +118,11 @@ final class FeedModel: ObservableObject {
     }
 
     private static let cols = "id,user_id,title,subtitle,body,body_html,aside_type,link_url,thumbnail_url,image_urls,created_at,edited_at,allow_comments,reply_policy,thread_parent_id,quote_of_id,post_format,selected_edition_id,related_edition_id,audio_url,publish_at"
+    /// Signed out: the last member's feed is forgotten, on screen and on the phone.
+    @MainActor func signedOut() {
+        if !me.isEmpty { UserDefaults.standard.removeObject(forKey: cacheKey) }
+        posts = []; pins = []; unread = 0; loaded = false; me = ""; rowLimit = Self.page; ended = false
+    }
     /// The saved copy the app opens on. Kept in step with every like, save and vote, so the next opening shows what was last done.
     @MainActor private func stash() {
         guard only == nil, !me.isEmpty, let d = try? JSONEncoder().encode(Array(posts.prefix(25))) else { return }

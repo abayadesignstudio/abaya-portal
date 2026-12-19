@@ -287,7 +287,8 @@ final class LOTMUITests: XCTestCase {
         try signedIn()
         app.terminate(); app.launchArguments += ["-lotmPage", "5"]; app.launch()
         XCTAssert(dock.waitForExistence(timeout: 40), "The app didn't reopen to the feed")
-        let oldest = card("For Consideration")
+        // a plain text lookup: asking for "the card containing" on every swipe made the simulator time out
+        let oldest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "For Consideration")).firstMatch
         var swipes = 0
         while !oldest.exists && swipes < 70 { app.swipeUp(velocity: .fast); swipes += 1 }
         print("TREE[older] oldest post found: \(oldest.exists) after \(swipes) swipes")
