@@ -54,6 +54,8 @@ private extension UIImage {
 }
 
 private struct CamTarget: Identifiable { let id: UUID }
+/// The post being quoted: shown under the new post's words, and linked from it (quote_of_id).
+struct QuotedPost: Equatable { let id: String, name: String, avatar: URL?, text: String }
 struct ComposeBook: Identifiable, Equatable { var id: String { title }; let title: String, author: String?, cover: URL? }
 
 final class ComposeModel: ObservableObject {
@@ -75,24 +77,26 @@ final class ComposeModel: ObservableObject {
     @Published var noteTitle = ""
     /// Set when an existing post is being edited (its id): the writer opens filled in, and Save updates that post.
     @Published var editing: String? = nil
+    /// Set when quoting a post: the new post carries it.
+    @Published var quoting: QuotedPost? = nil
     @Published var loading = false
     var auth: () async -> SupaAuth? = { nil }
     var close: () -> Void = {}
     var article: () -> Void = {}
     private static let key = "lotm.nativeDraft"
 
-    init(name: String, avatar: URL?, editing: String? = nil) {
-        self.name = name; self.avatar = avatar; self.editing = editing
-        // An unsent draft (its words; photos aren't kept) comes back the next time (not when editing a post).
-        let saved = editing == nil ? UserDefaults.standard.dictionary(forKey: Self.key) : nil
+    init(name: String, avatar: URL?, editing: String? = nil, quoting: QuotedPost? = nil) {
+        self.name = name; self.avatar = avatar; self.editing = editing; self.quoting = quoting
+        // An unsent draft (its words; photos aren't kept) comes back the next time (not when editing or quoting a post).
+        let saved = editing == nil && quoting == nil ? UserDefaults.standard.dictionary(forKey: Self.key) : nil
         let texts = (saved?["texts"] as? [String]) ?? []
         posts = texts.isEmpty ? [DraftPost()] : texts.map { DraftPost(text: $0) }
         policy = (saved?["policy"] as? String) ?? "everyone"
     }
     var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || $0.photoCount > 0 } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     var canPost: Bool { hasContent && !busy && !loading && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
-    func saveDraft() { if editing == nil { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) } }
-    func clearDraft() { if editing == nil { UserDefaults.standard.removeObject(forKey: Self.key) } }
+    func saveDraft() { if editing == nil && quoting == nil { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) } }
+    func clearDraft() { if editing == nil && quoting == nil { UserDefaults.standard.removeObject(forKey: Self.key) } }
 
     /// Fills the writer with the post being edited: its words (a quoted passage apart), photos, link, book, topics, who can reply.
     @MainActor func loadEdit() async {
@@ -182,6 +186,7 @@ final class ComposeModel: ObservableObject {
         if toNotes { saveNote(); return }
         busy = true; error = nil
         var extras = Publish.Extras(link: link, quote: quote ?? "", tags: allTags)
+        extras.quoteOf = quoting?.id
         if let b = book { extras.book = (b.title, b.author, b.cover?.absoluteString) }
         if let p = poll { extras.poll = (p, pollEnds.map { max(600, $0.timeIntervalSinceNow) / 86400 } ?? Double(pollDays)) }
         let parts = posts.map { ($0.text, $0.images) }, policy = self.policy
@@ -219,7 +224,7 @@ struct ComposeView: View {
             // top bar
             ZStack {
                 // One composer for both: out to the feed, or into your private notebook.
-                if m.editing != nil { Text("Edit post").font(.sans(16, .semibold)).foregroundStyle(C.ink) } else {
+                if m.editing != nil || m.quoting != nil { Text(m.editing != nil ? "Edit post" : "Quote").font(.sans(16, .semibold)).foregroundStyle(C.ink) } else {
                 HStack(spacing: 0) {
                     ForEach([false, true], id: \.self) { notes in
                         let on = m.toNotes == notes
@@ -409,10 +414,11 @@ private struct PostRow: View {
                     if let remove { Button(action: remove) { Text("×").font(.sans(20)).foregroundStyle(C.muted).frame(width: 28, height: 28).hit44(28, 28) } }
                 }
                 // Apple's own text view: as the writing grows, the page keeps the cursor's line above the keyboard.
-                WriteField(text: $post.text, hint: index == 0 ? "What’s on your mind?" : "Say more…", size: 20, active: focus == post.id,
+                WriteField(text: $post.text, hint: index == 0 ? (m.quoting != nil ? "Add a comment" : "What’s on your mind?") : "Say more…", size: 20, active: focus == post.id,
                            onFocus: { on in let id = post.id; DispatchQueue.main.async { if on { focus = id } else if focus == id { focus = nil } } })
                     .padding(.trailing, 14)      // room between the words and the edge of the screen
                 if index == 0 { extras }
+                if index == 0, let q = m.quoting { QuotedCard(q: q).padding(.top, 8) }
                 if post.photoCount > 0 {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
@@ -511,6 +517,20 @@ private struct PostRow: View {
         .padding(12).overlay(RoundedRectangle(cornerRadius: 14).stroke(C.rule)).padding(.top, 8)
     }
 
+}
+
+/// The quoted post, as it will show under the new one.
+private struct QuotedCard: View {
+    let q: QuotedPost
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) { Avatar(url: q.avatar, name: q.name, size: 20); Text(q.name).font(.sans(14, .semibold)).foregroundStyle(C.ink) }
+            Text(q.text).font(.serif(16)).foregroundStyle(C.ink).lineLimit(4).multilineTextAlignment(.leading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(rgb: 0x444530))).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(rgb: 0x54563c)))
+        .accessibilityElement(children: .combine).accessibilityIdentifier("compose-quoted")
+    }
 }
 
 private struct SmallGhost: ButtonStyle {
@@ -686,17 +706,17 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
         let name = info["name"] as? String ?? "", avatar = (info["avatar"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
         DispatchQueue.main.async { self.present(name: name, avatar: avatar) }
     }
-    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil, tries: Int = 0) {
+    func present(name: String, avatar: URL?, text: String = "", toNotes: Bool = false, edit: String? = nil, quoting: QuotedPost? = nil, tries: Int = 0) {
         let root = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }.first
         var top = root; while let p = top?.presentedViewController { top = p }
         // A sheet still sliding away (the post's menu, just closed) can't present anything: wait until it has gone.
         if let t = top, t.isBeingDismissed || t.isBeingPresented, tries < 20 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.present(name: name, avatar: avatar, text: text, toNotes: toNotes, edit: edit, tries: tries + 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { self.present(name: name, avatar: avatar, text: text, toNotes: toNotes, edit: edit, quoting: quoting, tries: tries + 1) }
             return
         }
         guard let top, !(top is UIHostingController<ComposeView>) else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        let model = ComposeModel(name: name, avatar: avatar, editing: edit)
+        let model = ComposeModel(name: name, avatar: avatar, editing: edit, quoting: quoting)
         if !text.isEmpty, !model.posts.isEmpty { model.posts[0].text = text }
         model.toNotes = toNotes
         model.auth = { await Session.shared.auth() }
@@ -718,7 +738,7 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
 /// Publishing a post, as the web app did before (same rows, same order), now done by the app itself:
 /// photos up, the book found or added, the post and any thread parts, then tagged members, topics and a poll.
 enum Publish {
-    struct Extras { var link = "", quote = "", tags: [String] = []; var book: (String, String?, String?)?; var poll: ([String], Double)? }
+    struct Extras { var link = "", quote = "", tags: [String] = []; var book: (String, String?, String?)?; var poll: ([String], Double)?; var quoteOf: String? }
     static func fail(_ m: String) -> NSError { NSError(domain: "LOTM", code: 3, userInfo: [NSLocalizedDescriptionKey: m]) }
     static func esc(_ t: String) -> String { t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;") }
     /// Paragraphs (a blank line apart) as <p>, single line breaks as <br>: the web's textToHtml.
@@ -777,6 +797,7 @@ enum Publish {
         let link = extras.link.trimmingCharacters(in: .whitespaces)
         first["link_url"] = link.isEmpty ? NSNull() : link
         first["selected_edition_id"] = val(edition)
+        first["quote_of_id"] = val(extras.quoteOf)
         guard let root = one(try await db.req("POST", "/rest/v1/asides?select=id", json: first, prefer: "return=representation"))?["id"] as? String else { throw fail("The post wasn’t saved. Try again.") }
         var prev = root
         for i in parts.indices.dropFirst() {

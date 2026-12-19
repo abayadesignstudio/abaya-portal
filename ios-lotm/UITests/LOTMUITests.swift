@@ -464,4 +464,28 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(page.waitForNonExistence(timeout: 5), "Swiping right from near the left edge didn't go back"); shot("swiped-back")
         XCTAssert(dock.waitForExistence(timeout: 5), "Back from Notifications didn't show the feed")
     }
+
+    /// Quote in a post opens the app's writer with the quoted post under the words; the new post shows it.
+    func testQuote() throws {
+        try signedIn()
+        let words = mark("quoted")
+        write(words)
+        XCTAssert(card(words).waitForExistence(timeout: 30), "The post to quote never appeared")
+        card(words).buttons["More for this post"].tap()
+        let q = app.buttons["Quote in a post"]
+        XCTAssert(q.waitForExistence(timeout: 5), "No Quote in a post in the menu"); q.tap()
+        let shown = app.descendants(matching: .any).matching(identifier: "compose-quoted").firstMatch
+        XCTAssert(shown.waitForExistence(timeout: 15), "The writer didn't show the quoted post"); shot("quoting")
+        XCTAssert(shown.label.contains(words), "The writer shows a different post as the quote: \(shown.label)")
+        let comment = mark("comment")
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        if app.keyboards.count == 0 { field.tap(); pause(0.5) }
+        app.typeText(comment); pause(0.8)
+        app.buttons["compose-send"].tap()
+        let both = app.descendants(matching: .any).matching(identifier: "post-card")
+            .containing(NSPredicate(format: "label CONTAINS %@", comment)).containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
+        XCTAssert(both.waitForExistence(timeout: 30), "The new post doesn't show the quoted post"); shot("quoted")
+        deletePost(comment); settle()
+        deletePost(words); settle()
+    }
 }

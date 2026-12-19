@@ -352,6 +352,11 @@ final class FeedModel: ObservableObject {
         }
     }
 
+    /// A post as the writer shows it when quoting it.
+    func quoted(_ p: FPost) -> QuotedPost {
+        let text = p.showTitle ? p.title : p.body.replacingOccurrences(of: quoteMark, with: "")
+        return QuotedPost(id: p.id, name: people[p.userId]?.name ?? "", avatar: people[p.userId]?.avatar, text: text.isEmpty ? (p.photos.isEmpty ? "" : "Photo") : text)
+    }
     /// The post's opening words, for a confirmation that says which post it is about.
     func opening(_ p: FPost) -> String {
         let src = p.showTitle ? p.title : p.body.replacingOccurrences(of: quoteMark, with: "")

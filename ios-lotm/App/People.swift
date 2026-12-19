@@ -126,6 +126,8 @@ struct MemberScreen: View {
     @State private var acting: FPost?
     /// A post to edit once its menu has finished closing (the writer can't open over a sheet that is leaving).
     @State private var editAfter: String?
+    /// A post to quote once its menu has finished closing.
+    @State private var quoteAfter: FPost?
     @State private var reporting: FPost?
     @State private var deleting: FPost?
     @State private var reason = ""
@@ -217,9 +219,12 @@ struct MemberScreen: View {
         .task { mine.web = web.view; mine.open = feed.open; async let a: () = mine.load(); async let b: () = load(); _ = await (a, b) }
         .onReceive(NotificationCenter.default.publisher(for: .lotmProfileChanged)) { _ in Task { await load() } }
         .onDisappear { if MemberScreen.showing == id { MemberScreen.showing = nil } }
-        .sheet(item: $acting, onDismiss: { if let id = editAfter { editAfter = nil; web.composer.present(name: mine.myName, avatar: mine.myAvatar, edit: id) } }) { p in
+        .sheet(item: $acting, onDismiss: {
+            if let id = editAfter { editAfter = nil; web.composer.present(name: mine.myName, avatar: mine.myAvatar, edit: id) }
+            if let q = quoteAfter { quoteAfter = nil; web.composer.present(name: mine.myName, avatar: mine.myAvatar, quoting: mine.quoted(q)) }
+        }) { p in
             PostActions(p: p, m: mine, web: web, close: { acting = nil }, report: { acting = nil; reporting = p; reason = "" }, delete: { acting = nil; deleting = p },
-                        edit: { editAfter = $0.id; acting = nil })
+                        edit: { editAfter = $0.id; acting = nil }, quote: { quoteAfter = $0; acting = nil })
                 .presentationDetents([.medium, .large])
         }
         .alert("What is wrong with this post?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } })) {

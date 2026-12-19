@@ -412,6 +412,8 @@ struct FeedScreen: View {
     @State private var acting: FPost?
     /// A post to edit once its menu has finished closing (the writer can't open over a sheet that is leaving).
     @State private var editAfter: String?
+    /// A post to quote once its menu has finished closing.
+    @State private var quoteAfter: FPost?
     @State private var reporting: FPost?
     @State private var reason = ""
     @State private var deleting: FPost?
@@ -448,9 +450,12 @@ struct FeedScreen: View {
         .background(T.paper.ignoresSafeArea())
         .overlay { if m.outdated { UpdateWall() } }
         .task { await m.load() }
-        .sheet(item: $acting, onDismiss: { if let id = editAfter { editAfter = nil; web.composer.present(name: m.myName, avatar: m.myAvatar, edit: id) } }) { p in
+        .sheet(item: $acting, onDismiss: {
+            if let id = editAfter { editAfter = nil; web.composer.present(name: m.myName, avatar: m.myAvatar, edit: id) }
+            if let q = quoteAfter { quoteAfter = nil; web.composer.present(name: m.myName, avatar: m.myAvatar, quoting: m.quoted(q)) }
+        }) { p in
             PostActions(p: p, m: m, web: web, close: { acting = nil }, report: { acting = nil; reporting = p; reason = "" }, delete: { acting = nil; deleting = p },
-                        edit: { editAfter = $0.id; acting = nil })
+                        edit: { editAfter = $0.id; acting = nil }, quote: { quoteAfter = $0; acting = nil })
                 .presentationDetents([.medium, .large])
         }
         .alert("What is wrong with this post?", isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } })) {
@@ -998,13 +1003,15 @@ struct PostActions: View {
     let close: () -> Void, report: () -> Void, delete: () -> Void
     /// Edit in the app's writer: the caller closes this sheet and opens the writer once it has gone.
     var edit: ((FPost) -> Void)? = nil
+    /// Quote in the app's writer, the same way.
+    var quote: ((FPost) -> Void)? = nil
     @State private var pinned: String?
     private var mine: Bool { p.userId == m.me }
     private var link: URL { URL(string: "https://lotmstudy.org/next/#/post/\(p.id)")! }
     var body: some View {
         SheetBody {
             Card14 {
-                GroupRow(icon: "quote", label: "Quote in a post", action: { close(); web.goTop("/write?quote=\(p.id)") }) { EmptyView() }
+                GroupRow(icon: "quote", label: "Quote in a post", action: { if let quote { quote(p) } else { close(); web.goTop("/write?quote=\(p.id)") } }) { EmptyView() }
                 GroupLine()
                 ShareLink(item: link) { HStack(spacing: 14) { GlyphView(n: "link", s: 20); Text("Copy or share link").font(.sans(15)).frame(maxWidth: .infinity, alignment: .leading) }.foregroundStyle(T.ink).padding(.horizontal, 16).frame(minHeight: 50) }
             }
