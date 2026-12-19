@@ -85,6 +85,11 @@ final class FeedModel: ObservableObject {
                 Task { @MainActor in self?.apply(c) }
             },
             NotificationCenter.default.addObserver(forName: .lotmLiveResync, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.soon(reload: true) } },
+            // a like or save made on any screen shows on this one's copy of the post at once
+            NotificationCenter.default.addObserver(forName: .lotmReaction, object: nil, queue: .main) { [weak self] n in
+                guard let r = n.userInfo?["r"] as? Reaction else { return }
+                Task { @MainActor in self?.show(r) }
+            },
         ]
     }
     private static func people(_ d: [String: [String: String]]) -> [String: Person] {
@@ -217,6 +222,7 @@ final class FeedModel: ObservableObject {
     private var flushing: Task<Void, Never>?
     /// Posts with a like, save or vote still on its way: a refresh leaves them as the member set them.
     private var sending: Set<String> = []
+    private func held(_ id: String) -> Bool { sending.contains(id) || Reactions.shared.pending(id) }
 
     @MainActor private func apply(_ c: LiveChange) {
         guard loaded, !me.isEmpty else { return }
@@ -259,12 +265,12 @@ final class FeedModel: ObservableObject {
         var next = posts
         for k in next.indices {
             let id = next[k].id
-            guard ids.contains(id), !sending.contains(id), let p = byId[id] else { continue }
+            guard ids.contains(id), !held(id), let p = byId[id] else { continue }
             next[k] = p
         }
-        next.removeAll { ids.contains($0.id) && byId[$0.id] == nil && !sending.contains($0.id) }
-        let held = ids.filter { sending.contains($0) }
-        if !held.isEmpty { pendingIds.formUnion(held); soon([]) }   // fetched again once the member's own change has gone
+        next.removeAll { ids.contains($0.id) && byId[$0.id] == nil && !held($0.id) }
+        let waiting = ids.filter { held($0) }
+        if !waiting.isEmpty { pendingIds.formUnion(waiting); soon([]) }   // fetched again once the member's own change has gone
         posts = next; stash()
     }
 
@@ -318,24 +324,35 @@ final class FeedModel: ObservableObject {
     }
     @MainActor private func flip(_ id: String, _ f: (inout FPost) -> Void) { if let k = posts.firstIndex(where: { $0.id == id }) { f(&posts[k]) } }
 
+    /// The heart: says what the member wants (the opposite of what this card shows), sent by `Reactions`.
     @MainActor func like(_ p: FPost) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
-        posts[k].liked.toggle(); posts[k].likes += posts[k].liked ? 1 : -1
-        let on = posts[k].liked; if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        let on = !posts[k].liked
+        show(Reaction(kind: .like, id: p.id, on: on))
+        if on { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        if let e = await Reactions.shared.set(.like, p.id, on, auth: { await self.auth() }) { await failed(p.id, on ? "like it" : "take the like back", e) }
         stash()
-        sending.insert(p.id); defer { sending.remove(p.id) }
-        await send(on ? "like it" : "take the like back", back: { [weak self] in self?.flip(p.id) { $0.liked = !on; $0.likes += on ? -1 : 1 } }) { db in
-            if on { try await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": p.id, "user_id": db.a.me]) }
-            else { try await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
-        }
     }
     @MainActor func save(_ p: FPost) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
-        posts[k].saved.toggle(); let on = posts[k].saved; UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        sending.insert(p.id); defer { sending.remove(p.id) }
-        await send(on ? "save it" : "unsave it", back: { [weak self] in self?.flip(p.id) { $0.saved = !on } }) { db in
-            if on { try await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": p.id, "user_id": db.a.me]) }
-            else { try await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(p.id)&user_id=eq.\(db.a.me)") }
+        let on = !posts[k].saved
+        show(Reaction(kind: .save, id: p.id, on: on))
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if let e = await Reactions.shared.set(.save, p.id, on, auth: { await self.auth() }) { await failed(p.id, on ? "save it" : "unsave it", e) }
+        else { say(on ? "Saved" : "Removed from saved") }
+        stash()
+    }
+    /// A like or save the server refused: the post is fetched again so it shows what the server really holds.
+    @MainActor private func failed(_ id: String, _ what: String, _ e: Error) async {
+        say("Couldn’t \(what): \(e.localizedDescription)")
+        await refresh([id])
+    }
+    /// Shows a like or save made on any screen on this copy of the post.
+    @MainActor private func show(_ r: Reaction) {
+        guard let k = posts.firstIndex(where: { $0.id == r.id }) else { return }
+        switch r.kind {
+        case .like: if posts[k].liked != r.on { posts[k].liked = r.on; posts[k].likes = max(0, posts[k].likes + (r.on ? 1 : -1)) }
+        case .save: posts[k].saved = r.on
         }
     }
     @MainActor func vote(_ p: FPost, _ i: Int) async {
@@ -415,13 +432,19 @@ final class FeedModel: ObservableObject {
         }
         if ok { say("Reported to the administrators") }
     }
+    /// Who can reply, as the member chose it in the post's menu. The change is checked: a refused one comes back with a message.
     @MainActor func setReplies(_ p: FPost, on: Bool) async {
-        guard let k = posts.firstIndex(where: { $0.id == p.id }) else { return }
-        let was = posts[k].canReply
+        guard let k = posts.firstIndex(where: { $0.id == p.id }), posts[k].canReply != on else { return }
         posts[k].canReply = on
-        await send("change who can reply", back: { [weak self] in self?.flip(p.id) { $0.canReply = was } }) { db in
-            try await db.req("PATCH", "/rest/v1/asides?id=eq.\(p.id)", json: ["reply_policy": on ? "everyone" : "none", "allow_comments": on])
+        sending.insert(p.id); defer { sending.remove(p.id) }
+        var ok = false
+        await send("change who can reply", back: { [weak self] in self?.flip(p.id) { $0.canReply = !on } }) { db in
+            let d = try await db.req("PATCH", "/rest/v1/asides?id=eq.\(p.id)", json: ["reply_policy": on ? "everyone" : "none", "allow_comments": on], prefer: "return=representation")
+            // a change the database doesn't allow updates nothing and reports no error: check that the post changed
+            if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty { throw db.err("the server kept the old setting.") }
+            ok = true
         }
+        if ok { say(on ? "Everyone can reply" : "Replies turned off") }
     }
 }
 

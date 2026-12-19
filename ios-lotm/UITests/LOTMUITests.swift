@@ -527,4 +527,77 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(card(words).waitForExistence(timeout: 25), "The posted draft never appeared in the feed"); shot("draft-posted")
         deletePost(words); settle()
     }
+
+    /// Who can reply changes only when a choice is picked: the menu row opens the choices and changes nothing by itself.
+    func testReplyChoice() throws {
+        try signedIn()
+        let words = mark("replies")
+        write(words)
+        XCTAssert(card(words).waitForExistence(timeout: 30), "The new post never appeared")
+        let reply = { self.card(words).buttons["Reply"] }
+        XCTAssert(reply().isEnabled, "A new post started with replies off")
+
+        card(words).buttons["More for this post"].tap()
+        let row = app.buttons["who-can-reply"]
+        XCTAssert(row.waitForExistence(timeout: 5), "No Who can reply in my post's menu"); row.tap()
+        let none = app.buttons["reply-none"]
+        XCTAssert(none.waitForExistence(timeout: 5), "Who can reply didn't show the choices"); shot("reply-choices")
+        XCTAssert(app.buttons["reply-everyone"].exists, "Who can reply didn't show Everyone")
+        none.tap(); pause(2)
+        XCTAssertFalse(reply().isEnabled, "Choosing No one didn't turn replies off")
+        refreshFeed()
+        XCTAssertFalse(card(words).buttons["Reply"].isEnabled, "Replies came back on after a refresh")
+
+        // opening the choices and backing out changes nothing
+        card(words).buttons["More for this post"].tap()
+        XCTAssert(app.buttons["who-can-reply"].waitForExistence(timeout: 5)); app.buttons["who-can-reply"].tap()
+        XCTAssert(app.buttons["reply-everyone"].waitForExistence(timeout: 5)); app.swipeDown(velocity: .fast); pause(2)
+        refreshFeed()
+        XCTAssertFalse(card(words).buttons["Reply"].isEnabled, "Only looking at the choices changed who can reply")
+
+        card(words).buttons["More for this post"].tap()
+        XCTAssert(app.buttons["who-can-reply"].waitForExistence(timeout: 5)); app.buttons["who-can-reply"].tap()
+        XCTAssert(app.buttons["reply-everyone"].waitForExistence(timeout: 5)); app.buttons["reply-everyone"].tap(); pause(2)
+        refreshFeed()
+        XCTAssert(card(words).buttons["Reply"].isEnabled, "Choosing Everyone didn't turn replies back on"); shot("replies-on")
+
+        // the writer's reply button asks too, and a new post starts at Anyone again
+        dock.tap()
+        let pol = app.buttons["compose-policy"]
+        XCTAssert(pol.waitForExistence(timeout: 10), "The writer has no reply button")
+        XCTAssert(pol.label.hasPrefix("Anyone"), "A new post didn't start at Anyone can reply: \(pol.label)")
+        pol.tap()
+        let off = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'No one'")).firstMatch
+        XCTAssert(off.waitForExistence(timeout: 5), "The writer's reply button didn't ask"); off.tap(); pause(0.8)
+        XCTAssert(pol.label.hasPrefix("No one"), "Picking No one in the writer didn't take")
+        app.buttons["Cancel"].firstMatch.tap(); pause(1)
+        if app.buttons["compose-send"].exists { app.buttons["Cancel"].firstMatch.tap(); pause(1) }
+        dock.tap()
+        XCTAssert(app.buttons["compose-policy"].waitForExistence(timeout: 10))
+        XCTAssert(app.buttons["compose-policy"].label.hasPrefix("Anyone"), "The writer remembered No one from the post before")
+        app.buttons["Cancel"].firstMatch.tap(); pause(1)
+
+        deletePost(words); settle()
+    }
+
+    /// Quick taps on the heart end where the last one left it, on screen and on the server.
+    func testQuickTaps() throws {
+        try signedIn()
+        let words = mark("taps")
+        write(words)
+        XCTAssert(card(words).waitForExistence(timeout: 30), "The new post never appeared")
+        let heart = { self.card(words).buttons.matching(NSPredicate(format: "label == 'Like' OR label == 'Liked'")).firstMatch }
+        heart().tap(); heart().tap(); pause(4)
+        XCTAssertEqual(likeState(words), "Like", "Two quick taps didn't end un-liked")
+        refreshFeed(); pause(1)
+        XCTAssertEqual(likeState(words), "Like", "After two quick taps the server kept a like")
+        heart().tap(); heart().tap(); heart().tap(); pause(4)
+        XCTAssertEqual(likeState(words), "Liked", "Three quick taps didn't end liked")
+        refreshFeed(); pause(1)
+        XCTAssertEqual(likeState(words), "Liked", "After three quick taps the server lost the like")
+        let save = { self.card(words).buttons.matching(NSPredicate(format: "label == 'Save' OR label == 'Saved'")).firstMatch }
+        save().tap(); save().tap(); pause(4); refreshFeed(); pause(1)
+        XCTAssertEqual(save().label, "Save", "After two quick taps the post stayed saved")
+        deletePost(words); settle()
+    }
 }

@@ -828,16 +828,19 @@ struct PostCard: View {
         .padding(.top, 8)
     }
 
+    // The buttons sit apart, each only as wide as it needs, with open card around them: a tap there opens the post,
+    // never a like or a save (they used to fill the card's whole bottom edge).
     private var actions: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 12) {
             Button { m.open(p.id, true) } label: { HStack(spacing: 5) { GlyphView(n: "reply", s: 20); if p.replies > 0 { Text("\(p.replies)") } } }
-                .buttonStyle(PillStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+                .buttonStyle(PillStyle(compact: true)).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
             Button { Task { await m.like(p) } } label: {
                 HStack(spacing: 5) { GlyphView(n: "heart", s: 20, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
-            .buttonStyle(PillStyle(liked: p.liked)).accessibilityLabel(p.liked ? "Liked" : "Like")
-            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 20, fill: p.saved).symbolPop(p.saved) }.buttonStyle(PillStyle()).accessibilityLabel(p.saved ? "Saved" : "Save")
-            Button(action: more) { GlyphView(n: "share", s: 20) }.buttonStyle(PillStyle()).accessibilityLabel("Share")
+            .buttonStyle(PillStyle(liked: p.liked, compact: true)).accessibilityLabel(p.liked ? "Liked" : "Like")
+            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 20, fill: p.saved).symbolPop(p.saved) }.buttonStyle(PillStyle(compact: true)).accessibilityLabel(p.saved ? "Saved" : "Save")
+            Spacer(minLength: 12)
+            Button(action: more) { GlyphView(n: "share", s: 20) }.buttonStyle(PillStyle(compact: true)).accessibilityLabel("Share")
         }
     }
 }
@@ -1006,7 +1009,22 @@ struct PostActions: View {
     /// Quote in the app's writer, the same way.
     var quote: ((FPost) -> Void)? = nil
     @State private var pinned: String?
+    @State private var choosing = false
     private var mine: Bool { p.userId == m.me }
+    private func replyChoice(_ label: String, on: Bool) -> some View {
+        Button {
+            Haptic.tap(); close()
+            if p.canReply != on { Task { await m.setReplies(p, on: on) } }
+        } label: {
+            HStack {
+                Text(label).font(.sans(15)).foregroundStyle(T.ink).frame(maxWidth: .infinity, alignment: .leading)
+                if p.canReply == on { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(T.ink) }
+            }
+            .padding(.leading, 50).padding(.trailing, 16).frame(minHeight: 46).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityIdentifier(on ? "reply-everyone" : "reply-none")
+        .accessibilityAddTraits(p.canReply == on ? .isSelected : [])
+    }
     private var link: URL { URL(string: "https://lotmstudy.org/next/#/post/\(p.id)")! }
     var body: some View {
         SheetBody {
@@ -1026,7 +1044,15 @@ struct PostActions: View {
                     }) { EmptyView() }; GroupLine() }
                     GroupRow(icon: "plus", label: "Continue this thread", action: { close(); web.goTop("/write?continue=\(p.id)") }) { EmptyView() }; GroupLine()
                     GroupRow(icon: "x", label: "Hide a reply…", action: { close(); web.goTop("/post/\(p.id)?hide=1") }) { EmptyView() }; GroupLine()
-                    GroupRow(icon: "reply", label: "Who can reply", action: { Task { await m.setReplies(p, on: !p.canReply) }; close() }) { Text(p.canReply ? "Everyone ›" : "No one ›").font(.sans(15)).foregroundStyle(T.muted) }; GroupLine()
+                    // Who can reply: the row opens the two choices; nothing changes until one is picked.
+                    GroupRow(icon: "reply", label: "Who can reply", action: { Haptic.tap(); withAnimation(.snappy(duration: 0.2)) { choosing.toggle() } }) {
+                        Text(p.canReply ? "Everyone" : "No one").font(.sans(15)).foregroundStyle(T.muted)
+                    }.accessibilityIdentifier("who-can-reply")
+                    if choosing {
+                        GroupLine(); replyChoice("Everyone in the club", on: true)
+                        GroupLine(); replyChoice("No one: replies off", on: false)
+                    }
+                    GroupLine()
                     GroupRow(icon: "pin", label: pinned == nil ? "Pin for a week" : "Unpin", action: { Task { await togglePin() }; close() }) { EmptyView() }; GroupLine()
                     GroupRow(icon: "trash", label: "Delete", danger: true, action: delete) { EmptyView() }
                 }

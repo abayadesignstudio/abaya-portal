@@ -93,19 +93,20 @@ final class ComposeModel: ObservableObject {
         let saved = editing == nil && quoting == nil && draft == nil ? UserDefaults.standard.dictionary(forKey: Self.key) : nil
         let texts = (saved?["texts"] as? [String]) ?? []
         posts = texts.isEmpty ? [DraftPost()] : texts.map { DraftPost(text: $0) }
-        policy = (saved?["policy"] as? String) ?? "everyone"
+        // who can reply is chosen for each post: it starts at everyone, never at a choice left over from an earlier post
+        policy = "everyone"
     }
     var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || $0.photoCount > 0 } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
     var canPost: Bool { hasContent && !busy && !loading && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
     private var local: Bool { editing == nil && quoting == nil && draftId == nil }
-    func saveDraft() { if local { UserDefaults.standard.set(["texts": posts.map(\.text), "policy": policy], forKey: Self.key) } }
+    func saveDraft() { if local { UserDefaults.standard.set(["texts": posts.map(\.text)], forKey: Self.key) } }
     func clearDraft() { if local { UserDefaults.standard.removeObject(forKey: Self.key) } }
 
     /// Keeps the writing in Drafts (post_drafts, the same list the website shows): photos go up first. Closes at once;
     /// if the save fails the words stay on the phone and come back the next time the writer opens.
     func keepDraft() {
         let parts = posts, q = (quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines), link = link.trimmingCharacters(in: .whitespaces)
-        let tags = allTags, id = draftId ?? UUID().uuidString.lowercased(), fallback = ["texts": posts.map(\.text), "policy": policy] as [String: Any]
+        let tags = allTags, id = draftId ?? UUID().uuidString.lowercased(), fallback = ["texts": posts.map(\.text)] as [String: Any]
         let key = Self.key, auth = self.auth
         close()
         Task { @MainActor in
@@ -278,6 +279,7 @@ struct ComposeView: View {
     @ObservedObject var m: ComposeModel
     @State private var focus: UUID?
     @State private var confirmCancel = false
+    @State private var choosingPolicy = false
     @State private var sheet: ComposeSheet?
     @State private var cameraFor: UUID?
 
@@ -377,8 +379,8 @@ struct ComposeView: View {
             }
             MentionBar(text: Binding(get: { current.text }, set: { v in if let k = m.posts.firstIndex(where: { $0.id == current.id }) { m.posts[k].text = v } })).background(C.card)
             HStack(spacing: 12) {
-                // Who can reply: one tap switches between Anyone and No one.
-                Button { UISelectionFeedbackGenerator().selectionChanged(); withAnimation(.snappy(duration: 0.2)) { m.policy = m.policy == "none" ? "everyone" : "none" } } label: {
+                // Who can reply: the button opens the two choices; nothing changes until one is picked.
+                Button { UISelectionFeedbackGenerator().selectionChanged(); choosingPolicy = true } label: {
                     let off = m.policy == "none"
                     HStack(spacing: 6) {
                         GlyphView(n: off ? "mute" : "reply", s: 15, w: 2)
@@ -388,7 +390,12 @@ struct ComposeView: View {
                     .background(Capsule().fill(off ? .clear : Color(hex: 0x50533a)))
                     .overlay(Capsule().stroke(Color(hex: 0x50533a), lineWidth: 1))
                 }
-                .accessibilityLabel(m.policy == "none" ? "Replies off. Tap to let anyone reply." : "Anyone can reply. Tap to turn replies off.")
+                .accessibilityLabel(m.policy == "none" ? "No one can reply. Tap to choose." : "Anyone can reply. Tap to choose.").accessibilityIdentifier("compose-policy")
+                .confirmationDialog("Who can reply?", isPresented: $choosingPolicy, titleVisibility: .visible) {
+                    Button("Anyone in the club" + (m.policy == "none" ? "" : " ✓")) { withAnimation(.snappy(duration: 0.2)) { m.policy = "everyone" } }
+                    Button("No one: replies off" + (m.policy == "none" ? " ✓" : "")) { withAnimation(.snappy(duration: 0.2)) { m.policy = "none" } }
+                    Button("Cancel", role: .cancel) {}
+                }
                 .opacity(m.toNotes ? 0 : 1).disabled(m.toNotes)
                 .overlay(alignment: .leading) { if m.toNotes { HStack(spacing: 6) { Image(systemName: "lock.fill").font(.system(size: 11)); Text("Only you see this").font(.sans(14, .semibold)) }.foregroundStyle(C.muted).fixedSize() } }
                 Spacer(minLength: 8)
@@ -422,7 +429,6 @@ struct ComposeView: View {
         .overlay { if m.loading { ProgressView().tint(C.ink).accessibilityIdentifier("compose-loading") } }
         // The draft is kept a moment after the typing pauses, not on every letter.
         .task(id: m.posts.map(\.text)) { try? await Task.sleep(nanoseconds: 700_000_000); if !Task.isCancelled { m.saveDraft() } }
-        .onChange(of: m.policy) { _, _ in m.saveDraft() }
         .confirmationDialog("", isPresented: $confirmCancel, titleVisibility: .hidden) {
             if m.editing != nil {
                 Button("Discard changes", role: .destructive) { m.close() }

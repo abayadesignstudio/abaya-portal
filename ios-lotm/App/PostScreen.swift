@@ -114,7 +114,27 @@ final class PostModel: ObservableObject {
     var notifyWeb: () -> Void = {}              // the Feed refreshes its counts
     private(set) var me = ""
 
-    init(id: String, people: [String: Person], focusReply: Bool) { self.id = id; self.people = people; self.focusReply = focusReply }
+    private var watching: NSObjectProtocol?
+    init(id: String, people: [String: Person], focusReply: Bool) {
+        self.id = id; self.people = people; self.focusReply = focusReply
+        // a like or save made on any screen shows here at once
+        watching = NotificationCenter.default.addObserver(forName: .lotmReaction, object: nil, queue: .main) { [weak self] n in
+            guard let r = n.userInfo?["r"] as? Reaction else { return }
+            Task { @MainActor in self?.show(r) }
+        }
+    }
+    deinit { if let watching { NotificationCenter.default.removeObserver(watching) } }
+    @MainActor private func show(_ r: Reaction) {
+        let apply = { (p: inout NPost) in
+            guard p.id == r.id else { return }
+            switch r.kind {
+            case .like: if p.liked != r.on { p.liked = r.on; p.likes = max(0, p.likes + (r.on ? 1 : -1)) }
+            case .save: p.saved = r.on
+            }
+        }
+        if post != nil { apply(&post!) }
+        for k in parts.indices { apply(&parts[k]) }
+    }
     func person(_ id: String) -> Person { people[id] ?? Person(name: "Member", avatar: nil) }
     var canReply: Bool { post?.allowReplies ?? false }
 
@@ -190,34 +210,17 @@ final class PostModel: ObservableObject {
         } catch { back(); oops = "Couldn’t \(what): \(error.localizedDescription)"; return false }
     }
 
-    @MainActor func like(_ pid: String) async {
-        let flip = { (p: inout NPost) in p.liked.toggle(); p.likes += p.liked ? 1 : -1 }
-        var nowLiked = false
-        if post?.id == pid { flip(&post!); nowLiked = post!.liked }
-        if let k = parts.firstIndex(where: { $0.id == pid }) { flip(&parts[k]); nowLiked = parts[k].liked }
-        if nowLiked { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        let on = nowLiked
-        await attempt(on ? "like it" : "take the like back", back: {
-            if post?.id == pid { flip(&post!) }
-            if let k = parts.firstIndex(where: { $0.id == pid }) { flip(&parts[k]) }
-        }) { db in
-            if on { try await db.req("POST", "/rest/v1/aside_likes", json: ["aside_id": pid, "user_id": db.a.me]) }
-            else { try await db.req("DELETE", "/rest/v1/aside_likes?aside_id=eq.\(pid)&user_id=eq.\(db.a.me)") }
-        }
-        notifyWeb()
-    }
-    @MainActor func save(_ pid: String) async {
-        var on = false
-        if post?.id == pid { post!.saved.toggle(); on = post!.saved }
-        if let k = parts.firstIndex(where: { $0.id == pid }) { parts[k].saved.toggle(); on = parts[k].saved }
-        Haptic.tap()
-        let now = on
-        await attempt(now ? "save it" : "unsave it", back: {
-            if post?.id == pid { post!.saved = !now }
-            if let k = parts.firstIndex(where: { $0.id == pid }) { parts[k].saved = !now }
-        }) { db in
-            if now { try await db.req("POST", "/rest/v1/saved_posts", json: ["aside_id": pid, "user_id": db.a.me]) }
-            else { try await db.req("DELETE", "/rest/v1/saved_posts?aside_id=eq.\(pid)&user_id=eq.\(db.a.me)") }
+    /// The heart and the bookmark: say what the member wants (the opposite of what is shown), sent by `Reactions`.
+    @MainActor func like(_ pid: String) async { await react(.like, pid) }
+    @MainActor func save(_ pid: String) async { await react(.save, pid) }
+    @MainActor private func react(_ kind: Reaction.Kind, _ pid: String) async {
+        guard let p = (post?.id == pid ? post : parts.first { $0.id == pid }) else { return }
+        let on = kind == .like ? !p.liked : !p.saved
+        show(Reaction(kind: kind, id: pid, on: on))
+        if on || kind == .save { Haptic.tap() }
+        if let e = await Reactions.shared.set(kind, pid, on, auth: auth) {
+            oops = "Couldn’t \(kind == .like ? (on ? "like it" : "take the like back") : (on ? "save it" : "unsave it")): \(e.localizedDescription)"
+            _ = await load()                               // shows what the server really holds
         }
         notifyWeb()
     }

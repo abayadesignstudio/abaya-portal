@@ -100,11 +100,14 @@ extension Face { init(_ p: Person?, s: CGFloat = 44) { self.init(name: p?.name ?
 /// .pill — the soft rounded buttons under each post (reply, heart, save, share).
 struct PillStyle: ButtonStyle {
     var liked = false, big = false
+    /// Compact: as wide as its content (the feed card), with room around it, so a tap meant to open the post can't land on it.
+    var compact = false
     func makeBody(configuration c: Configuration) -> some View {
         c.label
             .font(.sans(14, .semibold))
             .foregroundStyle(liked ? Color(rgb: 0xf3dfe2) : T.ink)
-            .frame(maxWidth: .infinity).frame(height: big ? 46 : 40)
+            .padding(.horizontal, compact ? 14 : 0)
+            .frame(minWidth: compact ? 56 : nil, maxWidth: compact ? nil : .infinity).frame(height: big ? 46 : 40)
             .background(Capsule().fill(liked ? T.maroon : T.soft))
             .overlay(Capsule().stroke(liked ? Color(rgb: 0x93384b) : T.softBd, lineWidth: 1))
             .overlay(Capsule().inset(by: 1).trim(from: 0.55, to: 0.95).stroke(.white.opacity(0.16), lineWidth: 1).rotationEffect(.degrees(0)).opacity(0))
