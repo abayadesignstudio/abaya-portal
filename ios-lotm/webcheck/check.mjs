@@ -1,0 +1,112 @@
+// The website (lotmstudy.org/next), checked as the test member in a real browser (Chromium, iPhone-sized).
+// Run by .github/workflows/lotm-web-check.yml. Prints CHECK lines; exits non-zero if any fail.
+// It leaves nothing behind: what it shelves, rates or reviews, it undoes.
+import { chromium, devices } from 'playwright'
+
+const SITE = 'https://lotmstudy.org/next/'
+const LEISURE = '184a9410-9357-4128-9298-61dc158f7c64'
+const POST_WORDS = 'LOTM test book link'
+const email = process.env.LOTM_EMAIL, password = process.env.LOTM_PASSWORD
+if (!email || !password) { console.log('No test member configured'); process.exit(1) }
+
+let failed = 0
+const check = (ok, what, detail = '') => { console.log(`CHECK ${ok ? 'PASS' : 'FAIL'} ${what}${detail ? ' — ' + detail : ''}`); if (!ok) failed++ }
+const step = async (what, fn) => { try { await fn() } catch (e) { check(false, what, String(e.message || e).split('\n')[0]) } }
+
+const browser = await chromium.launch()
+const ctx = await browser.newContext({ ...devices['iPhone 14 Pro'] })
+const page = await ctx.newPage()
+const errors = []
+page.on('pageerror', e => errors.push(String(e.message)))
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+page.on('dialog', d => d.accept())          // "Take this book off your shelves?" and the like
+const text = async () => (await page.locator('body').innerText()).replace(/\s+/g, ' ')
+const go = async hash => { await page.goto(SITE + '#' + hash); await page.waitForLoadState('networkidle').catch(() => {}) }
+
+await step('sign in', async () => {
+  await page.goto(SITE)
+  await page.locator('input[type=email]').waitFor({ timeout: 30000 })
+  await page.fill('input[type=email]', email); await page.fill('input[type=password]', password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByText(POST_WORDS).first().waitFor({ timeout: 40000 })
+  check(true, 'sign in, and the feed shows the test post')
+})
+
+await step('a post’s book opens its page', async () => {
+  const link = page.locator(`a[href="#/book/${LEISURE}"]`).first()
+  await link.waitFor({ timeout: 15000 })
+  await link.click()
+  await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 20000 })
+  check(page.url().includes('/book/' + LEISURE), 'tapping the post’s book opens the book page', page.url())
+  const t = await text()
+  check(/Leisure/.test(t), 'the book page shows the book')
+  check(/Read with LOTM/.test(t), 'it is marked as read with LOTM')
+  check(/Studied together/.test(t), 'it lists the club’s study dates')
+  check(t.includes('Posts about it') && t.includes(POST_WORDS), 'it lists the post about it')
+  check(/In the club/.test(t), 'it lists club members who have it')
+})
+
+const review = 'Web check review ' + Date.now() % 100000
+await step('shelve, rate and review', async () => {
+  await go('/book/' + LEISURE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
+  await page.getByRole('radio', { name: 'Reading' }).click(); await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: '4 stars' }).click(); await page.waitForTimeout(1500)
+  await page.getByRole('button', { name: 'Write a review' }).click()
+  await page.locator('textarea').fill(review)
+  await page.getByRole('button', { name: 'Save review' }).click(); await page.waitForTimeout(2000)
+  await page.reload(); await page.getByRole('radio', { name: 'Reading' }).waitFor()
+  check(await page.getByRole('radio', { name: 'Reading' }).getAttribute('aria-checked') === 'true', 'the shelf is kept after reloading')
+  check(await page.getByRole('button', { name: '4 stars' }).getAttribute('aria-pressed') === 'true'
+    && await page.getByRole('button', { name: '5 stars' }).getAttribute('aria-pressed') === 'false', 'the 4-star rating is kept')
+  check(await page.locator('textarea').inputValue() === review, 'the review is kept')
+  check((await text()).includes('1 rating'), 'the club rating counts it')
+})
+
+await step('the library offers the book page', async () => {
+  await go('/reading')
+  const cover = page.getByRole('button', { name: /^Leisure/ }).first()
+  await cover.waitFor({ timeout: 20000 })
+  await cover.click(); await page.waitForTimeout(1200)
+  if (!(await page.getByRole('button', { name: 'More options' }).first().isVisible())) { await cover.click(); await page.waitForTimeout(1200) }
+  await page.getByRole('button', { name: 'More options' }).first().click()
+  await page.getByRole('menuitem', { name: 'About this book' }).click()
+  await page.waitForURL(u => u.toString().includes('/book/'), { timeout: 15000 })
+  check(page.url().includes('/book/' + LEISURE), '“About this book” on a shelf book opens its page')
+})
+
+await step('past tickets', async () => {
+  await go('/reading'); await page.waitForTimeout(2500)
+  const t = await text()
+  check(!/\bTickets\b(?! ·)/.test(t.replace(/Past tickets/g, '')), 'no upcoming “Tickets” section for a past event')
+  const past = page.getByRole('button', { name: /Past tickets/ })
+  await past.waitFor({ timeout: 15000 }); check(true, 'a “Past tickets” row appears')
+  check(!(await page.getByText('Rejoice! · PCPC Christmas Concert').first().isVisible().catch(() => false)), 'it starts folded')
+  await past.click(); await page.waitForTimeout(800)
+  check(await page.getByText('Rejoice! · PCPC Christmas Concert').first().isVisible(), 'unfolding it shows the ticket')
+  check(!(await page.getByRole('button', { name: 'Release' }).isVisible().catch(() => false)), 'a past ticket has no Release')
+  const href = await page.getByRole('link', { name: 'Ticket' }).first().getAttribute('href')
+  const r = await ctx.request.get(href)
+  check(r.status() === 200 && (r.headers()['content-type'] || '').includes('pdf'), 'the past ticket still opens', `${r.status()} ${r.headers()['content-type']}`)
+})
+
+await step('undo everything', async () => {
+  await go('/book/' + LEISURE); await page.getByRole('radio', { name: 'Reading' }).waitFor()
+  await page.getByRole('button', { name: '4 stars' }).click(); await page.waitForTimeout(1500)      // the same star again clears it
+  await page.locator('textarea').fill(''); await page.getByRole('button', { name: 'Save review' }).click(); await page.waitForTimeout(1500)
+  await page.getByRole('radio', { name: 'Reading' }).click(); await page.waitForTimeout(2000)        // the active shelf again removes it (confirmed)
+  await page.reload(); await page.getByRole('radio', { name: 'Reading' }).waitFor()
+  check(await page.getByRole('radio', { name: 'Reading' }).getAttribute('aria-checked') === 'false', 'the shelf is removed')
+  check(await page.getByRole('button', { name: '1 star' }).getAttribute('aria-pressed') === 'false', 'the rating is cleared')
+  check(!(await text()).includes(review), 'the review is gone')
+})
+
+await step('the public ticket page', async () => {
+  await page.goto('https://lotmstudy.org/christmas/'); await page.getByText('This concert has passed').waitFor({ timeout: 20000 })
+  check(!(await page.locator('#stepper').isVisible()) && !(await page.locator('#formCard').isVisible()), 'only the “concert has passed” notice shows')
+})
+
+const real = errors.filter(e => !/favicon|ResizeObserver/i.test(e))
+check(real.length === 0, 'no errors in the page', real.slice(0, 5).join(' | '))
+console.log(`DONE ${failed ? failed + ' failed' : 'all passed'}`)
+await browser.close()
+process.exit(failed ? 1 : 0)

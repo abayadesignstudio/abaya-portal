@@ -358,4 +358,30 @@ final class LOTMUITests: XCTestCase {
         pause(2); shot("undone")
         XCTAssertFalse(app.buttons["shelf-reading"].isSelected, "Couldn't take the book off the shelf")
     }
+
+    /// A post tagged with a book (the check seeds one: "LOTM test book link") opens that book's page.
+    func testBookFromPost() throws {
+        try signedIn()
+        let post = card("LOTM test book link")
+        guard post.waitForExistence(timeout: 20) else { throw XCTSkip("No post with a book to try (seeded only for a full check)") }
+        let book = post.buttons["post-book"].exists ? post.buttons["post-book"] : app.buttons["post-book"].firstMatch
+        XCTAssert(book.waitForExistence(timeout: 5), "The post shows no book"); book.tap()
+        let page = app.descendants(matching: .any).matching(identifier: "book-page").firstMatch
+        XCTAssert(page.waitForExistence(timeout: 20), "Tapping the post's book didn't open its page")
+        XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Posts about it")).firstMatch.waitForExistence(timeout: 20), "The book page doesn't list the post")
+        shot("book-from-post")
+    }
+    /// Tickets for an event that is over sit folded under "Past tickets" at the foot of My Library, without Release.
+    func testPastTickets() throws {
+        try signedIn()
+        app.buttons["Library"].tap()
+        let past = app.buttons["past-tickets"]
+        var n = 0; while !past.exists && n < 25 { app.swipeUp(); n += 1 }
+        guard past.exists else { throw XCTSkip("The test member holds no past tickets (seeded only for a full check)") }
+        XCTAssertFalse(app.staticTexts["Rejoice! · PCPC Christmas Concert"].exists, "Past tickets should start folded")
+        past.tap(); pause(1); app.swipeUp(); pause(0.5)
+        XCTAssert(app.staticTexts["Rejoice! · PCPC Christmas Concert"].waitForExistence(timeout: 5), "Unfolding Past tickets shows no ticket")
+        XCTAssertFalse(app.buttons["Release"].exists, "A past ticket offers Release")
+        shot("past-tickets")
+    }
 }

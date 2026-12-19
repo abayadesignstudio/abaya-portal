@@ -1,0 +1,18 @@
+# The website (lotmstudy.org/next), checked as the test member in a real browser. Actions → "LOTM: check the website".
+name: 'LOTM: check the website'
+on: { workflow_dispatch: {} }
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: ios-lotm/webcheck } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm init -y >/dev/null && npm install --silent playwright@1.49.1 && npx playwright install --with-deps chromium >/dev/null
+      - name: Check
+        env:
+          LOTM_EMAIL: ${{ secrets.LOTM_TEST_EMAIL }}
+          LOTM_PASSWORD: ${{ secrets.LOTM_TEST_PASSWORD }}
+        run: node check.mjs
