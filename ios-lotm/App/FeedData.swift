@@ -46,6 +46,7 @@ final class FeedModel: ObservableObject {
     @Published var ended = false
     @Published var outdated = false
     private var loadingMore = false
+    private var moreAgain = false          // asked for more while a page was loading: ask again when it lands
     static var page: Int { let v = UserDefaults.standard.integer(forKey: "lotmPage"); return v > 0 ? v : 60 }
     @Published var failed: String?
     @Published var scrollTop = 0
@@ -142,8 +143,11 @@ final class FeedModel: ObservableObject {
     }
     /// The next page of older posts, added below the ones already shown.
     @MainActor func more() async {
-        guard loaded, !ended, !loadingMore else { return }
-        loadingMore = true; defer { loadingMore = false }
+        guard loaded, !ended else { return }
+        // A request while a page is loading used to be dropped, and the spinner at the foot then turned for ever.
+        if loadingMore { moreAgain = true; return }
+        loadingMore = true
+        defer { loadingMore = false; if moreAgain { moreAgain = false; Task { await self.more() } } }
         guard let a = await auth() else { return }
         do {
             let r = try await loadPosts(Supa(a: a), offset: rowLimit, limit: Self.page)

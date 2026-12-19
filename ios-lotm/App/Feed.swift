@@ -431,6 +431,7 @@ struct FeedScreen: View {
                         Color.clear.frame(height: 10)
                         ForEach(Array(m.posts.enumerated()), id: \.element.id) { _, p in
                             PostCard(p: p, m: m, web: web, more: { acting = p })
+                                .onAppear { if p.id == m.posts.last?.id { Task { await m.more() } } }   // the last post in view: fetch the next page
                         }
                         if m.loaded && !m.ended && !m.posts.isEmpty {
                             ProgressView().tint(T.muted).padding(20).task(id: m.rowLimit) { await m.more() }.accessibilityIdentifier("feed-more")
