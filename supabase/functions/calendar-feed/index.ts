@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
   let from = '', to = ''
   try { const b = await req.json(); from = String(b.from ?? ''); to = String(b.to ?? '') } catch { /* empty */ }
   if (!DAY.test(from) || !DAY.test(to) || from > to) return json({ error: 'Bad dates' }, 400)
-  if ((Date.parse(to) - Date.parse(from)) / 86400_000 > 62) return json({ error: 'Range too long' }, 400)
+  if ((Date.parse(to) - Date.parse(from)) / 86400_000 > 92) return json({ error: 'Range too long' }, 400)
   const db = admin()
   const { events: personal, errors: personal_errors } = await personalEvents(db, uid, from, to)
   if (!googleConfigured()) return json({ events: personal, personal_errors, connected: [], me_connected: false, skipped: 'google not configured' })
