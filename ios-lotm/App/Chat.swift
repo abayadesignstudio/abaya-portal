@@ -157,9 +157,14 @@ final class ChatSession: ObservableObject {
         admin = ps.first { $0["id"] as? String == me }?["role"] as? String == "administrator"
     }
 
-    /// Your conversations, newest first, each with how many messages came since you last read it.
+    /// Your conversations, newest first, each with how many messages came since you last read it (all counted in one
+    /// call, `chat_unread`, alongside the list: it used to be one request per chat).
     func loadConvos() async {
-        guard let db, let rows = try? await db.rows("/rest/v1/conversations?select=id,kind,title,created_by,last_message_at,conversation_members(user_id,last_read_at,muted)&order=last_message_at.desc.nullslast") else { return }
+        guard let db else { return }
+        async let L = db.rows("/rest/v1/conversations?select=id,kind,title,created_by,last_message_at,conversation_members(user_id,last_read_at,muted)&order=last_message_at.desc.nullslast")
+        async let U = db.rows("/rest/v1/rpc/chat_unread")
+        guard let rows = try? await L else { return }
+        let counts = Dictionary(((try? await U) ?? []).compactMap { r in (r["conversation_id"] as? String).map { ($0, r["unread"] as? Int ?? 0) } }, uniquingKeysWith: { a, _ in a })
         var out: [Convo] = rows.compactMap { r in
             guard let i = r["id"] as? String, let k = r["kind"] as? String else { return nil }
             let ms = (r["conversation_members"] as? [[String: Any]]) ?? []
@@ -169,15 +174,7 @@ final class ChatSession: ObservableObject {
         }
         // the club chat first, then the rest by their latest message
         out.sort { ($0.kind == "club" ? 1 : 0, $0.last) > ($1.kind == "club" ? 1 : 0, $1.last) }
-        let reads = Dictionary(rows.flatMap { r in ((r["conversation_members"] as? [[String: Any]]) ?? []).filter { $0["user_id"] as? String == me }.map { (r["id"] as? String ?? "", $0["last_read_at"] as? String ?? "") } }, uniquingKeysWith: { a, _ in a })
-        await withTaskGroup(of: (Int, Int).self) { g in
-            for (k, c) in out.enumerated() {
-                let last = reads[c.id].flatMap { $0.isEmpty ? nil : $0 } ?? "1970-01-01T00:00:00Z"
-                let q = last.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? last
-                g.addTask { (k, ((try? await db.rows("/rest/v1/messages?conversation_id=eq.\(c.id)&created_at=gt.\(q)&user_id=neq.\(db.a.me)&deleted_at=is.null&quiet=is.false&select=id&limit=20")) ?? []).count) }
-            }
-            for await (k, n) in g { out[k].unread = n }
-        }
+        for k in out.indices { out[k].unread = counts[out[k].id] ?? 0 }
         convos = out
         await syncKeys()
         // get the first few chats ready in the background, so they open with their messages already there
@@ -214,17 +211,21 @@ final class ChatSession: ObservableObject {
         return await create(kind: "direct", title: nil, with: [other])
     }
 
+    /// Start a chat in one call (`create_conversation`: the chat and its members together), then open it at once: its
+    /// key is made and shared while it opens, and the list catches up in the background. (It used to make three
+    /// requests and reload every chat's unread count before opening.)
     func create(kind: String, title: String?, with others: [String]) async -> Convo? {
         guard let db else { return nil }
         busy = true; defer { busy = false }
         do {
-            var row: [String: Any] = ["kind": kind, "created_by": me]
-            if let title, !title.isEmpty { row["title"] = title }
-            let d = try await db.req("POST", "/rest/v1/conversations?select=id", json: row, prefer: "return=representation")
-            guard let cid = ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]])?.first?["id"] as? String else { throw ChatError("Couldn’t start the chat.") }
-            try await db.req("POST", "/rest/v1/conversation_members", json: ([me] + others).map { ["conversation_id": cid, "user_id": $0] }, prefer: "return=minimal")
-            await loadConvos()
-            return convos.first { $0.id == cid } ?? Convo(id: cid, kind: kind, title: title, createdBy: me, last: Date(), members: [me] + others)
+            let t = title?.trimmingCharacters(in: .whitespaces) ?? ""
+            let d = try await db.req("POST", "/rest/v1/rpc/create_conversation", json: ["p_kind": kind, "p_title": t.isEmpty ? NSNull() as Any : t, "p_members": others] as [String: Any])
+            guard let cid = ((try? JSONSerialization.jsonObject(with: d, options: .fragmentsAllowed)) as? String) else { throw ChatError("Couldn’t start the chat.") }
+            let c = Convo(id: cid, kind: kind, title: t.isEmpty ? nil : t, createdBy: me, last: Date(), members: [me] + others)
+            convos.insert(c, at: min(convos.firstIndex { $0.kind != "club" } ?? convos.count, convos.count))
+            let m = model(c); Task { await m.warm() }            // makes the chat's key now, while the screen slides in
+            Task { await loadConvos() }
+            return c
         } catch { problem = error.localizedDescription; return nil }
     }
 
@@ -278,6 +279,7 @@ final class ChatModel: ObservableObject {
     private var cache: [String: CMsg] = [:]
     private var timer: Task<Void, Never>?
     private var lastMaintain = Date.distantPast
+    private var madeKey = false
     private(set) var started = false; private var starting = false
     private var rows: [[String: Any]] = []      // what the server has, oldest first
     private var ticks = 0
@@ -293,10 +295,11 @@ final class ChatModel: ObservableObject {
         starting = true; defer { starting = false }
         do {
             try await loadKeys()
-            if keys[latest] != nil { try await maintain() }
+            // a key this phone has just made was shared with everyone as it was made: no need to check again now
+            if keys[latest] != nil && !madeKey { try await maintain() }
             stage = keys[latest] == nil ? .waiting : .ready
             await refresh(full: true)
-            if let r = try? await db!.rows("/rest/v1/conversation_members?conversation_id=eq.\(conv)&user_id=eq.\(me)&select=muted").first { muted = r["muted"] as? Bool ?? false }
+            muted = c.muted
             started = true
         } catch { stage = .failed(error.localizedDescription) }
     }
@@ -356,7 +359,7 @@ final class ChatModel: ObservableObject {
         guard let id = s.id, let db else { return }
         do { try await db.req("POST", "/rest/v1/chat_epochs", json: ["conversation_id": conv, "epoch": n, "created_by": me], prefer: "return=minimal") }
         catch { try await loadKeys(); return }   // someone else started it a moment ago
-        let k = SymmetricKey(size: .bits256); latest = n; keys[n] = k
+        let k = SymmetricKey(size: .bits256); latest = n; keys[n] = k; madeKey = true
         ChatKeyStore.save(conv: conv, epoch: n, key: k.withUnsafeBytes { Data($0) })
         var rows: [[String: Any]] = []
         for m in members.values { guard let to = m.agree else { continue }; rows.append(share(m.id, to, try ChatCrypto.seal(k, conv: conv, epoch: n, user: m.id, to: to, by: id))) }
@@ -679,7 +682,7 @@ struct ChatListScreen: View {
                 }
             } else if s.stage != .ready { heading }
             switch s.stage {
-            case .loading: Spacer(); ProgressView().tint(T.muted); Spacer()
+            case .loading: ListSkeleton(rows: 7, face: 50).padding(.top, 8); Spacer()
             case .setup: KeySetup(s: s, restoring: false)
             case .restore: KeySetup(s: s, restoring: true)
             case .failed(let f): Spacer(); Text(f).font(.sans(15)).foregroundStyle(T.muted).multilineTextAlignment(.center).padding(40); Spacer()
@@ -925,7 +928,7 @@ struct ChatScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             switch m.stage {
-            case .loading: Spacer(); ProgressView().tint(T.muted); Spacer()
+            case .loading: ChatSkeleton(); Spacer()
             case .failed(let f): Spacer(); Text(f).font(.sans(15)).foregroundStyle(T.muted).multilineTextAlignment(.center).padding(40); Spacer()
             case .waiting, .ready: thread
             }

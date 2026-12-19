@@ -1005,7 +1005,8 @@ struct LibraryScreen: View {
         }
         .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
         if cur.isEmpty && done.isEmpty && !m.admin {
-            Text(m.loaded ? "No current reading yet." : "Loading…").font(.sans(15)).foregroundStyle(T.muted).frame(maxWidth: .infinity).padding(40)
+            if m.loaded { Text("No current reading yet.").font(.sans(15)).foregroundStyle(T.muted).frame(maxWidth: .infinity).padding(40) }
+            else { HStack(spacing: 14) { ForEach(0..<3, id: \.self) { _ in Bone(w: 110, h: 166, r: 6) } }.frame(maxWidth: .infinity).padding(.vertical, 20).shimmer() }
         } else {
             Shelf(items: clubItems(), w: 150, start: m.admin ? 1 : 0, onCenter: { clubKey = $0 }, onDrag: { shelfDrag = $0 }, onReorder: { ids in Task { await m.reorderClub(ids) } })
         }
@@ -1030,7 +1031,7 @@ struct LibraryScreen: View {
                             }
                             .padding(.horizontal, 14).padding(.vertical, 10).overlay(alignment: .top) { T.rule.frame(height: 1) }
                         }
-                    } else { Text("Loading…").font(.sans(14)).foregroundStyle(T.muted).padding(12).frame(maxWidth: .infinity, alignment: .leading) }
+                    } else { VStack(alignment: .leading, spacing: 8) { Bone(w: 180, h: 13); Bone(w: 120, h: 11) }.padding(14).frame(maxWidth: .infinity, alignment: .leading).shimmer() }
                 }
                 .background(RoundedRectangle(cornerRadius: 14).fill(T.group)).clipShape(RoundedRectangle(cornerRadius: 14))
             }

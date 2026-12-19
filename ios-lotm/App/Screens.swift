@@ -98,7 +98,7 @@ struct NotificationsScreen: View {
                     group("Today", today)
                     group("Earlier", earlier)
                     if loaded && shown.isEmpty { Text("You're all caught up.").font(.sans(15)).foregroundStyle(T.muted).frame(maxWidth: .infinity).padding(40) }
-                    if !loaded { Text("Loading…").font(.sans(15)).foregroundStyle(T.muted).frame(maxWidth: .infinity).padding(40) }
+                    if !loaded { ListSkeleton(rows: 7, face: 40) }
                 }
                 .padding(.bottom, 40)
             }

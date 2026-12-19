@@ -127,11 +127,13 @@ struct Press: ButtonStyle {
 /// lights up softly under the finger. `on` colours it when it's on (the heart red, a saved bookmark cream).
 struct ActionStyle: ButtonStyle {
     var on: Color? = nil
+    /// Every button gets the same slot (icon at its left, the count after it), so the four sit evenly spaced and the
+    /// same size whether or not they show a number.
     func makeBody(configuration c: Configuration) -> some View {
         c.label
-            .font(.sans(14, .medium)).monospacedDigit()
+            .font(.sans(15, .semibold)).monospacedDigit()
             .foregroundStyle(on ?? T.sub)
-            .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, 10).frame(width: 66, height: 44, alignment: .leading)
             .background(Capsule().fill(.white.opacity(c.isPressed ? 0.08 : 0)))
             .contentShape(Capsule())
             .scaleEffect(c.isPressed ? 0.92 : 1)
@@ -784,5 +786,89 @@ struct NetImage<I: View, P: View>: View {
             guard let url, Pictures.have(url) == nil else { return }
             if let img = await Pictures.load(url) { got = (url, img) }
         }
+    }
+}
+
+// MARK: - Skeleton screens
+
+/// While something loads, its shape is drawn in soft blocks with a slow light passing over them, so the screen never
+/// sits blank or on a spinner. The light holds still with Reduce Motion and in the simulator checks (-lotmStill YES),
+/// which wait for the screen to be idle.
+struct Shimmer: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var x: CGFloat = -1
+    private var still: Bool { reduce || UserDefaults.standard.bool(forKey: "lotmStill") }
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if !still {
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, .white.opacity(0.07), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.6).offset(x: x * g.size.width * 1.3)
+                    }
+                    .mask(content).allowsHitTesting(false)
+                }
+            }
+            .onAppear { guard !still else { return }; withAnimation(.linear(duration: 1.4).repeatForever(autoreverses: false)) { x = 1 } }
+            .accessibilityElement(children: .ignore).accessibilityLabel("Loading").accessibilityIdentifier("skeleton")
+    }
+}
+extension View { func shimmer() -> some View { modifier(Shimmer()) } }
+
+/// One grey block of a skeleton.
+struct Bone: View {
+    var w: CGFloat? = nil, h: CGFloat = 12, r: CGFloat = 6
+    var body: some View { RoundedRectangle(cornerRadius: r).fill(Color.white.opacity(0.07)).frame(width: w, height: h) }
+}
+
+/// A post card while the feed loads: face, name and date, three lines, the four buttons.
+struct PostSkeleton: View {
+    var lines: [CGFloat] = [1, 0.92, 0.6]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Circle().fill(Color.white.opacity(0.07)).frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 6) { Bone(w: 130, h: 12); Bone(w: 90, h: 10) }
+            }
+            GeometryReader { g in
+                VStack(alignment: .leading, spacing: 8) { ForEach(Array(lines.enumerated()), id: \.offset) { _, f in Bone(w: g.size.width * f, h: 13) } }
+            }
+            .frame(height: CGFloat(lines.count) * 21)
+            HStack { ForEach(0..<4, id: \.self) { i in Bone(w: 22, h: 22, r: 11); if i < 3 { Spacer() } } }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 20).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 20).stroke(T.rule))
+        .padding(.horizontal, 10).padding(.bottom, 10)
+    }
+}
+
+/// A list row while a list loads: a round face and two lines (chats, notifications, saved posts, members).
+struct RowSkeleton: View {
+    var face: CGFloat = 44
+    var body: some View {
+        HStack(spacing: 12) {
+            Circle().fill(Color.white.opacity(0.07)).frame(width: face, height: face)
+            VStack(alignment: .leading, spacing: 7) { Bone(w: 150, h: 13); Bone(w: 220, h: 11) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+/// Several skeleton rows, shimmering together.
+struct ListSkeleton: View {
+    var rows = 6, face: CGFloat = 44
+    var body: some View { VStack(spacing: 0) { ForEach(0..<rows, id: \.self) { _ in RowSkeleton(face: face) } }.shimmer() }
+}
+
+/// A chat while its messages load: bubbles on both sides.
+struct ChatSkeleton: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            ForEach(Array([(false, 190.0), (false, 140.0), (true, 170.0), (false, 220.0), (true, 120.0), (true, 200.0)].enumerated()), id: \.offset) { _, b in
+                HStack { if b.0 { Spacer() }; Bone(w: b.1, h: 36, r: 18); if !b.0 { Spacer() } }
+            }
+        }
+        .padding(.horizontal, 14).padding(.top, 20).shimmer()
     }
 }

@@ -426,7 +426,7 @@ struct FeedScreen: View {
                         Color.clear.frame(height: 0).id("top")
                         if !m.pins.isEmpty { StoryRow(m: m, web: web) }
                         if !m.loaded {
-                            Text("Loading…").font(.sans(15)).foregroundStyle(T.muted).padding(40)
+                            VStack(spacing: 0) { PostSkeleton(); PostSkeleton(lines: [1, 0.7]); PostSkeleton(lines: [0.95, 1, 0.8, 0.4]) }.shimmer().padding(.top, 6)
                         } else if let f = m.failed, m.posts.isEmpty {
                             Text(f).font(.sans(15)).foregroundStyle(T.muted).multilineTextAlignment(.center).padding(40)
                         } else if m.posts.isEmpty {
@@ -836,20 +836,20 @@ struct PostCard: View {
     // card between them, so a tap meant to open the post lands between buttons, not on one.
     private var actions: some View {
         HStack(spacing: 0) {
-            Button { m.open(p.id, true) } label: { HStack(spacing: 5) { GlyphView(n: "reply", s: 21); if p.replies > 0 { Text("\(p.replies)") } } }
+            Button { m.open(p.id, true) } label: { HStack(spacing: 6) { GlyphView(n: "reply", s: 24, w: 1.8); if p.replies > 0 { Text("\(p.replies)") } } }
                 .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
             Spacer(minLength: 8)
             Button { Task { await m.like(p) } } label: {
-                HStack(spacing: 5) { GlyphView(n: "heart", s: 21, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
+                HStack(spacing: 6) { GlyphView(n: "heart", s: 24, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
             .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
             Spacer(minLength: 8)
-            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 21, fill: p.saved).symbolPop(p.saved) }
+            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 24, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                 .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
             Spacer(minLength: 8)
-            Button(action: more) { GlyphView(n: "share", s: 21) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+            Button(action: more) { GlyphView(n: "share", s: 24, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
         }
-        .padding(.horizontal, -12).padding(.bottom, -8)
+        .padding(.leading, -10).padding(.trailing, -24).padding(.bottom, -8)
     }
 }
 

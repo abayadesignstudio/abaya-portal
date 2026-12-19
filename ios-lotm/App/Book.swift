@@ -156,7 +156,7 @@ struct BookScreen: View {
             RoundedRectangle(cornerRadius: 6).fill(T.card).frame(width: 110, height: 166)
             VStack(alignment: .leading, spacing: 10) { ForEach(0..<3, id: \.self) { i in RoundedRectangle(cornerRadius: 4).fill(T.card).frame(width: [180, 120, 90][i], height: 16) } }
             Spacer()
-        }.padding(20).padding(.top, 30).redacted(reason: .placeholder)
+        }.padding(20).padding(.top, 30).shimmer()
     }
 
     @ViewBuilder private var content: some View {

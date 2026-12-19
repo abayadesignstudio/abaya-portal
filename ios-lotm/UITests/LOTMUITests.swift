@@ -121,6 +121,7 @@ final class LOTMUITests: XCTestCase {
         try signedIn()
         let first = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
         XCTAssert(first.waitForExistence(timeout: 25), "The feed showed no posts"); shot("feed")
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "skeleton").firstMatch.exists, "The loading skeleton stayed after the posts came")
         app.swipeUp(velocity: .slow); pause(1); shot("feed-scrolled"); app.swipeDown(velocity: .fast)
         first.tap(); pause(3); shot("post-opened")
     }
@@ -665,6 +666,7 @@ final class LOTMUITests: XCTestCase {
         let rowEl = app.buttons["chat-row"].firstMatch
         let search = app.textFields["chat-search"]
         _ = rowEl.waitForExistence(timeout: 20)
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "skeleton").firstMatch.exists, "The chat list's loading skeleton stayed")
         guard search.exists || rowEl.exists else { print("TREE[chat] the test member's chat isn't set up; only the list was checked"); tree("chat-list"); return }
         XCTAssert(search.exists, "The chat list has no search field"); shot("chat-list")
         guard rowEl.exists else { return }

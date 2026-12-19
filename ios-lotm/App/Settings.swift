@@ -549,7 +549,7 @@ private struct GuestsSheet: View {
                         UIPasteboard.general.string = Array(Set(rows.map(\.email).filter { !$0.isEmpty })).sorted().joined(separator: ", "); Haptic.tap(); copied = true
                     }.buttonStyle(SolidButton(ghost: true, h: 44)).padding(.top, 12)
                 }
-            } else { Text("Loading…").font(.sans(15)).foregroundStyle(T.muted).padding(.horizontal, 4).padding(.top, 8) }
+            } else { ListSkeleton(rows: 4, face: 32) }
         }
         .task { await load() }
     }
@@ -679,7 +679,7 @@ struct SavedScreen: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(items, id: \.uid) { h in HitRow(person: feed.people[h.userId], title: h.title, text: h.text, created: h.created) { feed.open(h.id, false) } }
                     if loaded && items.isEmpty { Text("Nothing saved yet.").font(.serif(17)).foregroundStyle(T.muted).frame(maxWidth: .infinity).padding(40) }
-                    if !loaded { Text("Loading…").font(.sans(15)).foregroundStyle(T.muted).frame(maxWidth: .infinity).padding(40) }
+                    if !loaded { ListSkeleton(rows: 5, face: 36) }
                 }
             }
             .refreshable { await load() }

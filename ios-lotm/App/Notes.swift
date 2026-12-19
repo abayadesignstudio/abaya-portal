@@ -318,8 +318,10 @@ struct NotesPane: View {
                         .padding(.horizontal, 16).padding(.top, 10)
                         .transition(.opacity)
                 }
-                if shown.isEmpty {
-                    Text(!m.loaded ? "Loading…" : m.notes.isEmpty ? "Your commonplace book is empty. Save a passage worth keeping." : "Nothing matches.")
+                if !m.loaded && shown.isEmpty {
+                    VStack(spacing: 0) { PostSkeleton(lines: [1, 0.8]); PostSkeleton(lines: [0.9, 1, 0.5]) }.shimmer().padding(.top, 8)
+                } else if shown.isEmpty {
+                    Text(m.notes.isEmpty ? "Your commonplace book is empty. Save a passage worth keeping." : "Nothing matches.")
                         .font(.serif(17)).foregroundStyle(T.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(40)
                 }
                 Color.clear.frame(height: 130)
@@ -415,7 +417,7 @@ private struct BookPicker: View {
                             .padding(.horizontal, 14).padding(.vertical, 8).contentShape(Rectangle()).overlay(alignment: .top) { T.groupLine.frame(height: 1) }
                         }.buttonStyle(.plain)
                     }
-                    if m.lib.isEmpty { Text("Loading your library…").font(.sans(15)).foregroundStyle(T.muted).padding(14).frame(maxWidth: .infinity, alignment: .leading) }
+                    if m.lib.isEmpty { VStack(alignment: .leading, spacing: 10) { ForEach(0..<3, id: \.self) { _ in Bone(w: 200, h: 13) } }.padding(14).frame(maxWidth: .infinity, alignment: .leading).shimmer() }
                 }
                 .background(RoundedRectangle(cornerRadius: 14).fill(T.group))
             }
