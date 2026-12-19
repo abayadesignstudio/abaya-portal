@@ -466,6 +466,10 @@ struct WriteField: View {
     @State private var local = ""
     @State private var sel: TextSelection?
     @State private var push: DispatchWorkItem?
+    /// What's typed, held where a delayed copy can always read the latest (a view's own state, read later from a
+    /// scheduled copy, can be an old snapshot), and the last value this field copied out itself.
+    @State private var typed = Typed()
+    final class Typed { var latest = ""; var sent: String? }
     @State private var justDeleted = false
     @FocusState private var on: Bool
 
@@ -476,9 +480,9 @@ struct WriteField: View {
             .focused($on)
             .frame(maxWidth: .infinity, minHeight: minHeight, alignment: .topLeading)
             .contentShape(Rectangle()).onTapGesture { on = true }
-            .onAppear { local = text; if active == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { on = true } } }
-            .onChange(of: text) { _, v in if v != local { local = v; sel = TextSelection(insertionPoint: v.endIndex) } }
-            .onChange(of: local) { old, new in if capitalLine(old, new) { return }; carryList(old, new); later(); if on, new.count >= old.count, caret == local.endIndex { NotificationCenter.default.post(name: .lotmTypedAtEnd, object: nil) } }
+            .onAppear { local = text; typed.latest = text; if active == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { on = true } } }
+            .onChange(of: text) { _, v in if v == typed.sent { return }; if v != local { local = v; typed.latest = v; sel = TextSelection(insertionPoint: v.endIndex) } }   // our own copy coming back is not a change from outside
+            .onChange(of: local) { old, new in typed.latest = new; if capitalLine(old, new) { return }; carryList(old, new); later(); if on, new.count >= old.count, caret == local.endIndex { NotificationCenter.default.post(name: .lotmTypedAtEnd, object: nil) } }
             .onChange(of: on) { _, v in WriteFocus.on = v; onFocus(v); if !v { flush() } }
             .onReceive(NotificationCenter.default.publisher(for: .lotmMention)) { n in if on, let s = n.object as? String { mention(s) } }
             .onChange(of: active) { _, v in if let v, v != on { on = v } }
@@ -491,10 +495,11 @@ struct WriteField: View {
     /// What has been typed reaches the rest of the screen when the typing pauses (or at once, before a save).
     private func later() {
         push?.cancel()
-        let w = DispatchWorkItem { if text != local { text = local } }
+        let box = typed
+        let w = DispatchWorkItem { if text != box.latest { box.sent = box.latest; text = box.latest } }
         push = w; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
     }
-    private func flush() { push?.cancel(); if text != local { text = local } }
+    private func flush() { push?.cancel(); if text != typed.latest { typed.sent = typed.latest; text = typed.latest } }
     /// Where the cursor is (the end, if the system has not said).
     private var caret: String.Index {
         if let s = sel, case let .selection(r) = s.indices, r.lowerBound <= local.endIndex { return r.lowerBound }
