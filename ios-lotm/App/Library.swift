@@ -846,6 +846,7 @@ struct LibraryScreen: View {
         goals
         shelf("Want to read", m.want, want: true, ghosts: [])
         shelf("Finished · \(m.finished.count)", m.finished, want: false, ghosts: finishedGhosts())
+        MyTickets(say: { m.say($0) }, archived: true).padding(.top, 8)
     }
     private func pct(_ r: LRead?) -> Int {
         guard let r, let t = r.total, t > 0, r.page > 0 else { return 0 }

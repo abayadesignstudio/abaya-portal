@@ -5,7 +5,8 @@ import QuickLook
 // Free concert tickets the club gives away (the "christmas" function; lotmstudy.org/christmas is the public page).
 // A member reserves from the event's card under Upcoming Events; their tickets then sit at the top of My Library.
 
-struct TicketRes: Identifiable, Equatable { let token: String, tickets: [Int]; var id: String { token } }
+/// A reservation. Once its event is over it is archived: kept and still opens, but can't be released.
+struct TicketRes: Identifiable, Equatable { let token: String, tickets: [Int]; var ended = false; var id: String { token } }
 
 @MainActor final class TicketsModel: ObservableObject {
     static let shared = TicketsModel()
@@ -15,6 +16,8 @@ struct TicketRes: Identifiable, Equatable { let token: String, tickets: [Int]; v
     @Published var total = 0
     @Published var mine: [TicketRes] = []
     @Published var wallet = false
+    /// The event is over: no more reserving, for anyone.
+    @Published var ended = false
     var auth: (() async -> SupaAuth?)?
 
     private func call(_ method: String, _ query: String, body: [String: Any]? = nil) async -> (Int, Data) {
@@ -30,12 +33,12 @@ struct TicketRes: Identifiable, Equatable { let token: String, tickets: [Int]; v
     func load() async {
         let (c1, d1) = await call("GET", "?action=list")
         if c1 == 200, let t = obj(d1)["tickets"] as? [[String: Any]] {
-            eventId = (obj(d1)["event_id"] as? String)?.lowercased(); total = t.count; free = t.filter { $0["free"] as? Bool == true }.count
+            eventId = (obj(d1)["event_id"] as? String)?.lowercased(); ended = obj(d1)["ended"] as? Bool ?? false; total = t.count; free = t.filter { $0["free"] as? Bool == true }.count
         }
         let (c2, d2) = await call("GET", "?action=mine")
         if c2 == 200, let rs = obj(d2)["reservations"] as? [[String: Any]] {
             wallet = obj(d2)["wallet"] as? Bool ?? false
-            mine = rs.compactMap { r in (r["token"] as? String).map { TicketRes(token: $0, tickets: (r["tickets"] as? [Int]) ?? []) } }
+            mine = rs.compactMap { r in (r["token"] as? String).map { TicketRes(token: $0, tickets: (r["tickets"] as? [Int]) ?? [], ended: r["ended"] as? Bool ?? false) } }
         }
     }
     /// Reserves n tickets; returns what to tell the member.
@@ -50,6 +53,7 @@ struct TicketRes: Identifiable, Equatable { let token: String, tickets: [Int]; v
         switch o["error"] as? String {
         case "taken": return (false, "Someone just reserved the last of those. Try a smaller number.")
         case "limit_reached": return (false, "You already hold the limit of \(Self.max) tickets.")
+        case "ended": return (false, "This event is over.")
         default: return (false, "Could not reserve. Please try again.")
         }
     }
@@ -72,6 +76,9 @@ struct ReserveTickets: View {
     @State private var n = 1
     @State private var busy = false
     var body: some View {
+        if !t.ended { button }
+    }
+    private var button: some View {
         HStack(spacing: 12) {
             Button { n = 1; open = true } label: {
                 HStack(spacing: 6) { Image(systemName: "ticket"); Text(t.free > 0 ? "Reserve tickets" : "All reserved") }
@@ -114,15 +121,30 @@ struct ReserveTickets: View {
 struct MyTickets: View {
     @ObservedObject var t = TicketsModel.shared
     let say: (String) -> Void
+    /// false: tickets for events still to come, at the top of My Library. true: past ones, folded away at the bottom.
+    var archived = false
+    @State private var shown = false
     @State private var preview: URL?
     @State private var busy: String?
     @State private var releasing: TicketRes?
     private let gold = Color(rgb: 0xd9b26a)
     var body: some View {
-        let all = t.mine.flatMap { r in r.tickets.enumerated().map { (r, $0.element, $0.offset) } }
+        let all = t.mine.filter { $0.ended == archived }.flatMap { r in r.tickets.enumerated().map { (r, $0.element, $0.offset) } }
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Tickets").font(.serif(22, .semibold)).foregroundStyle(T.ink).padding(.horizontal, 4)
+                if archived {
+                    Button { withAnimation(Motion.base) { shown.toggle() } } label: {
+                        HStack(spacing: 8) {
+                            Text("Past tickets").font(.serif(20, .semibold)).foregroundStyle(T.ink)
+                            Text("\(all.count)").font(.sans(14)).foregroundStyle(T.muted)
+                            Spacer()
+                            Image(systemName: "chevron.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(T.muted).rotationEffect(.degrees(shown ? 180 : 0))
+                        }.padding(.horizontal, 4).frame(minHeight: 44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityIdentifier("past-tickets")
+                } else {
+                    Text("Tickets").font(.serif(22, .semibold)).foregroundStyle(T.ink).padding(.horizontal, 4)
+                }
+                if !archived || shown {
                 ForEach(all, id: \.1) { r, id, i in
                     HStack(spacing: 0) {
                         Color(rgb: 0x1b1a19).frame(width: 86).overlay(NetImage(url: URL(string: "https://lotmstudy.org/christmas/candlelight.jpg")) { $0.resizable().scaledToFill() } placeholder: { Color.clear }).clipped()
@@ -132,14 +154,16 @@ struct MyTickets: View {
                             Text("Ticket \(i + 1) of \(r.tickets.count) · Sanctuary GA").font(.sans(13)).foregroundStyle(T.muted)
                             HStack(spacing: 16) {
                                 act("Ticket", "doc.text", "t\(id)") { await open(r, id) }
-                                if t.wallet, PKAddPassesViewController.canAddPasses() { act("Add to Apple Wallet", "wallet.pass", "w\(id)") { await pass(r, id) } }
+                                if !r.ended, t.wallet, PKAddPassesViewController.canAddPasses() { act("Add to Apple Wallet", "wallet.pass", "w\(id)") { await pass(r, id) } }
                                 Spacer(minLength: 0)
-                                if i == 0 { Button("Release") { releasing = r }.font(.sans(13)).foregroundStyle(T.muted).buttonStyle(.plain) }
+                                if i == 0 && !r.ended { Button("Release") { releasing = r }.font(.sans(13)).foregroundStyle(T.muted).buttonStyle(.plain) }
                             }.padding(.top, 6)
                         }
                         .padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(minHeight: 104).background(T.card).clipShape(RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).stroke(T.rule))
+                    .opacity(r.ended ? 0.72 : 1)
+                }
                 }
             }
             .padding(.horizontal, 16).padding(.bottom, 18)
