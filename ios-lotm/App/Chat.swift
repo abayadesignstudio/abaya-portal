@@ -662,6 +662,11 @@ struct ChatListScreen: View {
     @State private var composing = false
     @State private var went = false
     @State private var removing: Convo?
+    @State private var query = ""
+    private var shown: [Convo] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? s.convos : s.convos.filter { s.name($0).localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -705,8 +710,18 @@ struct ChatListScreen: View {
     private var list: some View {
         List {
             if embedded { heading.listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden) }
-            ForEach(s.convos) { c in
-                Button { open(c) } label: { row(c) }.buttonStyle(.plain)
+            // search by name, as at the top of Messages
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(T.muted)
+                TextField("", text: $query, prompt: Text("Search").foregroundColor(T.muted)).font(.system(size: 17)).foregroundStyle(T.ink)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("chat-search")
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T.muted) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
+            }
+            .padding(.horizontal, 10).frame(height: 36).background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
+            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
+            .listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden)
+            ForEach(shown) { c in
+                Button { open(c) } label: { row(c) }.buttonStyle(.plain).accessibilityIdentifier("chat-row")
                     .listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden)
                     // swipe left: mute, or (for anything but the club chat) delete
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -738,28 +753,27 @@ struct ChatListScreen: View {
         } message: { Text("It’s removed from your list and you stop getting its messages. The others keep their copy.") }
     }
 
+    /// A chat in the list, as in Messages: a dot on the left for unread, the name with the time and › on its line,
+    /// then up to two lines of the latest message.
     private func row(_ c: Convo) -> some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .center, spacing: 8) {
+            Circle().fill(c.unread > 0 ? T.ink : .clear).frame(width: 10, height: 10)
+                .accessibilityHidden(c.unread == 0).accessibilityLabel(c.unread > 0 ? "\(c.unread) unread" : "")
             ConvoFace(s: s, c: c, size: 50)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(s.name(c)).font(.serif(18, .semibold)).foregroundStyle(T.ink).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(s.name(c)).font(.sans(17, .semibold)).foregroundStyle(T.ink).lineLimit(1)
+                    if c.muted { Image(systemName: "bell.slash.fill").font(.system(size: 11)).foregroundStyle(T.muted) }
+                    Spacer(minLength: 6)
+                    Text(c.last.timeIntervalSince1970 < 86400 ? "" : ago(c.last)).font(.sans(14)).foregroundStyle(T.muted)
+                    Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(T.muted.opacity(0.7))
+                }
                 ConvoPreview(s: s, m: s.model(c), c: c)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 6) {
-                HStack(spacing: 4) {
-                    if c.muted { Image(systemName: "bell.slash.fill").font(.system(size: 10)).foregroundStyle(T.muted) }
-                    Text(c.last.timeIntervalSince1970 < 86400 ? "" : ago(c.last)).font(.sans(12)).foregroundStyle(T.muted)
-                }
-                if c.unread > 0 {
-                    Text(c.unread > 9 ? "9+" : "\(c.unread)").font(.sans(11, .bold)).foregroundStyle(.white)
-                        .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20).background(Capsule().fill(T.like))
-                }
-            }
         }
-        .padding(.horizontal, 20).padding(.vertical, 12)
+        .padding(.leading, 6).padding(.trailing, 16).padding(.vertical, 10)
         .contentShape(Rectangle())
-        .overlay(alignment: .bottom) { T.rule.frame(height: 0.5).padding(.leading, 82) }
+        .overlay(alignment: .bottom) { T.rule.frame(height: 0.5).padding(.leading, 74) }
     }
 
     private func open(_ c: Convo) { Haptic.tap(); presentSlide(ChatScreen(m: s.model(c))) }
@@ -779,7 +793,7 @@ private struct ConvoPreview: View {
     @ObservedObject var m: ChatModel
     let c: Convo
     var body: some View {
-        Text(line).font(.sans(13, c.unread > 0 ? .semibold : .regular)).foregroundStyle(c.unread > 0 ? T.ink : T.muted).lineLimit(1)
+        Text(line).font(.sans(15)).foregroundStyle(T.muted).lineLimit(2, reservesSpace: false).fixedSize(horizontal: false, vertical: true)
     }
     private var line: String {
         guard let x = m.msgs.last(where: { !$0.deleted && !$0.unreadable }) else {
@@ -910,14 +924,16 @@ struct ChatScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
             switch m.stage {
             case .loading: Spacer(); ProgressView().tint(T.muted); Spacer()
             case .failed(let f): Spacer(); Text(f).font(.sans(15)).foregroundStyle(T.muted).multilineTextAlignment(.center).padding(40); Spacer()
             case .waiting, .ready: thread
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(T.paper.ignoresSafeArea())
+        // the top bar and the typing bar float over the messages, which scroll beneath their blur (as in Messages)
+        .safeAreaInset(edge: .top, spacing: 0) { header }
         .safeAreaInset(edge: .bottom, spacing: 0) { if m.stage == .ready { bar } }
         .preferredColorScheme(.dark).tint(T.ink)
         .environment(\.openURL, OpenURLAction { url in openInApp(url); return .handled })
@@ -976,28 +992,44 @@ struct ChatScreen: View {
         }
     }
 
+    /// Unread messages in the member's other chats, shown by the back arrow (as Messages does).
+    private var otherUnread: Int { m.s.convos.filter { $0.id != m.c.id && !$0.muted }.reduce(0) { $0 + $1.unread } }
+    /// The top bar, as in Messages: back, then the chat's small picture with its name and › (opens the chat's details),
+    /// over a see-through blur.
     private var header: some View {
-        HStack(spacing: 4) {
-            Button { close() } label: { GlyphView(n: "back", s: 24).foregroundStyle(T.ink).frame(width: 40, height: 40).hit44(40, 40) }
+        ZStack {
             Button { info = true } label: {
-                VStack(spacing: 3) {
-                    ConvoFace(s: m.s, c: m.c, size: 46)
-                    Text(m.s.name(m.c)).font(.serif(18, .semibold)).foregroundStyle(T.ink).lineLimit(1)
-                    HStack(spacing: 4) {
-                        Image(systemName: "lock.fill").font(.system(size: 9, weight: .semibold))
-                        Text("\(subtitle) · end-to-end encrypted").font(.sans(12))
-                    }.foregroundStyle(T.muted)
+                VStack(spacing: 2) {
+                    ConvoFace(s: m.s, c: m.c, size: 38)
+                    HStack(spacing: 2) {
+                        Text(m.s.name(m.c)).font(.sans(12, .medium)).foregroundStyle(T.ink).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(T.muted)
+                    }
                 }
-                .frame(maxWidth: .infinity)
-            }.buttonStyle(.plain)
-            Color.clear.frame(width: 40, height: 40)     // (alerts are set under the picture, in the chat's own page)
+                .padding(.horizontal, 70).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("\(m.s.name(m.c)), details").accessibilityIdentifier("chat-details")
+            HStack {
+                Button { close() } label: {
+                    HStack(spacing: 0) {
+                        GlyphView(n: "back", s: 24)
+                        if otherUnread > 0 {
+                            Text(otherUnread > 99 ? "99+" : "\(otherUnread)").font(.sans(13, .semibold)).foregroundStyle(T.paper)
+                                .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22).background(Capsule().fill(T.ink))
+                        }
+                    }
+                    .foregroundStyle(T.ink).frame(minWidth: 40, minHeight: 40).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel(otherUnread > 0 ? "Back, \(otherUnread) unread" : "Back")
+                Spacer()
+            }
         }
-        .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
-        .background(Color(rgb: 0x3a3d2b, 0.96))
+        .padding(.horizontal, 8).padding(.top, 2).padding(.bottom, 6)
+        .background(.ultraThinMaterial)
         .overlay(alignment: .bottom) {
             if m.msgs.contains(where: { $0.failed }) { T.danger.frame(height: 2) }
             else if m.msgs.contains(where: { $0.pending }) { ProgressView().progressViewStyle(.linear).tint(Color(rgb: 0x5a9a68)).frame(height: 2).scaleEffect(x: 1, y: 0.6, anchor: .bottom) }
-            else { T.rule.frame(height: 1) }
+            else { T.rule.opacity(0.5).frame(height: 0.5) }
         }
     }
 
@@ -1016,7 +1048,7 @@ struct ChatScreen: View {
     private var thread: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     if m.stage == .waiting {
                         Text("You’re in. The key that unlocks this chat is shared with you the next time someone else in it opens it.")
                             .font(.sans(14)).foregroundStyle(T.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(24)
@@ -1028,7 +1060,7 @@ struct ChatScreen: View {
                         }.frame(maxWidth: .infinity).padding(32)
                     }
                     ForEach(Array(m.msgs.enumerated()), id: \.element.id) { i, msg in
-                        row(msg, prev: i > 0 ? m.msgs[i - 1] : nil).id(msg.id)
+                        row(msg, prev: i > 0 ? m.msgs[i - 1] : nil, next: i + 1 < m.msgs.count ? m.msgs[i + 1] : nil).id(msg.id)
                     }
                     receipt
                     Color.clear.frame(height: 4).id("end")
@@ -1046,9 +1078,17 @@ struct ChatScreen: View {
         }
     }
 
-    @ViewBuilder private func row(_ msg: CMsg, prev: CMsg?) -> some View {
+    /// Two messages belong together (stacked tight, one tail) when the same person sent them within a minute.
+    private func together(_ a: CMsg?, _ b: CMsg?) -> Bool {
+        guard let a, let b, a.ctl == nil, b.ctl == nil else { return false }
+        return a.userId == b.userId && abs(b.created.timeIntervalSince(a.created)) < 60
+    }
+    @ViewBuilder private func row(_ msg: CMsg, prev: CMsg?, next: CMsg?) -> some View {
         let mine = msg.userId == m.me
         let gap = prev == nil || msg.created.timeIntervalSince(prev!.created) > 3600
+        let joined = !gap && together(prev, msg)
+        // only the last message of a run has the tail (the tucked corner), as in Messages
+        let tail = !together(msg, next) || (next.map { $0.created.timeIntervalSince(msg.created) > 3600 } ?? false)
         let showName = !mine && m.c.kind != "direct" && (gap || prev?.userId != msg.userId)
         let parent = msg.replyTo.flatMap { r in m.msgs.first { $0.id.lowercased() == r.lowercased() } }
         VStack(alignment: mine ? .trailing : .leading, spacing: 4) {
@@ -1057,7 +1097,7 @@ struct ChatScreen: View {
             }
             if showName { Text(m.s.people[msg.userId]?.name ?? "Former member").font(.sans(13)).foregroundStyle(T.muted).padding(.leading, 12) }
             if msg.deleted || msg.unreadable {
-                bubble(mine: mine) { Text(msg.deleted ? "Message deleted" : "Sent before you joined").italic().opacity(0.55) }
+                bubble(mine: mine, tail: tail) { Text(msg.deleted ? "Message deleted" : "Sent before you joined").italic().opacity(0.55) }
             } else {
                 if let a = msg.att {
                     Group { if a.isImage { picture(msg, a) } else { fileCard(msg, a) } }
@@ -1066,7 +1106,7 @@ struct ChatScreen: View {
                 }
                 if let p = msg.poll { pollCard(msg, p).contextMenu { menu(msg, mine) } }
                 if !msg.text.isEmpty || (parent != nil && msg.att == nil && msg.poll == nil) {
-                    bubble(mine: mine) {
+                    bubble(mine: mine, tail: tail) {
                         VStack(alignment: .leading, spacing: 4) {
                             if let parent {
                                 Text(parent.deleted ? "Message deleted" : !parent.text.isEmpty ? String(parent.text.prefix(80)) : parent.poll != nil ? "Poll" : parent.att?.name ?? "Attachment")
@@ -1080,24 +1120,20 @@ struct ChatScreen: View {
                     .contextMenu { menu(msg, mine) }
                 }
                 if !msg.reacts.isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(msg.reacts.keys.sorted(), id: \.self) { e in
-                            let who = msg.reacts[e] ?? []
-                            Button { Task { await m.react(msg, e) } } label: {
-                                HStack(spacing: 4) { Text(e).font(.system(size: 19)); Text("\(who.count)").font(.sans(14, .semibold)) }.foregroundStyle(T.ink).padding(.horizontal, 10).frame(height: 34)
-                                    .background(Capsule().fill(who.contains(m.me) ? Color.white.opacity(0.16) : T.card)).overlay(Capsule().stroke(T.rule))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("\(e), \(who.compactMap { m.s.people[$0]?.name }.joined(separator: ", "))")
+                    // the reactions, as a small badge tucked against the message (as Messages does): tap to add or change yours
+                    let all = msg.reacts.keys.sorted(), count = msg.reacts.values.reduce(0) { $0 + $1.count }
+                    let mineToo = msg.reacts.values.contains { $0.contains(m.me) }
+                    Button { typing = false; reacting = msg } label: {
+                        HStack(spacing: 1) {
+                            ForEach(all.prefix(3), id: \.self) { e in Text(e).font(.system(size: 15)) }
+                            if count > 1 { Text("\(count)").font(.sans(12, .semibold)).foregroundStyle(T.ink).padding(.leading, 3) }
                         }
-                        Button { typing = false; reacting = msg } label: {
-                            Image(systemName: "face.smiling").font(.system(size: 18, weight: .semibold)).foregroundStyle(T.muted)
-                                .overlay(alignment: .bottomTrailing) { Image(systemName: "plus").font(.system(size: 9, weight: .black)).foregroundStyle(T.muted).offset(x: 6, y: 3) }
-                                .padding(.horizontal, 12).frame(height: 34).background(Capsule().fill(T.card)).overlay(Capsule().stroke(T.rule))
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Add a reaction")
+                        .padding(.horizontal, 8).frame(height: 26)
+                        .background(Capsule().fill(mineToo ? Color(rgb: 0x5a5d44) : T.card)).overlay(Capsule().stroke(T.paper, lineWidth: 2))
                     }
-                    .padding(.horizontal, 4)
+                    .buttonStyle(.plain).padding(.top, -12).padding(.horizontal, 10)
+                    .accessibilityLabel(all.map { e in "\(e) \((msg.reacts[e] ?? []).compactMap { m.s.people[$0]?.name }.joined(separator: ", "))" }.joined(separator: "; ") + ". Add a reaction")
+                    .accessibilityIdentifier("chat-reactions")
                 }
                 if msg.failed {
                     Button { m.retry(msg) } label: { Text("Not delivered · Tap to try again").font(.sans(12, .semibold)).foregroundStyle(T.like).padding(.horizontal, 6) }.buttonStyle(.plain)
@@ -1106,6 +1142,7 @@ struct ChatScreen: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+        .padding(.top, joined ? 0 : 8)
         .opacity(msg.pending ? 0.72 : 1)
         // swipe a message from the outside in to reply to it: yours (on the right) leftward, theirs rightward
         .offset(x: dragId == msg.id ? (mine ? -dragX : dragX) : 0)
@@ -1195,11 +1232,13 @@ struct ChatScreen: View {
         .background(RoundedRectangle(cornerRadius: 18).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 18).stroke(T.rule))
     }
 
-    private func bubble<C: View>(mine: Bool, @ViewBuilder _ c: () -> C) -> some View {
-        c().font(.system(size: 17)).foregroundStyle(mine ? T.paper : T.ink)
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: mine ? 18 : 6, bottomTrailingRadius: mine ? 6 : 18, topTrailingRadius: 18).fill(mine ? T.ink : T.card))
-            .overlay(UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: mine ? 18 : 6, bottomTrailingRadius: mine ? 6 : 18, topTrailingRadius: 18).stroke(mine ? .clear : T.rule))
+    /// A message bubble in the club's colours. Only the last of a run has the tail (a tucked corner on the sender's side).
+    private func bubble<C: View>(mine: Bool, tail: Bool = true, @ViewBuilder _ c: () -> C) -> some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: !mine && tail ? 5 : 18, bottomTrailingRadius: mine && tail ? 5 : 18, topTrailingRadius: 18)
+        return c().font(.system(size: 17)).foregroundStyle(mine ? T.paper : T.ink)
+            .padding(.horizontal, 13).padding(.vertical, 8)
+            .background(shape.fill(mine ? T.ink : T.card))
+            .overlay(shape.stroke(mine ? .clear : T.rule.opacity(0.6)))
             .frame(maxWidth: UIScreen.main.bounds.width * 0.76, alignment: mine ? .trailing : .leading)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -1249,35 +1288,47 @@ struct ChatScreen: View {
                 }
                 .padding(8).background(RoundedRectangle(cornerRadius: 14).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 14).stroke(T.rule))
             }
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     Button { picking = true } label: { Label("Photo or video", systemImage: "photo.on.rectangle") }
                     Button { typing = false; gifs = true } label: { Label("GIF", systemImage: "sparkles.rectangle.stack") }
                     Button { filing = true } label: { Label("File", systemImage: "doc") }
                     Button { typing = false; polling = true } label: { Label("Poll", systemImage: "chart.bar") }
                 } label: {
-                    GlyphView(n: "plus", s: 22).foregroundStyle(T.ink).frame(width: 40, height: 40).background(Circle().fill(Color.white.opacity(0.08)))
+                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(T.ink)
+                        .frame(width: 34, height: 34).background(Circle().fill(Color.white.opacity(0.12)))
                 }
+                .padding(.bottom, 2)
                 .accessibilityLabel("Add a photo, file or poll")
-                TextField("", text: $text, prompt: Text("Message").foregroundColor(T.muted), axis: .vertical)
-                    .font(.system(size: 17)).foregroundStyle(T.ink).lineLimit(1...6).focused($typing)
-                    .padding(.horizontal, 14).padding(.vertical, 9).frame(minHeight: 40)
-                    .background(RoundedRectangle(cornerRadius: 20).fill(T.card))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(rgb: 0x54563c)))
-                Button {
-                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines), a = attach, r = replyTo?.id
-                    text = ""; attach = nil; replyTo = nil
-                    withAnimation(.snappy(duration: 0.22)) { m.send(t, attach: a, replyTo: r) }
-                } label: {
-                    GlyphView(n: "arrowup", s: 19, w: 2.6)
-                        .foregroundStyle(T.paper).frame(width: 36, height: 36).background(Circle().fill(T.ink)).opacity(ok ? 1 : 0.35).padding(2)
+                // the field, as in Messages: a thin outlined capsule; the send arrow sits inside its right end once there is something to send
+                HStack(alignment: .bottom, spacing: 4) {
+                    TextField("", text: $text, prompt: Text("Message").foregroundColor(T.muted), axis: .vertical)
+                        .font(.system(size: 17)).foregroundStyle(T.ink).lineLimit(1...6).focused($typing)
+                        .padding(.leading, 14).padding(.vertical, 8).frame(minHeight: 38)
+                        .accessibilityIdentifier("chat-field")
+                    if ok {
+                        Button {
+                            let t = text.trimmingCharacters(in: .whitespacesAndNewlines), a = attach, r = replyTo?.id
+                            text = ""; attach = nil; replyTo = nil
+                            withAnimation(.snappy(duration: 0.22)) { m.send(t, attach: a, replyTo: r) }
+                        } label: {
+                            GlyphView(n: "arrowup", s: 17, w: 2.6).foregroundStyle(T.paper).frame(width: 30, height: 30).background(Circle().fill(T.ink))
+                        }
+                        .buttonStyle(.plain).padding(.trailing, 4).padding(.bottom, 4)
+                        .transition(.scale(scale: 0.5).combined(with: .opacity))
+                        .accessibilityLabel("Send").accessibilityIdentifier("chat-send")
+                    }
                 }
-                .disabled(!ok)
+                .padding(.trailing, ok ? 0 : 10)
+                .background(RoundedRectangle(cornerRadius: 19).fill(Color.black.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.22), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 19))
+                .animation(.snappy(duration: 0.18), value: ok)
+                .accessibilityElement(children: .contain).accessibilityIdentifier("chat-field-box")
             }
         }
-        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 10)
-        .background(Color(rgb: 0x3a3d2b, 0.97).ignoresSafeArea(edges: .bottom))
-        .overlay(alignment: .top) { T.rule.frame(height: 1) }
+        .padding(.horizontal, 10).padding(.top, 8).padding(.bottom, 8)
+        .background(.ultraThinMaterial, ignoresSafeAreaEdges: .bottom)
     }
 }
 

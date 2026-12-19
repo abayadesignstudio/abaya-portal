@@ -624,4 +624,30 @@ final class LOTMUITests: XCTestCase {
         XCTAssertEqual(save().label, "Save", "After two quick taps the post stayed saved")
         deletePost(words); settle()
     }
+
+    /// The chat looks and behaves like Messages: a search field on the list; in a chat, the send arrow appears inside
+    /// the text field only once something is typed, and goes again when it is cleared. Nothing is ever sent.
+    func testChatLooks() throws {
+        try signedIn()
+        let chat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chat'")).firstMatch
+        XCTAssert(chat.waitForExistence(timeout: 10), "No way into Chat"); chat.tap()
+        let rowEl = app.buttons["chat-row"].firstMatch
+        let search = app.textFields["chat-search"]
+        _ = rowEl.waitForExistence(timeout: 20)
+        guard search.exists || rowEl.exists else { print("TREE[chat] the test member's chat isn't set up; only the list was checked"); tree("chat-list"); return }
+        XCTAssert(search.exists, "The chat list has no search field"); shot("chat-list")
+        guard rowEl.exists else { return }
+        rowEl.tap()
+        let field = app.descendants(matching: .any).matching(identifier: "chat-field").firstMatch
+        XCTAssert(field.waitForExistence(timeout: 20), "The chat has no message field")
+        XCTAssertFalse(app.buttons["chat-send"].exists, "The send arrow shows with nothing typed")
+        field.tap(); field.typeText("hello"); pause(0.6)
+        let send = app.buttons["chat-send"]
+        XCTAssert(send.waitForExistence(timeout: 3), "Typing didn't bring up the send arrow"); shot("chat-typing")
+        let box = app.descendants(matching: .any).matching(identifier: "chat-field-box").firstMatch
+        if box.exists { XCTAssert(box.frame.insetBy(dx: -2, dy: -2).contains(send.frame), "The send arrow isn't inside the text field: \(send.frame) vs \(box.frame)") }
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)); pause(0.6)
+        XCTAssertFalse(send.exists, "The send arrow stayed after clearing the text")
+        XCTAssert(app.buttons["chat-details"].exists, "The chat's top bar has no name to open its details")
+    }
 }
