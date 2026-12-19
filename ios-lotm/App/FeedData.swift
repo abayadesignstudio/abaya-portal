@@ -222,7 +222,7 @@ final class FeedModel: ObservableObject {
     private var flushing: Task<Void, Never>?
     /// Posts with a like, save or vote still on its way: a refresh leaves them as the member set them.
     private var sending: Set<String> = []
-    private func held(_ id: String) -> Bool { sending.contains(id) || Reactions.shared.pending(id) }
+    @MainActor private func held(_ id: String) -> Bool { sending.contains(id) || Reactions.shared.pending(id) }
 
     @MainActor private func apply(_ c: LiveChange) {
         guard loaded, !me.isEmpty else { return }
