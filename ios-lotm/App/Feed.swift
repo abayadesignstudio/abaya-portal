@@ -925,7 +925,9 @@ private struct Thumb: View {
             .onTapGesture(perform: open).imageMenu(url)
             .accessibilityElement().accessibilityLabel("Photo").accessibilityAddTraits(.isButton).accessibilityIdentifier("post-photo")
             .task(id: url) {
-                if let img = Pictures.have(url) ?? (await Pictures.load(url)) { shape = Self.standard(img.size) }
+                var img = Pictures.have(url)
+                if img == nil { img = await Pictures.load(url) }
+                if let img { shape = Self.standard(img.size) }
             }
     }
 }
