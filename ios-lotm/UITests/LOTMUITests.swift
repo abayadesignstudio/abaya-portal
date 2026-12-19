@@ -127,8 +127,8 @@ final class LOTMUITests: XCTestCase {
         let save = app.buttons["compose-send"]
         XCTAssertEqual(save.label, "Save", "The writer opened by Edit doesn't offer Save")
         // the cursor waits at the end of the words; a tap, if needed, goes to the end too
-        if !filled.hasKeyboardFocus { filled.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap(); pause(0.5) }
-        filled.typeText(" edited"); pause(0.8)
+        if app.keyboards.count == 0 { filled.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.9)).tap(); pause(0.8) }
+        app.typeText(" edited"); pause(0.8)
         save.tap()
         let edited = words + " edited"
         XCTAssert(card(edited).waitForExistence(timeout: 25), "The edited words never showed in the feed"); shot("edited")
