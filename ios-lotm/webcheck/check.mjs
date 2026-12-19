@@ -35,6 +35,36 @@ await step('sign in', async () => {
   check(true, 'sign in, and the feed shows the test post')
 })
 
+// likes, saves and who can reply change only as the member means (on the seeded post, left as it was found)
+const testCard = () => page.locator('article.postcard').filter({ hasText: POST_WORDS }).first()
+const heart = () => testCard().locator('button[aria-label^="Like"]')
+await step('quick taps on the heart end where the last one left it', async () => {
+  await heart().waitFor({ timeout: 15000 })
+  const was = await heart().getAttribute('aria-pressed') === 'true'
+  await heart().click(); await heart().click(); await page.waitForTimeout(3000)
+  check((await heart().getAttribute('aria-pressed') === 'true') === was, 'two quick taps end where they started')
+  await page.reload(); await page.waitForLoadState('networkidle').catch(() => {}); await heart().waitFor({ timeout: 20000 })
+  check((await heart().getAttribute('aria-pressed') === 'true') === was, 'and the server agrees after reloading')
+  await heart().click(); await heart().click(); await heart().click(); await page.waitForTimeout(3000)
+  await page.reload(); await page.waitForLoadState('networkidle').catch(() => {}); await heart().waitFor({ timeout: 20000 })
+  check((await heart().getAttribute('aria-pressed') === 'true') === !was, 'three quick taps end flipped, on the server too')
+  await heart().click(); await page.waitForTimeout(2500)    // put it back
+})
+await step('who can reply changes only when a choice is picked', async () => {
+  const reply = () => testCard().locator('button[aria-label^="Reply"]')
+  const menu = async () => { await testCard().locator('button[aria-label="More"]').click(); await page.locator('[data-test=who-can-reply]').waitFor({ timeout: 10000 }) }
+  check(await reply().isEnabled(), 'the test post starts open to replies')
+  await menu(); await page.locator('[data-test=who-can-reply]').click()
+  check(await page.locator('[data-test=reply-none]').isVisible(), 'the Who can reply row shows the choices')
+  check(await reply().isEnabled(), 'opening the choices changes nothing')
+  await page.locator('[data-test=reply-none]').click(); await page.waitForTimeout(2500)
+  await page.reload(); await page.waitForLoadState('networkidle').catch(() => {}); await reply().waitFor({ timeout: 20000 })
+  check(!(await reply().isEnabled()), 'choosing No one turns replies off')
+  await menu(); await page.locator('[data-test=who-can-reply]').click(); await page.locator('[data-test=reply-everyone]').click(); await page.waitForTimeout(2500)
+  await page.reload(); await page.waitForLoadState('networkidle').catch(() => {}); await reply().waitFor({ timeout: 20000 })
+  check(await reply().isEnabled(), 'choosing Everyone turns them back on')
+})
+
 await step('a post’s book opens its page', async () => {
   const link = page.locator(`a[href="#/book/${LEISURE}"]`).first()
   await link.waitFor({ timeout: 15000 })
