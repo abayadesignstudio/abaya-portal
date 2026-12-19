@@ -292,3 +292,13 @@ body.navy .m-chips{--pill-bg:#ede6d6}
 .cvp-mid .cvp-ib,.m-chips button{position:relative}
 .cvp-mid .cvp-ib::after{content:'';position:absolute;inset:0 -8px}
 .m-chips button::after{content:'';position:absolute;inset:-5px 0}
+
+/* Two-factor sign-in */
+.code-field{font:600 26px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.32em;text-align:center;font-variant-numeric:tabular-nums slashed-zero;padding-left:calc(12px + .32em)}
+.code-field::placeholder{color:rgb(0 0 0 / .18)}
+.tf-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:12px}
+.tf-key{font:600 14px ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:slashed-zero;background:rgb(0 0 0 / .05);padding:8px 10px;border-radius:6px;user-select:all;text-align:center}
+.tf-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tf-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tf-check path{stroke-dasharray:24;stroke-dashoffset:24;animation:tf-draw .25s var(--ease-out) .05s forwards}
+@keyframes tf-draw{to{stroke-dashoffset:0}}

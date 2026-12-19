@@ -1,8 +1,11 @@
+import { useState } from 'react'
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './lib/auth'
 import SetPassword from './pages/SetPassword'
 import Account from './pages/Account'
 import SignIn from './pages/SignIn'
+import { TwoFactorChallenge, TwoFactorSetup } from './pages/TwoFactor'
+import { mfaNeed } from './lib/mfa'
 import logoLight from './assets/abaya-logo-light.png'
 import StaffLayout from './staff/StaffLayout'
 import StaffHome from './staff/Home'
@@ -33,10 +36,17 @@ import ClientFeeChange from './client/ClientFeeChange'
 
 function Gate() {
   const { session, profile, loading, signOut, recovering, endRecovery } = useAuth()
+  // two-factor: staff and admins must set it up; anyone who has it is asked for a code on a new sign-in
+  const need = mfaNeed(session, profile)
+  const [settingUp, setSettingUp] = useState(false) // keeps the setup screen up through its confirmation
+  if (need === 'setup' && !settingUp) setSettingUp(true)
+  if (!session && settingUp) setSettingUp(false)
   if (loading) return <div role="status" aria-label="Loading" style={{ position: 'fixed', inset: 0, background: '#02253d', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
     <img src={logoLight} alt="Abaya Design & Studio" style={{ width: 200, maxWidth: '60%', opacity: 0.95 }} /></div>
   if (!session) return <SignIn />
   if (recovering) return <SetPassword onDone={endRecovery} />
+  if (need === 'challenge') return <TwoFactorChallenge />
+  if (need === 'setup' || settingUp) return <TwoFactorSetup done={need === 'none'} onContinue={() => setSettingUp(false)} />
   if (!profile || profile.role === 'none') return (
     <div style={{ maxWidth: 520, margin: '80px auto' }} className="card pad stack">
       <h1>No access yet</h1>
