@@ -122,6 +122,10 @@ final class LOTMUITests: XCTestCase {
         let first = app.descendants(matching: .any).matching(identifier: "post-card").firstMatch
         XCTAssert(first.waitForExistence(timeout: 25), "The feed showed no posts"); shot("feed")
         XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "skeleton").firstMatch.exists, "The loading skeleton stayed after the posts came")
+        // pulling to refresh twice in a row: the second pull must not show "Couldn't refresh: cancelled"
+        first.swipeDown(velocity: .slow); pause(0.4); first.swipeDown(velocity: .slow)
+        let oops = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Couldn’t refresh'")).firstMatch
+        XCTAssertFalse(oops.waitForExistence(timeout: 6), "Refreshing twice showed an error: \(oops.label)"); pause(2)
         app.swipeUp(velocity: .slow); pause(1); shot("feed-scrolled"); app.swipeDown(velocity: .fast)
         first.tap(); pause(3); shot("post-opened")
     }

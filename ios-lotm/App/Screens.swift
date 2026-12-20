@@ -102,7 +102,7 @@ struct NotificationsScreen: View {
                 }
                 .padding(.bottom, 40)
             }
-            .refreshable { await load() }
+            .refreshable { await Task { await load() }.value }
         }
         .background(T.paper.ignoresSafeArea())
         .sheet(item: $event) { e in EventSheet(e: e).presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }

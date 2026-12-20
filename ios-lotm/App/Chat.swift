@@ -788,7 +788,7 @@ struct ChatListScreen: View {
             .listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden)
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
-        .refreshable { await s.loadConvos() }
+        .refreshable { await Task { await s.loadConvos() }.value }
         .confirmationDialog(removing?.kind == "group" ? "Leave this group?" : "Delete this chat?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button(removing?.kind == "group" ? "Leave" : "Delete", role: .destructive) { if let c = removing { Task { await s.remove(s.me, from: c) } } }
         } message: { Text("It’s removed from your list and you stop getting its messages. The others keep their copy.") }

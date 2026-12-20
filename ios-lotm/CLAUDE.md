@@ -34,6 +34,7 @@ Last updated Dec 19, 2026 (iOS build 211).
 ## Swift pitfalls that have cost builds
 - One property per line for property wrappers: `@State private var a = 0, b = 0` does not compile.
 - Literal dictionaries for JSON: give mixed ones `as [String: Any]`, and write `NSNull()` for nil, never a Swift optional.
+- Pull to refresh: write `.refreshable { await Task { … }.value }` so a second pull doesn't cancel the first, and never show an error whose `error.cancelled` is true (Joshua saw "Couldn't refresh: cancelled").
 - XCUITest waits for the app to be idle: anything that animates forever (spinners, Canvas timelines) makes UI queries time out.
 
 ## How the app is built (Dec 19)

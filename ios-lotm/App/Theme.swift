@@ -870,3 +870,12 @@ struct ChatSkeleton: View {
         .padding(.horizontal, 14).padding(.top, 20).shimmer()
     }
 }
+
+/// A request that was stopped on purpose (a second pull to refresh, leaving the screen): not an error to show.
+extension Error {
+    var cancelled: Bool {
+        if self is CancellationError { return true }
+        if let u = self as? URLError, u.code == .cancelled { return true }
+        return (self as NSError).domain == NSURLErrorDomain && (self as NSError).code == NSURLErrorCancelled
+    }
+}

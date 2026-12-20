@@ -328,7 +328,7 @@ struct NotesPane: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await m.load() }
+        .refreshable { await Task { await m.load() }.value }
         .overlay(alignment: .bottom) {
             if let t = m.toast {
                 HStack(spacing: 14) {

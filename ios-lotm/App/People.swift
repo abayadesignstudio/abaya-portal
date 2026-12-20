@@ -85,7 +85,7 @@ struct DirectoryScreen: View {
                 }
             }
             .scrollDismissesKeyboard(.immediately)
-            .refreshable { await load() }
+            .refreshable { await Task { await load() }.value }
         }
         .background(T.paper.ignoresSafeArea())
         .preferredColorScheme(.dark)

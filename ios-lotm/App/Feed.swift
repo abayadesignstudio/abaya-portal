@@ -443,7 +443,7 @@ struct FeedScreen: View {
                         Color.clear.frame(height: 110)
                     }
                 }
-                .refreshable { await m.load() }
+                .refreshable { await Task { await m.load() }.value }
                 .onChange(of: m.scrollTop) { _, _ in withAnimation(.snappy) { proxy.scrollTo("top", anchor: .top) } }
             }
         }

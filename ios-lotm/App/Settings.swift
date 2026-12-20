@@ -226,7 +226,7 @@ struct SettingsScreen: View {
                     Color.clear.frame(height: 110)
                 }
             }
-            .refreshable { await m.load() }
+            .refreshable { await Task { await m.load() }.value }
         }
         .background(T.paper.ignoresSafeArea())
         .preferredColorScheme(.dark)
@@ -682,7 +682,7 @@ struct SavedScreen: View {
                     if !loaded { ListSkeleton(rows: 5, face: 36) }
                 }
             }
-            .refreshable { await load() }
+            .refreshable { await Task { await load() }.value }
         }
         .background(T.paper.ignoresSafeArea())
         .preferredColorScheme(.dark)

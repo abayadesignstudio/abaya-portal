@@ -377,7 +377,7 @@ struct PostScreen: View {
                     }
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .refreshable { _ = await m.load() }
+                .refreshable { await Task { _ = await m.load() }.value }
                 .onChange(of: m.scrollTo) { _, id in if let id { withAnimation { proxy.scrollTo(id, anchor: .center) }; m.scrollTo = nil } }
             }
         }

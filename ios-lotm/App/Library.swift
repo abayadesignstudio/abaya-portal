@@ -835,7 +835,7 @@ struct LibraryScreen: View {
             LazyVStack(alignment: .leading, spacing: 0) { content(); Color.clear.frame(height: 130) }
         }
         .scrollDisabled(shelfDrag)
-        .refreshable { await m.load() }
+        .refreshable { await Task { await m.load() }.value }
     }
 
     // MARK: My Library

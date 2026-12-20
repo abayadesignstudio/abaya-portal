@@ -136,6 +136,7 @@ final class FeedModel: ObservableObject {
             if only == nil, let d = try? JSONEncoder().encode(Array(Fe.prefix(25))) { UserDefaults.standard.set(d, forKey: cacheKey) }
             Live.shared.start()
         } catch {
+            if error.cancelled { return }      // a second pull or leaving the screen stopped it; nothing went wrong
             if posts.isEmpty { failed = error.localizedDescription } else if !quiet { say("Couldn’t refresh: \(error.localizedDescription)") }
         }
     }
@@ -171,7 +172,7 @@ final class FeedModel: ObservableObject {
             let have = Set(posts.map(\.id))
             posts += r.posts.filter { !have.contains($0.id) && doomed[$0.id] == nil }
             ended = r.rows < Self.page; rowLimit += Self.page
-        } catch { say("Couldn’t load more: \(error.localizedDescription)") }
+        } catch { if !error.cancelled { say("Couldn’t load more: \(error.localizedDescription)") } }
     }
     /// One page of the feed, built by the database in one call (`feed_page`): each post with its likes, replies, tags, poll,
     /// quoted post and book. `before`: only posts older than this (the oldest already shown). `ids`: exactly these posts.
