@@ -715,7 +715,7 @@ struct HitRow: View {
             HStack(alignment: .top, spacing: 12) {
                 Face(person, s: 36)
                 VStack(alignment: .leading, spacing: 3) {
-                    (Text(person?.name ?? "Member").font(.sans(14, .semibold)).foregroundColor(T.ink) + Text(" · \(ago(created))").font(.sans(14)).foregroundColor(T.muted))
+                    (Text(person?.name ?? "Member").font(.sans(14, .semibold)).foregroundColor(T.ink) + Text(" · \(stamp(created))").font(.sans(14)).foregroundColor(T.muted))
                     if !title.isEmpty { Text(title).font(.serif(18, .semibold)).foregroundStyle(T.ink).lineLimit(2).multilineTextAlignment(.leading) }
                     Text(text).font(.serif(17)).foregroundStyle(T.ink).lineLimit(4).multilineTextAlignment(.leading)
                 }

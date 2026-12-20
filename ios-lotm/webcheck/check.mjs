@@ -82,6 +82,26 @@ await step('a post card shows the date and time, spread buttons and a photo thum
   await box.waitFor({ state: 'detached', timeout: 5000 }); check(true, 'and it closes again')
 })
 
+await step('a reply shows its date and time, as a post does', async () => {
+  const SEEDED = 'c3a53f64-c929-4701-bb48-9788d8fd909f'
+  const api = (method, path, body) => page.evaluate(async ({ method, path, body }) => {
+    const key = 'sb_publishable_76pO8qwW49SUA7kLUqzyqw_N88y0LmV', s = JSON.parse(localStorage.getItem('sb-keyelnsyogvcxolrmbey-auth-token') || '{}')
+    const r = await fetch('https://keyelnsyogvcxolrmbey.supabase.co' + path, { method, headers: { apikey: key, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: body ? JSON.stringify(body) : undefined })
+    return r.ok ? r.json().catch(() => null) : null
+  }, { method, path, body })
+  const me = await page.evaluate(() => JSON.parse(localStorage.getItem('sb-keyelnsyogvcxolrmbey-auth-token') || '{}').user?.id)
+  const made = await api('POST', '/rest/v1/comments?select=id', { aside_id: SEEDED, user_id: me, body: 'LOTM test reply time' })
+  const id = made?.[0]?.id
+  check(!!id, 'the test could make a reply')
+  if (!id) return
+  try {
+    await go('/post/' + SEEDED)
+    const when = page.locator('.reply-time').first(); await when.waitFor({ timeout: 20000 })
+    const t = await when.innerText()
+    check(/^Today, \d{1,2}:\d\d/.test(t), 'a reply says Today and the time, not “5h”', t)
+  } finally { await api('DELETE', '/rest/v1/comments?id=eq.' + id); await go('/') }
+})
+
 await step('a post’s book opens its page', async () => {
   const link = page.locator(`a[href="#/book/${LEISURE}"]`).first()
   await link.waitFor({ timeout: 15000 })

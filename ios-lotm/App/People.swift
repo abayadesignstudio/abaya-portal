@@ -193,7 +193,7 @@ struct MemberScreen: View {
                             HStack(alignment: .top, spacing: 12) {
                                 Face(name: person?.name ?? "", url: person?.avatar, s: 36)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    (Text(person?.name ?? "").font(.sans(14, .semibold)).foregroundColor(T.ink) + Text(" · Reply · \(ago(r.created))").font(.sans(14)).foregroundColor(T.muted))
+                                    (Text(person?.name ?? "").font(.sans(14, .semibold)).foregroundColor(T.ink) + Text(" · Reply · \(stamp(r.created))").font(.sans(14)).foregroundColor(T.muted))
                                     Text(r.body).font(.serif(17)).foregroundStyle(T.ink).lineSpacing(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 0)

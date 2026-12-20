@@ -643,6 +643,21 @@ final class LOTMUITests: XCTestCase {
         XCTAssertLessThan(share.frame.maxX - c.frame.minX, c.frame.width * 0.75, "The buttons aren't together at the left (as Threads): \(share.frame) in \(c.frame)")
         XCTAssertGreaterThanOrEqual(like.frame.height, 34, "The heart's button is too small: \(like.frame)")
         shot("post-looks")
+        // a reply shows the same date and time as a post ("Today, 3:21 PM"), never "5h"
+        let o = try Outside.signIn()
+        let q = words.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? words
+        let pid = ((try o.call("GET", "/rest/v1/asides?user_id=eq.\(o.me)&body=ilike.*\(q)*&select=id&limit=1") as? [[String: Any]])?.first?["id"] as? String) ?? ""
+        XCTAssertFalse(pid.isEmpty, "The test couldn't find its post to reply to")
+        let made = try o.call("POST", "/rest/v1/comments?select=id", ["aside_id": pid, "user_id": o.me, "body": "reply " + words]) as? [[String: Any]]
+        let cid = made?.first?["id"] as? String ?? ""
+        defer { if !cid.isEmpty { _ = try? o.call("DELETE", "/rest/v1/comments?id=eq.\(cid)") } }
+        c.buttons["Reply"].firstMatch.tap()
+        let when = app.staticTexts["reply-time"].firstMatch
+        XCTAssert(when.waitForExistence(timeout: 20), "The reply shows no time")
+        XCTAssert(when.label.hasPrefix("Today, "), "The reply doesn't say Today and the time: \(when.label.count) characters"); shot("reply-time")
+        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: app.frame.height * 0.55))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
+        XCTAssert(dock.waitForExistence(timeout: 8), "Couldn't go back from the post"); pause(1)
         deletePost(words); settle()
         refreshFeed(); pause(1)
         var photo = app.descendants(matching: .any).matching(identifier: "post-photo").firstMatch
@@ -683,7 +698,7 @@ final class LOTMUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6)); pause(0.6)
         XCTAssertFalse(send.exists, "The send arrow stayed after clearing the text")
         XCTAssert(app.buttons["chat-details"].exists, "The chat's top bar has no name to open its details")
-        XCTAssert(app.buttons["chat-shared"].exists, "The chat's top bar has no Photos and files button")
+        XCTAssertFalse(app.buttons["chat-shared"].exists || app.buttons["chat-members"].exists, "The chat's top bar still has extra buttons that open the same details")
         let plus = app.buttons["Add a photo, file or poll"].firstMatch
         if plus.exists { XCTAssertGreaterThanOrEqual(plus.frame.width, 37, "The + is still small: \(plus.frame)") }
     }

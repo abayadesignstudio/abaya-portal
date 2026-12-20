@@ -1038,17 +1038,9 @@ struct ChatScreen: View {
 
     /// Unread messages in the member's other chats, shown by the back arrow (as Messages does).
     private var otherUnread: Int { m.s.convos.filter { $0.id != m.c.id && !$0.muted }.reduce(0) { $0 + $1.unread } }
-    /// A round frosted button in the top bar.
-    private func roundButton(_ icon: String, _ label: String, _ id: String, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) {
-            Image(systemName: icon).font(.system(size: 16, weight: .medium)).foregroundStyle(T.ink)
-                .frame(width: 40, height: 40).background(Circle().fill(.ultraThinMaterial)).overlay(Circle().stroke(.white.opacity(0.18)))
-        }
-        .buttonStyle(Press(scale: 0.92)).accessibilityLabel(label).accessibilityIdentifier(id)
-    }
     /// The top bar, as in GroupMe: back (with your other chats' unread count), then the chat's picture, its name in bold
-    /// and who is in it (with a padlock: it's end-to-end encrypted), left-aligned; buttons for its photos and files and
-    /// its members on the right. Only the buttons are frosted; behind them the page's own colour fades out over the
+    /// and who is in it (with a padlock: it's end-to-end encrypted), left-aligned. Tapping the name opens the chat's
+    /// details (members, photos and files, settings): one way in, no extra buttons. Only the back button is frosted; behind them the page's own colour fades out over the
     /// messages, so there is no lighter band.
     private var header: some View {
         HStack(spacing: 10) {
@@ -1076,8 +1068,6 @@ struct ChatScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityLabel("\(m.s.name(m.c)), details").accessibilityIdentifier("chat-details")
-            roundButton("photo.on.rectangle", "Photos and files", "chat-shared") { info = true }
-            if m.c.kind != "direct" { roundButton("person.2", "Members", "chat-members") { info = true } }
         }
         .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 16)
         .background {

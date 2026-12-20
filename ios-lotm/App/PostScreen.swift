@@ -529,8 +529,8 @@ private struct ReplyCard: View {
             Button { m.close(); m.webGo("/member/\(r.userId)") } label: { Face(name: m.person(r.userId).name, url: m.person(r.userId).avatar, s: 36) }.buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(m.person(r.userId).name).font(.sans(15, .semibold)).foregroundStyle(T.ink).lineLimit(1)
-                    Text(ago(r.created)).font(.sans(14)).foregroundStyle(T.muted)
+                    Text(m.person(r.userId).name).font(.sans(15, .bold)).foregroundStyle(T.ink).lineLimit(1).layoutPriority(1)
+                    if let h = m.person(r.userId).handle { Text(h).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1) }
                     if r.hidden { Text("· hidden").font(.sans(12)).foregroundStyle(T.muted) }
                     Spacer(minLength: 0)
                     Menu {
@@ -544,6 +544,7 @@ private struct ReplyCard: View {
                     .accessibilityLabel("More")
                 }
                 .frame(minHeight: 20)
+                Text(stamp(r.created)).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1).accessibilityIdentifier("reply-time")
                 if let parent {
                     (Text("Replying to ").foregroundColor(T.muted) + Text("@\(m.person(parent.userId).name.split(separator: " ").first.map(String.init) ?? "")").foregroundColor(T.ticker)).font(.sans(13)).padding(.top, 1)
                 }
