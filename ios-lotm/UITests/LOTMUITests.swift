@@ -333,10 +333,12 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(quote.exists, "The writer has no Quote tool")
         quote.tap(); pause(0.6)
         field.typeText("First quoted line\n"); pause(0.4)
-        field.typeText("Still quoted\n\n"); pause(0.4)          // Return on the empty quoted line ends the quote
+        field.typeText("Still quoted\n"); pause(0.5)
+        field.typeText("\n"); pause(0.5)                           // Return on the empty quoted line ends the quote
         field.typeText("Words between"); pause(0.4)
         field.typeText("\n"); quote.tap(); pause(0.6)
-        field.typeText("Second quote\n\n"); pause(0.4)
+        field.typeText("Second quote\n"); pause(0.5)
+        field.typeText("\n"); pause(0.5)
         field.typeText("Closing words"); pause(0.4)
         app.buttons["Topic"].tap(); pause(0.6); field.typeText("tools"); pause(0.8)
         let v = field.value as? String ?? ""
