@@ -12,6 +12,9 @@ Last updated Dec 19, 2026 (iOS build 211).
 - Ask first before: changing TestFlight/App Store accounts, publishing or unpublishing content, changing members' account settings, or touching members' data (posts, reservations, reads). The auto-mode safety check blocks deletes and edits of real members' data; don't work around a block, ask him.
 - Feature work needs his call; stability work and bug fixes don't.
 
+## Website frozen (Joshua, Dec 20)
+The website is frozen: leave it up, make no changes to it and don't run its check, except what the app needs to keep working (the hidden web page, `fetch-metadata`, sign-in links, the ticket page). Once every member has the app, replace lotmstudy.org for browsers with an "app only" page that keeps Request membership and shows the TestFlight link (ask him first). It comes back, rebuilt, when the app is done.
+
 ## Where things live
 - **Website**: repo `jabaya7175-ai/life-of-the-mind` (private). React/Vite in `app/` builds to `next/`: run `npx tsc --noEmit -p .` and `npm run build` in `app/`, and **commit `next/` with every change**. Cloudflare Pages serves lotmstudy.org from `main` in about a minute. Hash routes: `lotmstudy.org/next/#/book/<id>`, `#/reading`, `#/post/<id>`.
   - `functions/`: Cloudflare Pages functions (`fetch-metadata.js` link previews, book lookup).
