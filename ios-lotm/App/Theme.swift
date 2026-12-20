@@ -460,8 +460,10 @@ struct MentionBar: View {
 // MARK: - The writing field (Apple's own SwiftUI text field)
 
 /// The list mark a line begins with ("• " or "12. "): its length, and its number if it is a numbered one.
-func listMark(_ line: Substring) -> (len: Int, n: Int?)? {
+/// With `quotes`, a quoted line's mark ("> " in notes, "▎ " in the post writer) counts too, so Return carries it on.
+func listMark(_ line: Substring, quotes: Bool = false) -> (len: Int, n: Int?)? {
     if line.hasPrefix("• ") { return (2, nil) }
+    if quotes, line.hasPrefix("> ") || line.hasPrefix("▎ ") { return (2, nil) }
     let digits = line.prefix { $0.isNumber }
     if !digits.isEmpty, digits.count < 4, line.dropFirst(digits.count).hasPrefix(". "), let n = Int(digits) { return (digits.count + 2, n) }
     return nil
@@ -483,6 +485,9 @@ struct WriteField: View {
     /// When set, the field takes the keyboard as this turns true and gives it up as it turns false.
     var active: Bool? = nil
     var onFocus: (Bool) -> Void = { _ in }
+    /// What the quote tool puts before a quoted line: "> " in notes; the post writer uses "▎ ", which reads as the
+    /// quote's rule down the left while writing.
+    var qmark = "> "
 
     @State private var local = ""
     @State private var sel: TextSelection?
@@ -534,18 +539,31 @@ struct WriteField: View {
         local.replaceSubrange(at..<i, with: "@" + name + " ")
         sel = TextSelection(insertionPoint: local.index(at, offsetBy: name.count + 2)); flush()
     }
-    private func put(_ s: String) {
-        let i = caret; local.insert(contentsOf: s, at: i)
+    private func put(_ s0: String) {
+        let i = caret
+        // a # starts a new word: never glued to the one before it
+        let s = s0 == "#" && i > local.startIndex && !local[local.index(before: i)].isWhitespace ? " #" : s0
+        local.insert(contentsOf: s, at: i)
         sel = TextSelection(insertionPoint: local.index(i, offsetBy: s.count))
     }
-    /// The quote tool: the cursor's paragraph becomes a quoted passage ("> " before it), or plain again.
+    /// The quote tool: every line the cursor or selection touches becomes a quoted line (the mark before it), or plain
+    /// again. Quotes can sit anywhere between ordinary words, as many as you like; Return carries the quote on to the
+    /// next line, and Return on an empty quoted line ends it (as a list does).
     private func quote() {
-        let a = lineStart(caret)
-        if local[a...].hasPrefix("> ") { local.removeSubrange(a..<local.index(a, offsetBy: 2)) }
-        else if local[a...].hasPrefix(">") { local.remove(at: a) }
-        else { local.insert(contentsOf: "> ", at: a) }
-        let end = local[a...].firstIndex(of: "\n") ?? local.endIndex
-        sel = TextSelection(insertionPoint: end); Haptic.tap(); later()
+        var lo = caret, hi = caret
+        if let s = sel, case let .selection(r) = s.indices, r.upperBound <= local.endIndex { lo = r.lowerBound; hi = r.upperBound }
+        let a = lineStart(lo)
+        let b = local[hi...].firstIndex(of: "\n") ?? local.endIndex
+        let lines = local[a..<b].components(separatedBy: "\n")
+        let on = lines.first.map { $0.hasPrefix("> ") || $0.hasPrefix("▎ ") || $0.hasPrefix(">") || $0.hasPrefix("▎") } ?? false
+        let out = lines.map { l -> String in
+            var t = Substring(l)
+            for m in ["> ", "▎ ", ">", "▎"] where t.hasPrefix(m) { t = t.dropFirst(m.count); break }
+            return on ? String(t) : qmark + String(t)
+        }.joined(separator: "\n")
+        let at = local.distance(from: local.startIndex, to: a)
+        local.replaceSubrange(a..<b, with: out)
+        sel = TextSelection(insertionPoint: local.index(local.startIndex, offsetBy: at + out.count)); Haptic.tap(); later()
     }
     /// The list tools: make the cursor's line an item of that kind, change its kind, or (the same kind again) plain.
     private func list(_ kind: String) {
@@ -560,7 +578,10 @@ struct WriteField: View {
         }
         let b = local.index(a, offsetBy: had?.len ?? 0)
         local.replaceSubrange(a..<b, with: want)
-        let end = local[a...].firstIndex(of: "\n") ?? local.endIndex
+        let at = local.distance(from: local.startIndex, to: a)
+        renumber(&local)
+        let a2 = local.index(local.startIndex, offsetBy: min(at, local.count))
+        let end = local[a2...].firstIndex(of: "\n") ?? local.endIndex
         sel = TextSelection(insertionPoint: end); Haptic.tap()
     }
     /// Return inside a list begins the next item; Return on an empty item ends the list.
@@ -575,7 +596,7 @@ struct WriteField: View {
         guard p < new.endIndex, new[p].isLetter, new[p].isLowercase else { return false }
         let a = new[..<p].lastIndex(of: "\n").map { new.index(after: $0) } ?? new.startIndex
         guard a != new.startIndex else { return false }               // the very first line is the keyboard's own business
-        let mark = listMark(new[a...])?.len ?? 0
+        let mark = listMark(new[a...], quotes: true)?.len ?? 0
         guard new.distance(from: a, to: p) == mark else { return false }   // the letter opens the line's words
         let next = new.index(after: p)
         guard next == new.endIndex || new[next] == "\n" else { return false }   // and the line had no words yet
@@ -590,15 +611,17 @@ struct WriteField: View {
         while q < old.endIndex, new[p] == old[q] { p = new.index(after: p); q = old.index(after: q) }
         guard p < new.endIndex, new[p] == "\n" else { return }
         let a = new[..<p].lastIndex(of: "\n").map { new.index(after: $0) } ?? new.startIndex
-        guard let m = listMark(new[a..<p]) else { return }
+        guard let m = listMark(new[a..<p], quotes: true) else { return }
         var t = new
         if new.distance(from: a, to: p) == m.len {
             t.removeSubrange(a...p)                                   // an empty item: the list ends here
             local = t; sel = TextSelection(insertionPoint: min(a, t.endIndex))
         } else {
-            let mark = m.n.map { "\($0 + 1). " } ?? "• ", at = t.index(after: p)
+            let mark = m.n.map { "\($0 + 1). " } ?? String(new[a..<new.index(a, offsetBy: m.len)]), at = t.index(after: p)
             t.insert(contentsOf: mark, at: at)
-            local = t; sel = TextSelection(insertionPoint: t.index(at, offsetBy: mark.count))
+            let pos = t.distance(from: t.startIndex, to: at) + mark.count
+            if m.n != nil { renumber(&t) }                          // an item put in mid-list: the ones after it count on
+            local = t; sel = TextSelection(insertionPoint: t.index(t.startIndex, offsetBy: min(pos, t.count)))
         }
     }
 }
@@ -880,4 +903,16 @@ extension Error {
         if let u = self as? URLError, u.code == .cancelled { return true }
         return (self as NSError).domain == NSURLErrorDomain && (self as NSError).code == NSURLErrorCancelled
     }
+}
+
+/// Numbered lists count 1, 2, 3 without gaps: each run of numbered lines is numbered again from its first number.
+/// (Only the numbers change, never their length's effect on anything else but the line itself.)
+func renumber(_ t: inout String) {
+    var lines = t.components(separatedBy: "\n"), next: Int? = nil, changed = false
+    for i in lines.indices {
+        guard let m = listMark(Substring(lines[i])), let n = m.n else { next = nil; continue }
+        if let want = next, want != n { lines[i] = "\(want). " + lines[i].dropFirst(m.len); changed = true; next = want + 1 }
+        else { next = n + 1 }
+    }
+    if changed { t = lines.joined(separator: "\n") }
 }

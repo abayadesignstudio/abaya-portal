@@ -318,6 +318,44 @@ final class LOTMUITests: XCTestCase {
             b.tap(); pause(0.5)
         }
     }
+    /// The writer's tools work in among the words, as in a professional writing app: several quotes between ordinary
+    /// lines (Return carries a quote on, Return on an empty quoted line ends it), the # tool never glues onto a word,
+    /// and the post shows each quote where it was written.
+    func testWritingTools() throws {
+        try signedIn()
+        let words = mark("tools")
+        dock.tap()
+        XCTAssert(app.buttons["compose-send"].waitForExistence(timeout: 10), "The writer didn't open")
+        let field = app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5), "The writer has no box to type in")
+        field.tap(); field.typeText(words + "\n")
+        let quote = app.buttons["Quote"].firstMatch
+        XCTAssert(quote.exists, "The writer has no Quote tool")
+        quote.tap(); pause(0.6)
+        field.typeText("First quoted line\n"); pause(0.4)
+        field.typeText("Still quoted\n\n"); pause(0.4)          // Return on the empty quoted line ends the quote
+        field.typeText("Words between"); pause(0.4)
+        field.typeText("\n"); quote.tap(); pause(0.6)
+        field.typeText("Second quote\n\n"); pause(0.4)
+        field.typeText("Closing words"); pause(0.4)
+        app.buttons["Topic"].tap(); pause(0.6); field.typeText("tools"); pause(0.8)
+        let v = field.value as? String ?? ""
+        XCTAssert(v.contains("▎ First quoted line\n▎ Still quoted\nWords between"), "The quote didn't carry on or end with Return (\(v.count) characters)")
+        XCTAssert(v.contains("\n▎ Second quote\nClosing words #tools"), "A second quote between words, or the # tool, didn't work (\(v.count) characters)")
+        shot("writing-tools")
+        app.buttons["compose-send"].tap()
+        XCTAssert(field.waitForNonExistence(timeout: 30), "The writer didn't close after posting")
+        let c = card(words)
+        XCTAssert(c.waitForExistence(timeout: 30), "The post never appeared")
+        let q1 = c.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'First quoted line'")).firstMatch
+        let mid = c.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Words between'")).firstMatch
+        let q2 = c.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Second quote'")).firstMatch
+        XCTAssert(q1.exists && mid.exists && q2.exists, "The post doesn't show both quotes and the words between them")
+        XCTAssert(q1.frame.minY < mid.frame.minY && mid.frame.minY < q2.frame.minY, "The quotes aren't where they were written")
+        shot("quotes-posted")
+        deletePost(words); settle()
+    }
+
     /// Older posts keep arriving as the feed is scrolled (five at a time here, so the club's own posts are enough to need it).
     func testOlderPostsLoad() throws {
         try signedIn()

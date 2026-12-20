@@ -27,10 +27,10 @@ struct DraftPost: Identifiable, Equatable {
 
 /// The words left once list and quote marks ("• ", "1. ", "> ") are taken away: a draft of marks alone is empty.
 func wordsOnly(_ t: String) -> String {
-    t.split(separator: "\n").map { $0.replacingOccurrences(of: #"^(\s*(•|>|\d+\.(?=\s|$)))+\s*"#, with: "", options: .regularExpression) }
+    t.split(separator: "\n").map { $0.replacingOccurrences(of: #"^(\s*(•|>|▎|\d+\.(?=\s|$)))+\s*"#, with: "", options: .regularExpression) }
         .joined().trimmingCharacters(in: .whitespacesAndNewlines)
 }
-private func words(_ t: String) -> Int { t.split(whereSeparator: { $0.isWhitespace }).count }
+private func words(_ t: String) -> Int { t.split(whereSeparator: { $0.isWhitespace }).filter { !["▎", "•", ">"].contains($0) }.count }
 /// Split after the first n words, keeping the writer's own spacing and line breaks.
 private func split(_ t: String, after n: Int) -> (String, String) {
     var count = 0, inWord = false, cut = t.endIndex
@@ -66,7 +66,6 @@ final class ComposeModel: ObservableObject {
     let name: String, avatar: URL?
     // the first post's extras, as in the web composer
     @Published var link = ""
-    @Published var quote: String? = nil
     @Published var book: ComposeBook? = nil
     @Published var tags: [String] = []
     @Published var poll: [String]? = nil
@@ -96,7 +95,7 @@ final class ComposeModel: ObservableObject {
         // who can reply is chosen for each post: it starts at everyone, never at a choice left over from an earlier post
         policy = "everyone"
     }
-    var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || $0.photoCount > 0 } || !(quote ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+    var hasContent: Bool { posts.contains { !wordsOnly($0.text).isEmpty || $0.photoCount > 0 } }
     var canPost: Bool { hasContent && !busy && !loading && (toNotes || !posts.contains { words($0.text) > LIMIT }) }
     private var local: Bool { editing == nil && quoting == nil && draftId == nil }
     func saveDraft() { if local { UserDefaults.standard.set(["texts": posts.map(\.text)], forKey: Self.key) } }
@@ -105,7 +104,7 @@ final class ComposeModel: ObservableObject {
     /// Keeps the writing in Drafts (post_drafts, the same list the website shows): photos go up first. Closes at once;
     /// if the save fails the words stay on the phone and come back the next time the writer opens.
     func keepDraft() {
-        let parts = posts, q = (quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines), link = link.trimmingCharacters(in: .whitespaces)
+        let parts = posts, link = link.trimmingCharacters(in: .whitespaces)
         let tags = allTags, id = draftId ?? UUID().uuidString.lowercased(), fallback = ["texts": posts.map(\.text)] as [String: Any]
         let key = Self.key, auth = self.auth
         close()
@@ -116,8 +115,7 @@ final class ComposeModel: ObservableObject {
                 var images = parts.flatMap { $0.remote.map(\.absoluteString) }
                 for img in parts.flatMap(\.images) { images.append(try await db.upload(img)) }
                 let text = parts.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
-                let body = [text, q.isEmpty ? "" : "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n")
-                let html = Publish.html(text) + (q.isEmpty ? "" : "<blockquote>\(Publish.html(q))</blockquote>")
+                let (body, html) = Publish.compose(text)
                 let nul = { (v: String?) -> Any in v.map { $0 as Any } ?? NSNull() }
                 let row: [String: Any] = ["id": id, "user_id": a.me, "title": NSNull(), "subtitle": NSNull(), "body": nul(body.isEmpty ? nil : body), "body_html": html,
                                           "link_url": nul(link.isEmpty ? nil : link), "aside_type": "Reflection", "tags": tags.joined(separator: ","),
@@ -138,8 +136,7 @@ final class ComposeModel: ObservableObject {
         do {
             guard let a = await auth() else { throw Publish.fail("You’re signed out.") }
             guard let r = try await Supa(a: a).rows("/rest/v1/post_drafts?id=eq.\(id)&select=body,body_html,link_url,tags,thumbnail_url,image_urls").first else { throw Publish.fail("This draft was deleted.") }
-            let (text, q) = Self.unquote(r["body"] as? String ?? "", html: r["body_html"] as? String ?? "")
-            quote = q
+            let text = Publish.editorText(r["body"] as? String ?? "", html: r["body_html"] as? String)
             let urls = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
             posts = [DraftPost(text: text, remote: urls)]
             link = r["link_url"] as? String ?? ""
@@ -147,16 +144,6 @@ final class ComposeModel: ObservableObject {
         } catch {
             self.error = error.localizedDescription
         }
-    }
-    /// The app writes a quoted passage as the last paragraph, in curly quotes, and as a <blockquote> in the HTML.
-    static func unquote(_ body: String, html: String) -> (String, String?) {
-        var text = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        if html.contains("<blockquote>"), let cut = text.range(of: "\n\n\u{201C}", options: .backwards), text.hasSuffix("\u{201D}") {
-            let q = String(text[cut.upperBound..<text.index(before: text.endIndex)]); text = String(text[..<cut.lowerBound]); return (text, q)
-        } else if text.hasPrefix("\u{201C}"), text.hasSuffix("\u{201D}"), html.hasPrefix("<p></p><blockquote>") || html.hasPrefix("<blockquote>") {
-            return ("", String(text.dropFirst().dropLast()))
-        }
-        return (text, nil)
     }
     /// Fills the writer with the post being edited: its words (a quoted passage apart), photos, link, book, topics, who can reply.
     @MainActor func loadEdit() async {
@@ -169,8 +156,7 @@ final class ComposeModel: ObservableObject {
             async let T = db.rows("/rest/v1/aside_tags?aside_id=eq.\(id)&select=tag")
             let (rows, tagRows) = try await (P, T)
             guard let r = rows.first else { throw Publish.fail("This post was deleted.") }
-            let (text, q) = Self.unquote(r["body"] as? String ?? "", html: r["body_html"] as? String ?? "")
-            quote = q
+            let text = Publish.editorText(r["body"] as? String ?? "", html: r["body_html"] as? String)
             let urls = ((r["image_urls"] as? [String])?.isEmpty == false ? (r["image_urls"] as? [String] ?? []) : [r["thumbnail_url"] as? String].compactMap { $0 }).compactMap(URL.init(string:))
             posts = [DraftPost(text: text, remote: urls)]
             link = r["link_url"] as? String ?? ""
@@ -187,17 +173,16 @@ final class ComposeModel: ObservableObject {
     /// Saves the edited post (one call: edit_post), then closes.
     private func saveEdit(_ id: String) {
         busy = true; error = nil
-        let p = posts[0], q = (quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines), policy = self.policy, link = self.link, tags = allTags, book = self.book
+        let p = posts[0], policy = self.policy, link = self.link, tags = allTags, book = self.book
         Task { @MainActor in
             do {
                 guard let a = await self.auth() else { throw Publish.fail("You’re signed out. Sign in, then save again.") }
                 let db = Supa(a: a)
                 let text = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !wordsOnly(text).isEmpty || p.photoCount > 0 || !q.isEmpty else { throw Publish.fail("Write something first") }
+                guard !wordsOnly(text).isEmpty || p.photoCount > 0 else { throw Publish.fail("Write something first") }
                 var images = p.remote.map(\.absoluteString)
                 for img in p.images { images.append(try await db.upload(img)) }
-                let body = [text, q.isEmpty ? "" : "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n")
-                let html = Publish.html(text) + (q.isEmpty ? "" : "<blockquote>\(Publish.html(q))</blockquote>")
+                let (body, html) = Publish.compose(text)
                 let eid = try await Publish.edition(db, book.map { ($0.title, $0.author, $0.cover?.absoluteString) })
                 let edition: Any = eid.map { $0 as Any } ?? NSNull()
                 let args: [String: Any] = ["p_id": id, "p_body": body, "p_body_html": html, "p_link": link.trimmingCharacters(in: .whitespaces),
@@ -232,9 +217,10 @@ final class ComposeModel: ObservableObject {
     private func saveNote() {
         busy = true; error = nil
         var n = NNote(id: "")
-        let qt = (quote ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        n.kind = qt.isEmpty ? "thought" : "quote"; n.quotation = qt
+        n.kind = "thought"
+        // the notebook keeps a quoted line as "> " (the post writer shows it with a rule, "▎ ")
         n.body = posts.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            .components(separatedBy: "\n").map { $0.hasPrefix("▎") ? "> " + $0.dropFirst().drop { $0 == " " } : $0 }.joined(separator: "\n")
         n.bookTitle = book?.title ?? ""; n.bookAuthor = book?.author ?? ""; n.bookCover = book?.cover?.absoluteString
         n.tags = allTags; n.source = link.trimmingCharacters(in: .whitespaces)
         let photo = posts.flatMap(\.images).first
@@ -254,7 +240,7 @@ final class ComposeModel: ObservableObject {
         if let id = editing { saveEdit(id); return }
         if toNotes { saveNote(); return }
         busy = true; error = nil
-        var extras = Publish.Extras(link: link, quote: quote ?? "", tags: allTags)
+        var extras = Publish.Extras(link: link, tags: allTags)
         extras.quoteOf = quoting?.id
         if let b = book { extras.book = (b.title, b.author, b.cover?.absoluteString) }
         if let p = poll { extras.poll = (p, pollEnds.map { max(600, $0.timeIntervalSinceNow) / 86400 } ?? Double(pollDays)) }
@@ -346,12 +332,13 @@ struct ComposeView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
             HStack(spacing: 0) {
-                PhotosPicker(selection: $picks, maxSelectionCount: max(1, 10 - target.photoCount), matching: .images) { barTool("image") }.disabled(target.photoCount >= 10)
-                Button { cameraFor = target.id } label: { barTool("camera") }
-                Button { focus = nil; sheet = .link } label: { barTool("link") }.foregroundStyle(m.link.isEmpty ? C.muted : C.ink)
-                Button { if m.quote == nil { withAnimation(.snappy) { m.quote = "" } } } label: { barTool("quote2") }.foregroundStyle(m.quote == nil ? C.muted : C.ink)
-                Button { focus = nil; sheet = .book } label: { barTool("book") }.foregroundStyle(m.book == nil ? C.muted : C.ink)
-                Button { if focus == nil { focus = target.id }; insertTool("#") } label: { barTool("hash") }
+                PhotosPicker(selection: $picks, maxSelectionCount: max(1, 10 - target.photoCount), matching: .images) { barTool("image") }.disabled(target.photoCount >= 10).accessibilityLabel("Photos")
+                Button { cameraFor = target.id } label: { barTool("camera") }.accessibilityLabel("Camera")
+                Button { focus = nil; sheet = .link } label: { barTool("link") }.foregroundStyle(m.link.isEmpty ? C.muted : C.ink).accessibilityLabel("Link")
+                // a quote goes in among the words, at the cursor's line (as many as you like), not in a box of its own
+                Button { let away = focus == nil; if away { focus = target.id }; DispatchQueue.main.asyncAfter(deadline: .now() + (away ? 0.4 : 0)) { quoteTool() } } label: { barTool("quote2") }.accessibilityLabel("Quote")
+                Button { focus = nil; sheet = .book } label: { barTool("book") }.foregroundStyle(m.book == nil ? C.muted : C.ink).accessibilityLabel("Tag a book")
+                Button { let away = focus == nil; if away { focus = target.id }; DispatchQueue.main.asyncAfter(deadline: .now() + (away ? 0.4 : 0)) { insertTool("#") } } label: { barTool("hash") }.accessibilityLabel("Topic")
                 if !m.toNotes && m.editing == nil { Button { withAnimation(.snappy) { if m.poll == nil { m.poll = ["", ""] } } } label: { barTool("pollbars") }.foregroundStyle(m.poll == nil ? C.muted : C.ink).accessibilityLabel("Poll") }
                 Button { listTool("bullet") } label: { Image(systemName: "list.bullet").font(.system(size: 19)).frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle()) }.accessibilityLabel("Bullet list")
                 Button { listTool("number") } label: { Image(systemName: "list.number").font(.system(size: 19)).frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle()) }.accessibilityLabel("Numbered list")
@@ -472,7 +459,6 @@ private struct PostRow: View {
     @ObservedObject var m: ComposeModel
     let openSheet: (ComposeSheet) -> Void
     let camera: () -> Void
-    @FocusState private var quoteFocus: Bool
     @FocusState private var titleFocus: Bool
 
     var body: some View {
@@ -490,7 +476,7 @@ private struct PostRow: View {
                 }
                 // Apple's own text view: as the writing grows, the page keeps the cursor's line above the keyboard.
                 WriteField(text: $post.text, hint: index == 0 ? (m.quoting != nil ? "Add a comment" : "What’s on your mind?") : "Say more…", size: 20, active: focus == post.id,
-                           onFocus: { on in let id = post.id; DispatchQueue.main.async { if on { focus = id } else if focus == id { focus = nil } } })
+                           onFocus: { on in let id = post.id; DispatchQueue.main.async { if on { focus = id } else if focus == id { focus = nil } } }, qmark: "▎ ")
                     .padding(.trailing, 14)      // room between the words and the edge of the screen
                 if index == 0 { extras }
                 if index == 0, let q = m.quoting { QuotedCard(q: q).padding(.top, 8) }
@@ -539,18 +525,6 @@ private struct PostRow: View {
 
     // A quoted passage, the tagged book, topics, a poll and a link card: the first post's extras.
     @ViewBuilder private var extras: some View {
-        if let q = m.quote {
-            HStack(alignment: .top, spacing: 0) {
-                C.ink.frame(width: 3)
-                TextField("Quote a passage", text: Binding(get: { q }, set: { m.quote = $0 }), axis: .vertical)
-                    .font(.serif(20, italic: true)).foregroundStyle(C.ink).focused($quoteFocus).padding(.leading, 14)
-                Button { quoteFocus = false; m.quote = nil; let id = post.id; DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focus = id } } label: {
-                    Text("×").font(.sans(15)).foregroundStyle(C.ink).frame(width: 24, height: 24).background(Circle().fill(Color(rgb: 0x0c0e08, 0.08)))
-                }
-            }
-            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 6)
-            .onAppear { if q.isEmpty { quoteFocus = true } }
-        }
         if let b = m.book {
             HStack(spacing: 10) {
                 NetImage(url: b.cover) { $0.resizable().scaledToFill() } placeholder: { Color(rgb: 0xc9c7af) }.frame(width: 26, height: 38).clipShape(RoundedRectangle(cornerRadius: 3))
@@ -814,13 +788,37 @@ final class ComposeHandler: NSObject, WKScriptMessageHandler {
 /// Publishing a post, as the web app did before (same rows, same order), now done by the app itself:
 /// photos up, the book found or added, the post and any thread parts, then tagged members, topics and a poll.
 enum Publish {
-    struct Extras { var link = "", quote = "", tags: [String] = []; var book: (String, String?, String?)?; var poll: ([String], Double)?; var quoteOf: String? }
+    struct Extras { var link = "", tags: [String] = []; var book: (String, String?, String?)?; var poll: ([String], Double)?; var quoteOf: String? }
     static func fail(_ m: String) -> NSError { NSError(domain: "LOTM", code: 3, userInfo: [NSLocalizedDescriptionKey: m]) }
     static func esc(_ t: String) -> String { t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;") }
     /// Paragraphs (a blank line apart) as <p>, single line breaks as <br>: the web's textToHtml.
     static func html(_ t: String) -> String {
         t.replacingOccurrences(of: #"\n{2,}"#, with: "\u{1}", options: .regularExpression)
             .components(separatedBy: "\u{1}").map { "<p>" + esc($0).replacingOccurrences(of: "\n", with: "<br>") + "</p>" }.joined()
+    }
+    /// The writer's words as a post: lines that begin "▎" are quoted passages, wherever they sit and however many.
+    /// Each runs of quoted lines becomes a <blockquote> in the HTML (where every screen reads quotes from) and is set in
+    /// curly quotes in the plain text.
+    static func compose(_ t: String) -> (body: String, html: String) {
+        var blocks: [(q: Bool, lines: [String])] = [], open = false
+        for line in t.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
+            let q = line.hasPrefix("▎")
+            let words = q ? String(line.dropFirst().drop { $0 == " " }) : line
+            if !q && words.trimmingCharacters(in: .whitespaces).isEmpty { open = false; continue }
+            if open, let last = blocks.last, last.q == q { blocks[blocks.count - 1].lines.append(words) } else { blocks.append((q, [words])); open = true }
+        }
+        let parts = blocks.map { (q: $0.q, text: $0.lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)) }.filter { !$0.text.isEmpty }
+        let body = parts.map { $0.q ? "\u{201C}\($0.text)\u{201D}" : $0.text }.joined(separator: "\n\n")
+        let markup = parts.map { $0.q ? "<blockquote>\(html($0.text))</blockquote>" : html($0.text) }.joined()
+        return (body, markup)
+    }
+    /// A saved post or draft back in the writer: its quoted passages as "▎ " lines where they stood.
+    static func editorText(_ body: String, html: String?) -> String {
+        let marked = quoteMarked(body.trimmingCharacters(in: .whitespacesAndNewlines), html)
+        guard marked.contains(quoteMark) else { return marked }
+        return marked.components(separatedBy: "\n\n").map { p in
+            p.hasPrefix(quoteMark) ? String(p.dropFirst()).components(separatedBy: "\n").map { "▎ " + $0 }.joined(separator: "\n") : p
+        }.joined(separator: "\n\n")
     }
     static func firstWords(_ t: String, _ n: Int = 12) -> String { t.split(whereSeparator: \.isWhitespace).prefix(n).joined(separator: " ") }
     /// A value for a JSON row: the text, or null (never a Swift optional, which the encoder can't write).
@@ -858,18 +856,15 @@ enum Publish {
             for try await (i, k, u) in g { out[i][k] = u }
             return out
         }
-        let q = extras.quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        let firstText = parts[0].text
-        if !q.isEmpty { parts[0].text = [firstText, "\u{201C}\(q)\u{201D}"].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+        let made = parts.map { compose($0.text) }
         let edition = try await Self.edition(db, extras.book)
-        let title = String((firstWords(parts[0].text).isEmpty ? "Photo" : firstWords(parts[0].text)).prefix(140))
-        func row(_ t: String, _ imgs: [String]) -> [String: Any] {
-            ["user_id": me, "title": title, "body": t, "body_html": html(t), "aside_type": "Reflection",
+        let title = String((firstWords(made[0].body).isEmpty ? "Photo" : firstWords(made[0].body)).prefix(140))
+        func row(_ i: Int, _ imgs: [String]) -> [String: Any] {
+            ["user_id": me, "title": title, "body": made[i].body, "body_html": made[i].html, "aside_type": "Reflection",
              "thumbnail_url": val(imgs.first), "image_urls": imgs.count > 1 ? imgs as Any : NSNull(),
              "allow_comments": policy != "none", "reply_policy": policy, "post_format": "note", "visibility": "public"]
         }
-        var first = row(parts[0].text, urls[0])
-        first["body_html"] = html(firstText) + (q.isEmpty ? "" : "<blockquote>\(html(q))</blockquote>")
+        var first = row(0, urls[0])
         let link = extras.link.trimmingCharacters(in: .whitespaces)
         first["link_url"] = link.isEmpty ? NSNull() : link
         first["selected_edition_id"] = val(edition)
@@ -877,12 +872,12 @@ enum Publish {
         guard let root = one(try await db.req("POST", "/rest/v1/asides?select=id", json: first, prefer: "return=representation"))?["id"] as? String else { throw fail("The post wasn’t saved. Try again.") }
         var prev = root
         for i in parts.indices.dropFirst() {
-            var r = row(parts[i].text, urls[i]); r["thread_root_id"] = root; r["thread_parent_id"] = prev; r["thread_position"] = i + 1
+            var r = row(i, urls[i]); r["thread_root_id"] = root; r["thread_parent_id"] = prev; r["thread_position"] = i + 1
             guard let id = one(try await db.req("POST", "/rest/v1/asides?select=id", json: r, prefer: "return=representation"))?["id"] as? String else { throw fail("Part \(i + 1) of the thread wasn’t saved.") }
             prev = id
         }
         // the extras: members tagged by @first name, topics, a poll
-        let all = parts.map(\.text).joined(separator: "\n")
+        let all = made.map(\.body).joined(separator: "\n")
         let tagged = mentioned(all, me: me)
         let opts = (extras.poll?.0 ?? []).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         try await withThrowingTaskGroup(of: Void.self) { g in
