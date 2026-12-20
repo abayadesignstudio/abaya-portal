@@ -131,9 +131,11 @@ struct ActionStyle: ButtonStyle {
         c.label
             .font(.sans(13.5, .medium)).monospacedDigit()
             .foregroundStyle(on ?? T.sub)
-            .padding(.horizontal, 9).frame(minWidth: 38).frame(height: 36)
-            .background(Capsule().fill(.white.opacity(c.isPressed ? 0.10 : 0)))
-            .contentShape(Rectangle().inset(by: -4))
+            // each button in its own circle (Joshua's call); with a count beside the icon the circle stretches to a pill
+            .padding(.horizontal, 10).frame(minWidth: 38).frame(height: 38)
+            .background(Capsule().fill(.white.opacity(c.isPressed ? 0.14 : 0.06)))
+            .overlay(Capsule().stroke(.white.opacity(0.09), lineWidth: 1))
+            .contentShape(Capsule().inset(by: -3))
             .scaleEffect(c.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.12), value: c.isPressed)
     }

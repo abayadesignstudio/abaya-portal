@@ -447,6 +447,7 @@ private struct PostBody: View {
     @ObservedObject var m: PostModel
     let first: Bool
     let onReply: () -> Void
+    @State private var sending = false
     private let z = T.z
     private var link: URL { URL(string: "https://lotmstudy.org/next/#/post/\(p.id)")! }
     var body: some View {
@@ -483,17 +484,19 @@ private struct PostBody: View {
                  + Text("\(p.views)").font(.sans(13 * z, .bold)).foregroundColor(T.ink) + Text(" views").foregroundColor(T.muted))
                     .font(.sans(13 * z)).padding(.top, 10 * z)
             }
-            HStack(spacing: 2) {
-                Button { Task { await m.like(p.id) } } label: { HStack(spacing: 4) { GlyphView(n: "heart", s: 21, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } } }
+            HStack(spacing: 8) {
+                Button { Task { await m.like(p.id) } } label: { HStack(spacing: 4) { GlyphView(n: "heart", s: 18, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } } }
                     .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
-                Button(action: onReply) { HStack(spacing: 4) { GlyphView(n: "reply", s: 21, w: 1.8); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
+                Button(action: onReply) { HStack(spacing: 4) { GlyphView(n: "reply", s: 18, w: 1.8); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
                     .buttonStyle(ActionStyle()).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45).accessibilityLabel("Reply")
-                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 21, w: 1.8, fill: p.saved).symbolPop(p.saved) }
+                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                     .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-                ShareLink(item: link) { GlyphView(n: "share", s: 21, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+                Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8) }
+                    .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
+                    .sheet(isPresented: $sending) { SendPostSheet(post: CPostRef(p)).presentationDetents([.medium, .large]).presentationBackground(T.paper) }
+                ShareLink(item: link) { GlyphView(n: "share", s: 18, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
                 Spacer(minLength: 0)
             }
-            .padding(.leading, -9)
             .padding(.top, 12 * z).padding(.top, 12).overlay(alignment: .top) { Color(rgb: 0x4a4c35).frame(height: 1).padding(.top, 12 * z) }
         }
         .padding(.horizontal, 20 * z).padding(.top, 16 * z).padding(.bottom, 12 * z)

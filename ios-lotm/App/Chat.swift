@@ -18,6 +18,8 @@ struct CMsg: Identifiable, Equatable {
     var att: CAtt? = nil, poll: CPoll? = nil
     /// the first link in the words, with the preview the sender's phone made for it
     var link: CLink? = nil
+    /// a post sent into the chat with the paper airplane (`ps`), shown as a card that opens it
+    var post: CPostRef? = nil
     /// emoji → who reacted; member → the poll option they chose
     var reacts: [String: [String]] = [:], votes: [String: Int] = [:]
     // reactions and votes are messages too (encrypted like the rest); they are folded into their target, not shown
@@ -42,6 +44,16 @@ struct CLink: Equatable {
         guard let s = o["u"] as? String, let u = URL(string: s), u.scheme == "http" || u.scheme == "https" else { return nil }
         url = u; title = o["t"] as? String; site = o["s"] as? String; thumb = (o["th"] as? String).flatMap { Data(base64Encoded: $0) }
     }
+}
+/// A post sent into a chat: what the card shows is sealed in the message, so it reads even before the post loads.
+struct CPostRef: Equatable {
+    let id: String, user: String, text: String, photo: URL?
+    init(id: String, user: String, text: String, photo: URL?) { self.id = id; self.user = user; self.text = text; self.photo = photo }
+    init?(_ o: [String: Any]) {
+        guard let i = o["i"] as? String, !i.isEmpty else { return nil }
+        id = i; user = o["a"] as? String ?? ""; text = o["x"] as? String ?? ""; photo = (o["ph"] as? String).flatMap { URL(string: $0) }
+    }
+    var json: [String: Any] { ["i": id, "a": user, "x": String(text.prefix(400)), "ph": photo.map { $0.absoluteString as Any } ?? NSNull()] as [String: Any] }
 }
 struct CPoll: Equatable { let q: String, opts: [String]; var ends: Date? = nil; var closed: Bool { ends.map { $0 < Date() } ?? false } }
 /// Something about to be sent with a message: a photo, GIF, video or any file.
@@ -423,7 +435,7 @@ final class ChatModel: ObservableObject {
         for r in rows {
             guard let mid = r["id"] as? String else { continue }
             let deleted = !(r["deleted_at"] is NSNull) && r["deleted_at"] != nil
-            if var x = cache[mid] { if x.pending || x.failed { x.pending = false; x.failed = false; cache[mid] = x; outbox[mid] = nil }; if deleted && !x.deleted { x.deleted = true; x.text = ""; x.att = nil; x.poll = nil; cache[mid] = x }; all.append(cache[mid]!); continue }
+            if var x = cache[mid] { if x.pending || x.failed { x.pending = false; x.failed = false; cache[mid] = x; outbox[mid] = nil }; if deleted && !x.deleted { x.deleted = true; x.text = ""; x.att = nil; x.poll = nil; x.post = nil; cache[mid] = x }; all.append(cache[mid]!); continue }
             var m = CMsg(id: mid, userId: r["user_id"] as? String ?? "", created: parseDate(r["created_at"]), epoch: r["epoch"] as? Int ?? 0, deleted: deleted)
             if !deleted {
                 if let e = r["epoch"] as? Int, let k = keys[e], let ct = r["ciphertext"] as? String, let d = Data(base64Encoded: ct),
@@ -435,6 +447,7 @@ final class ChatModel: ObservableObject {
                         m.att?.preview(a)
                     }
                     if let l = p["lk"] as? [String: Any] { m.link = CLink(l) } else if let path = p["img"] as? String { m.att = CAtt(path: path, name: "Photo.jpg", mime: "image/jpeg", size: 0) }
+                    m.post = (p["ps"] as? [String: Any]).flatMap(CPostRef.init)
                     if let q = p["poll"] as? [String: Any], let o = q["o"] as? [String] { m.poll = CPoll(q: q["q"] as? String ?? "", opts: o, ends: (q["e"] as? Double).map { Date(timeIntervalSince1970: $0) }) }
                     m.ctl = p["k"] as? String; m.target = (p["m"] as? String)?.lowercased(); m.emoji = p["e"] as? String; m.option = p["o"] as? Int
                     m.unverified = !ChatCrypto.verify(r["signature"] as? String ?? "", ChatCrypto.msgText(conv: conv, epoch: e, user: m.userId, id: mid, ct: ct), signer: s.people[m.userId]?.sign)
@@ -478,13 +491,14 @@ final class ChatModel: ObservableObject {
     }
 
     /// Your message appears at once; sealing and sending happen behind it. If sending fails it is marked, and a tap retries.
-    func send(_ text: String, attach: Outgoing?, replyTo: String?) {
+    func send(_ text: String, attach: Outgoing?, replyTo: String?, post: CPostRef? = nil) {
         guard keys[latest] != nil else { problem = "This chat isn’t unlocked yet."; return }
         if let attach, attach.data.count > 45_000_000 { problem = "That’s too large to send (45 MB at most)."; return }
         let mid = UUID().uuidString.lowercased(), e = latest
         var p: [String: Any] = ["t": text]
         if let replyTo { p["r"] = replyTo }
         var local = CMsg(id: mid, userId: me, created: Date(), epoch: e, text: text, replyTo: replyTo, pending: true)
+        if let post { p["ps"] = post.json; p["lkd"] = true; local.post = post }     // a sent post shows its own card, no link preview
         if let attach {
             let path = "\(me)/\(mid).bin"
             p["att"] = ["p": path, "n": attach.name, "m": attach.mime, "s": attach.data.count]
@@ -548,6 +562,16 @@ final class ChatModel: ObservableObject {
         let reason = "Chat message from \(who): \(what)" + (why.isEmpty ? "" : " — \(why)")
         do { try await db?.req("POST", "/rest/v1/reports", json: ["reporter_id": me, "message_id": m.id, "reason": reason], prefer: "return=minimal"); notice = "Reported to the administrators. They review reports within 24 hours." }
         catch { problem = error.localizedDescription }
+    }
+
+    /// Ready to send: the chat's key loaded (waiting for a warm-up already under way, as after starting a new chat).
+    func ready() async -> Bool {
+        for _ in 0..<60 {
+            if keys[latest] != nil { return true }
+            if !started && !starting { await warm(); if keys[latest] != nil { return true } }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return keys[latest] != nil
     }
 
     func sendPoll(_ q: String, _ opts: [String], _ ends: Date) async {
@@ -841,6 +865,7 @@ private struct ConvoPreview: View {
             return c.kind == "club" ? "Everyone in the club" : c.kind == "group" ? "\(c.members.count) people" : "Direct message"
         }
         var what = x.text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        if what.isEmpty, x.post != nil { what = "Sent a post" }
         if what.isEmpty { what = x.poll.map { "Poll: " + $0.q } ?? x.att.map { $0.mime.hasPrefix("image/") ? "Photo" : $0.name } ?? "Message" }
         if x.userId == s.me { return "You: " + what }
         if c.kind == "direct" { return what }
@@ -849,7 +874,7 @@ private struct ConvoPreview: View {
     }
 }
 
-private struct ConvoFace: View {
+struct ConvoFace: View {
     @ObservedObject var s: ChatSession
     let c: Convo, size: CGFloat
     var body: some View {
@@ -1186,6 +1211,7 @@ struct ChatScreen: View {
                     .contextMenu { menu(msg, mine) }
                 }
                 if let l = msg.link { ChatLinkCard(link: l).contextMenu { menu(msg, mine) } }
+                if let ps = msg.post { ChatPostCard(ref: ps, author: m.s.people[ps.user]).contextMenu { menu(msg, mine) } }
                 if !msg.reacts.isEmpty {
                     // the reactions, as a small badge tucked against the message (as Messages does): tap to add or change yours
                     let all = msg.reacts.keys.sorted(), count = msg.reacts.values.reduce(0) { $0 + $1.count }

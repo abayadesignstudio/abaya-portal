@@ -646,6 +646,16 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(like.frame.minX < reply.frame.minX && reply.frame.minX < share.frame.minX, "The buttons aren't in the order heart, reply, …, share")
         XCTAssertLessThan(share.frame.maxX - c.frame.minX, c.frame.width * 0.75, "The buttons aren't together at the left (as Threads): \(share.frame) in \(c.frame)")
         XCTAssertGreaterThanOrEqual(like.frame.height, 34, "The heart's button is too small: \(like.frame)")
+        XCTAssertLessThan(abs(like.frame.width - like.frame.height), 3, "The heart isn't in its own circle: \(like.frame)")
+        // the paper airplane: between the bookmark and Share; it opens Send in chat (the test member has no chat key,
+        // so the sheet says how to set one up; nothing is sent)
+        let plane = c.buttons["post-send"].firstMatch, save = c.buttons.matching(NSPredicate(format: "label == 'Save' OR label == 'Saved'")).firstMatch
+        XCTAssert(plane.exists, "The post has no paper airplane")
+        XCTAssert(save.frame.minX < plane.frame.minX && plane.frame.minX < share.frame.minX, "The paper airplane isn't between the bookmark and Share")
+        plane.tap()
+        let cancel = app.buttons["send-cancel"]
+        XCTAssert(cancel.waitForExistence(timeout: 10), "The paper airplane didn't open Send in chat"); pause(1); shot("send-sheet")
+        cancel.tap(); XCTAssert(cancel.waitForNonExistence(timeout: 5), "Send in chat didn't close"); pause(1)
         shot("post-looks")
         // a reply shows the same date and time as a post ("Today, 3:21 PM"), never "5h"
         let o = try Outside.signIn()
