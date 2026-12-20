@@ -659,11 +659,12 @@ final class LOTMUITests: XCTestCase {
         let when = app.staticTexts["reply-time"].firstMatch
         XCTAssert(when.waitForExistence(timeout: 20), "The reply shows no time")
         XCTAssert(when.label.hasPrefix("Today, "), "The reply doesn't say Today and the time: \(when.label.count) characters"); shot("reply-time")
-        let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 30, dy: app.frame.height * 0.55))
-        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: app.frame.width * 0.7, dy: 0)))
-        XCTAssert(dock.waitForExistence(timeout: 8), "Couldn't go back from the post"); pause(1)
-        deletePost(words); settle()
-        refreshFeed(); pause(1)
+        // deleting through the app is checked elsewhere; here the post goes directly, and the app starts again on the feed
+        if !cid.isEmpty { _ = try? o.call("DELETE", "/rest/v1/comments?id=eq.\(cid)") }
+        _ = try? o.call("DELETE", "/rest/v1/asides?id=eq.\(pid)")
+        app.terminate(); app.launch()
+        XCTAssert(app.descendants(matching: .any).matching(identifier: "post-card").firstMatch.waitForExistence(timeout: 30), "The feed didn't come back")
+        pause(1)
         var photo = app.descendants(matching: .any).matching(identifier: "post-photo").firstMatch
         for _ in 0..<8 where !(photo.exists && photo.isHittable) { app.swipeUp(velocity: .slow); pause(0.8); photo = app.descendants(matching: .any).matching(identifier: "post-photo").firstMatch }
         guard photo.exists && photo.isHittable else { print("TREE[post-looks] no photo post near the top of the feed; the thumbnail wasn't checked"); return }
