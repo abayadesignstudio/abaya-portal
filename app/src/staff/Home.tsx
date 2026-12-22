@@ -12,6 +12,7 @@ import MyProjectsGantt from './MyProjectsGantt'
 import { useYearlyNeed } from './YearlyNeed'
 import './admin.css'
 import './home.css'
+import { Card, PageHeader } from '../components/Page'
 
 type Dl = { id: string; title: string; due_date: string | null; status: string; created_at: string; projects: { number: string; name: string; sector: string | null } | null; phases: { code: string } | null }
 type Note = { id: number; kind: string; text: string; href: string | null; read_at: string | null; created_at: string }
@@ -63,18 +64,15 @@ export default function StaffHome() {
 
   const hour = new Date().getHours()
   return (
-    <div className="stack">
-      <div className="row between" style={{ alignItems: 'flex-end' }}>
-        <div><p className="muted" style={{ margin: 0 }}>{new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
-          <h1 style={{ fontSize: 28, marginTop: 2 }}>Good {hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}, {(profile?.full_name || '').split(' ')[0] || 'there'}</h1></div>
-        <div className="row"><Link className="btn secondary" to="/time">Open timesheet</Link><Link className="btn secondary" to="/invoices/new">+ Invoice</Link></div>
-      </div>
+    <>
+      <PageHeader title="Home"
+        sub={<>Good {hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening'}, {(profile?.full_name || '').split(' ')[0] || 'there'} · {new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</>}
+        actions={<><Link className="btn secondary" to="/time">Open timesheet</Link><Link className="btn secondary" to="/invoices/new">+ Invoice</Link></>} />
 
-      <div className="hm-grid">
-        <div className="stack hm-side">
-          <section className="card pad stack" aria-labelledby="hm-nt">
-            <div className="row between"><h2 id="hm-nt">Notifications <span style={{ fontSize: 14, color: unread ? 'var(--red)' : 'var(--muted)' }}>{unread ? unread + ' new' : 'All caught up'}</span></h2>
-              {unread > 0 && <button className="linkbtn" onClick={markAll}>Mark all read</button>}</div>
+      <div className="lay-rail">
+        <div className="lay-col">
+          <Card id="hm-nt" title="Notifications" meta={<span style={{ color: unread ? 'var(--red)' : undefined }}>{unread ? unread + ' new' : 'All caught up'}</span>}
+            actions={unread > 0 && <button className="linkbtn" onClick={markAll}>Mark all read</button>}>
             {notes.error && <p className="err">{notes.error}</p>}
             {notes.data && notes.data.length === 0 && <p className="muted" style={{ margin: 0 }}><em>No notifications yet. Invoice views, payments, client comments and assignments will show up here.</em></p>}
             <ul style={{ listStyle: 'none', margin: '0 -8px', padding: 0 }}>
@@ -89,13 +87,10 @@ export default function StaffHome() {
                     <span aria-hidden="true" style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#2b5c8a', marginRight: 6 }} />Mark read</button>}
                 </li>))}
             </ul>
-          </section>
-          <section className="card pad stack" aria-labelledby="hm-me">
-            <div className="row" style={{ gap: 12 }}>
-              <Avatar url={profile?.avatar_url} name={profile?.full_name || profile?.email} initials={profile?.initials} size={40} />
-              <div style={{ flex: 1 }}><h2 id="hm-me">{hView === 'team' ? 'Team this week' : 'My hours'}</h2><p className="muted" style={{ margin: '2px 0 0', fontSize: 13 }}>{hView === 'team' ? 'Billable hours' : profile?.title || (profile?.role === 'admin' ? 'Admin' : 'Staff')}</p></div>
-              {hView !== 'team' && <div style={{ textAlign: 'right' }}><p className="num" style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>{w.util ? w.util + '%' : '—'}</p><p className="muted" style={{ margin: 0, fontSize: 12 }}>utilization target</p></div>}
-            </div>
+          </Card>
+          <Card id="hm-me" title={hView === 'team' ? 'Team this week' : 'My hours'} meta={hView === 'team' ? 'Billable hours' : profile?.title || (profile?.role === 'admin' ? 'Admin' : 'Staff')}
+            actions={<Avatar url={profile?.avatar_url} name={profile?.full_name || profile?.email} initials={profile?.initials} size={32} />}>
+            {hView !== 'team' && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Utilization target <strong className="num" style={{ color: 'var(--text)', fontSize: 15 }}>{w.util ? w.util + '%' : '—'}</strong></p>}
             {<div className="hm-seg" role="group" aria-label="Hours view">
               <button type="button" aria-pressed={hView === 'me'} onClick={() => pickHView('me')}>My year</button>
               <button type="button" aria-pressed={hView === 'team'} onClick={() => pickHView('team')}>Team this week</button>
@@ -124,21 +119,18 @@ export default function StaffHome() {
               </div>
             </div>
             </>}
-            <Link to="/employees" style={{ fontSize: 14, fontWeight: 700 }}>All employees ›</Link>
-          </section>
+            <Link to="/employees" className="link-more">All employees ›</Link>
+          </Card>
 
           {admin && <BillsPanel />}
         </div>
-        <div className="stack" style={{ minWidth: 0 }}>
+        <div className="lay-col">
           {!phone && <MyProjectsGantt me={me} />}
-          <section className="card pad stack" aria-labelledby="hm-dl">
-            <div className="row between">
-              <h2 id="hm-dl">My deliverables <span className="muted" style={{ fontWeight: 400 }}>· {(dls.data ?? []).filter((d) => d.status !== 'done').length} open</span></h2>
-              <div className="row" role="group" aria-label="Show">
+          <Card id="hm-dl" title="My deliverables" meta={`${(dls.data ?? []).filter((d) => d.status !== 'done').length} open`}
+            actions={<div className="row" role="group" aria-label="Show">
                 <button className={'btn small' + (dFilter === 'week' ? '' : ' secondary')} aria-pressed={dFilter === 'week'} onClick={() => setDFilter('week')}>Due in the next 7 days</button>
                 <button className={'btn small' + (dFilter === 'all' ? '' : ' secondary')} aria-pressed={dFilter === 'all'} onClick={() => setDFilter('all')}>All assigned</button>
-              </div>
-            </div>
+              </div>}>
             {dls.error && <p className="err">{dls.error}</p>}
             {dls.data && dlList.length === 0 && <p className="muted" style={{ margin: 0 }}><em>{dFilter === 'week' ? 'Nothing due in the next 7 days.' : 'No deliverables are assigned to you yet.'}</em></p>}
             <div>
@@ -161,12 +153,11 @@ export default function StaffHome() {
                   </div>)
               })}
             </div>
-          </section>
+          </Card>
           <MonthCalendar me={me} admin={admin} people={staff.data ?? []} projects={projects.data ?? []} phone={phone} />
         </div>
-
       </div>
-    </div>
+    </>
   )
 }
 

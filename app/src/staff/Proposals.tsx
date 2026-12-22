@@ -8,6 +8,7 @@ import { applyFeeToProject } from '../lib/applyFee'
 import RowMenu, { type RowMenuItem } from '../components/RowMenu'
 import { useRemembered } from '../lib/useRemembered'
 import FeeTriangulator, { type FeeSeed } from './FeeTriangulator'
+import { PageHeader } from '../components/Page'
 
 type Row = { id: string; title: string; status: string; total_fee: number | null; updated_at: string; project_id: string | null
   clients: { name: string } | null; projects: { number: string; name: string; sector: string | null } | null }
@@ -145,7 +146,7 @@ export default function Proposals() {
   const rows = (list.data ?? []).filter((r) => filter === 'all' || r.status === filter)
   return (
     <div className="stack">
-      <h1>Proposals/Agreements</h1>
+      <PageHeader title="Proposals/Agreements" />
       <FeeTriangulator onCreateAgreement={takeSeed} />
       <section className="card pad stack" aria-labelledby="np-h">
         <h2 id="np-h">New proposal</h2>

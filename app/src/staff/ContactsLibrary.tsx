@@ -6,6 +6,7 @@ import RowMenu, { type RowMenuItem } from '../components/RowMenu'
 import { ClientsCard } from './Clients'
 import ContactForm from '../components/ContactForm'
 import { TRADES, contactName, type LibContact } from '../lib/contacts'
+import { PageHeader } from '../components/Page'
 
 type P = { id: string; number: string; name: string; status?: string }
 type Row = LibContact & {
@@ -85,7 +86,7 @@ export function ContactsCard() {
 /** Clients/Contacts: clients on the left, everyone you work with on the right. */
 export default function ClientsContacts() {
   return <div className="stack">
-    <h1>Clients/Contacts</h1>
+    <PageHeader title="Clients/Contacts" />
     <div className="cc-split"><ClientsCard /><ContactsCard /></div>
   </div>
 }

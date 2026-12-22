@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import './admin.css'
 import RowMenu from '../components/RowMenu'
+import { PageHeader } from '../components/Page'
 
 type Expense = { id: string; project_id: string; description: string; amount: number; spent_on: string; reimbursable: boolean; invoice_id: string | null; receipt_path: string | null
   projects: { number: string; name: string; sector: string | null } | null; invoices: { number: string } | null }
@@ -60,7 +61,7 @@ export default function Expenses() {
 
   return (
     <div className="stack">
-      <div className="row between"><h1>Expenses</h1><button className="btn" onClick={() => { setEdit(edit ? null : { ...blank }); setFile(null) }}>{edit ? 'Close' : '+ Add expense'}</button></div>
+      <PageHeader title="Expenses" actions={<button className="btn" onClick={() => { setEdit(edit ? null : { ...blank }); setFile(null) }}>{edit ? 'Close' : '+ Add expense'}</button>} />
       {edit && (
         <form onSubmit={save} className="card pad stack">
           <h2>{edit.id ? 'Edit expense' : 'Add expense'}</h2>

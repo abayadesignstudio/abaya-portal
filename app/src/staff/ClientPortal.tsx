@@ -13,6 +13,7 @@ import { UpdatesTab, DrawingsTab, ContractTab, RequestsTab, ClientAccessTab, typ
 import ClientAgreement from '../client/ClientAgreement'
 import ClientFeeChange from '../client/ClientFeeChange'
 import './client-portal.css'
+import { PageHeader } from '../components/Page'
 
 type Section = EditSection | 'access'
 const SECTIONS: [Section, string][] = [['phases', 'Phases'], ['schedule', 'Schedule'], ['updates', 'Updates'], ['drawings', 'Drawings'], ['contract', 'Contract'],
@@ -59,17 +60,12 @@ export default function ClientPortal() {
   const nav: PreviewNavT = { go, path, clientId: p.client_id }
   return (
     <div className="stack cp-page">
-      <div className="row between" style={{ flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h1 style={{ margin: 0 }}>Client portal</h1>
-          <p className="muted" style={{ margin: '4px 0 0' }}>What your client sees for this project. Click <strong>✎ Edit</strong> on any section to change it.</p>
-        </div>
-        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+      <PageHeader title="Client portal" sub={<>What your client sees for this project. Click <strong>✎ Edit</strong> on any section to change it.</>}
+        actions={<>
           <div style={{ width: 340 }}><Combobox id="cp-proj" label="Project" options={options} value={p.id} onChange={(v) => v && pick(v)} placeholder="Find a project…" /></div>
           <button type="button" className="btn small secondary" onClick={() => setReloadKey((k) => k + 1)}>↻ Refresh</button>
           <Link className="btn small secondary" to={`/projects/${p.id}`}>Open project ›</Link>
-        </div>
-      </div>
+        </>} />
 
       {!p.client_id && <p className="card pad" style={{ borderLeft: '4px solid var(--amber)', margin: 0 }}>No client is set on this project, so nobody can see this portal yet. <button type="button" className="linkish" onClick={() => setEdit('access')}>Set up client access</button></p>}
 

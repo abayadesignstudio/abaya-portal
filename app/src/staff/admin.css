@@ -167,3 +167,6 @@
 .files-del{background:var(--red);border-color:var(--red)}
 @keyframes files-dim{from{opacity:0}}
 @keyframes files-grow{from{opacity:0;transform:scale(.6)}}
+/* layout standard: bills (main) + yearly need (side rail) at the shared 2:1 ratio */
+.page .bills-page{grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:var(--card-gap)}
+@media (max-width:1200px){.page .bills-page{grid-template-columns:minmax(0,1fr)}}

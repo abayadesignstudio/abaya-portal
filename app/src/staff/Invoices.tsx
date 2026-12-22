@@ -6,6 +6,7 @@ import { useLoad, must } from '../lib/useQuery'
 import { type InvoiceRow, type InvEvent, displayStatus, activityOf, fmtDate, todayIso, daysBetween, EVENT_STYLE, condenseEvents, num, emailInvoice, isFirmEmail } from '../lib/invoices'
 import { useRemembered } from '../lib/useRemembered'
 import './invoices.css'
+import { PageHeader } from '../components/Page'
 
 type Recipient = { invoice_id: string; email: string; kind: string }
 const FILTERS: [string, string][] = [['all', 'All'], ['unpaid', 'Unpaid'], ['past', 'Past due'], ['paid', 'Paid'], ['uncollectible', 'Uncollectible'], ['draft', 'Drafts']]
@@ -61,7 +62,7 @@ export default function Invoices() {
 
   return (
     <div className="stack">
-      <div className="row between"><h1>Invoices</h1><Link className="btn" to="/invoices/new">+ New invoice</Link></div>
+      <PageHeader title="Invoices" actions={<Link className="btn" to="/invoices/new">+ New invoice</Link>} />
       {data.error && <p className="err">{data.error}</p>}
       <dl className="card iv-stats">
         {stats.map(([l, v, c]) => <div key={l}><dt className="muted" style={{ fontSize: 14 }}>{l}</dt><dd className="num" style={{ margin: '4px 0 0', fontSize: 24, fontWeight: 700, color: c }}>{money(v)}</dd></div>)}

@@ -375,7 +375,7 @@ export default function InvoiceBuilder() {
           <select id="ib-tpl" className="input" style={{ width: 'auto', minWidth: 220 }} disabled={locked} value={tplId} onChange={(e) => applyTpl(c.templates.find((t) => t.id === e.target.value), false)}>
             {!tplId && <option value="">Standard layout</option>}
             {c.templates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.is_default ? ' (default)' : ''}</option>)}</select>
-          <Link to="/settings" className="muted" style={{ fontSize: 13 }}>Edit templates in Settings</Link></div>}
+          <Link to="/settings/invoice-templates" className="muted" style={{ fontSize: 13 }}>Edit templates in Settings</Link></div>}
         <section className="card stack" style={sec}>
           <div className="row between" style={{ alignItems: 'flex-end' }}>
             <div className="stack" style={{ gap: 8 }}>

@@ -5,6 +5,7 @@ import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import { iso, mondayOf } from '../lib/time'
 import './time-totals.css'
+import { PageHeader } from '../components/Page'
 
 /** Timesheet totals: hours per project (or per project type / sector) over any period, for you or (admins) anyone or the whole team. */
 type Entry = { project_id: string; phase_id: string | null; minutes: number; work_date: string; profile_id: string; billable: boolean | null }
@@ -93,11 +94,8 @@ export default function TimeTotals() {
   const whoName = who === 'all' ? 'Everyone' : who === profile!.id ? 'Me' : (people.data ?? []).find((p) => p.id === who)?.full_name ?? ''
 
   return (
-    <div className="stack tt">
-      <div className="row between tt-head">
-        <h1>Time totals</h1>
-        <Link to="/time" className="tt-back">Weekly timesheet ›</Link>
-      </div>
+    <div className="stack tt-page">
+      <PageHeader title="Time totals" actions={<Link to="/time" className="tt-back">Weekly timesheet ›</Link>} />
 
       <div className="tt-filters">
         {admin && (people.data ?? []).length > 1 && <label className="tt-f"><span className="l">Whose hours</span>

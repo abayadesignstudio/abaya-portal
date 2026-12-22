@@ -9,6 +9,7 @@ import { ACTIVITIES, OVERHEAD, OH_PHASE, loadProjects, iso, mondayOf, hrs, TIME_
 import Combobox, { sectorColor, type ComboOption } from '../components/Combobox'
 import { useDefaultRole } from '../components/RolePicker'
 import RowMenu from '../components/RowMenu'
+import { PageHeader } from '../components/Page'
 
 const PHONE = '(max-width: 900px)'
 function useIsPhone() {
@@ -177,9 +178,8 @@ export default function Time() {
 
   return (
     <div className="stack">
-      <div className="row between">
-        <div className="row" style={{ gap: 14 }}>
-          <h1>Timesheet</h1>
+      <PageHeader title="Time" sub={<>Use the <strong>Timer</strong> {phone ? 'bar at the bottom of the screen' : 'at the bottom of the sidebar'} to track time live.</>}
+        actions={<>
           <Link to="/time/totals" className="btn small secondary">Totals by project</Link>
           {admin && (people.data ?? []).length > 1 && <div className="row" style={{ gap: 6 }}>
             <label htmlFor="ts-who" className="muted" style={{ fontSize: 14 }}>Hours for</label>
@@ -187,9 +187,7 @@ export default function Time() {
               {(people.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.id === profile!.id ? `Me (${p.full_name ?? p.email})` : p.full_name ?? p.email}</option>)}
             </select>
           </div>}
-        </div>
-        <span className="muted" style={{ fontSize: 14 }}>Use the <strong>Timer</strong> {phone ? 'bar at the bottom of the screen' : 'at the bottom of the sidebar'} to track time live.</span>
-      </div>
+        </>} />
       {!self && <p className="ts-other" role="status">You’re entering hours for <strong>{whoName}</strong>. Rows and hours you add here go on their timesheet. <button type="button" className="linkbtn" onClick={() => setMe(profile!.id)}>Back to mine</button></p>}
       <div className="row between">
         <div className="row" style={{ ...(phone ? { width: '100%' } : {}), ...(locked ? { visibility: 'hidden' } : {}) }}>

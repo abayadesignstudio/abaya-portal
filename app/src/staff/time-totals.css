@@ -1,5 +1,5 @@
 /* Time totals */
-.tt{max-width:760px}
+.tt-page{max-width:760px}
 .tt-head h1{margin:0}
 .tt-back{font-weight:700;text-decoration:none;font-size:14px}
 .tt-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}

@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Card } from '../components/Page'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useLoad, must } from '../lib/useQuery'
@@ -30,17 +31,13 @@ export default function MyProjectsGantt({ me }: { me: string }) {
   const rows = useMemo(() => data.data?.rows ?? [], [data.data])
 
   return (
-    <section className="stack hm-gantt" aria-labelledby="hm-gantt-h" style={{ gap: 8, minWidth: 0 }}>
-      <div className="row between" style={{ padding: '0 4px' }}>
-        <h2 id="hm-gantt-h">My projects <span className="muted" style={{ fontWeight: 400 }}>· {rows.length}</span></h2>
-        <Link to="/projects" style={{ fontSize: 14, fontWeight: 700 }}>All projects ›</Link>
-      </div>
-      {data.error && <p className="err">{data.error}</p>}
-      {data.data && rows.length === 0 && <p className="muted card pad" style={{ margin: 0 }}><em>You aren’t on any active project yet. Projects show here once you’re on a project’s team or have hours assigned on one of its phases (project → Budget).</em></p>}
+    <Card id="hm-gantt" className="hm-gantt" flush title="My projects" meta={rows.length} actions={<Link to="/projects" className="link-more">All projects ›</Link>}>
+      {data.error && <p className="err" style={{ margin: 'var(--card-pad)' }}>{data.error}</p>}
+      {data.data && rows.length === 0 && <p className="muted" style={{ margin: 0, padding: 'var(--card-pad)' }}><em>You aren’t on any active project yet. Projects show here once you’re on a project’s team or have hours assigned on one of its phases (project → Budget).</em></p>}
       {rows.length > 0 && <ProjectsGantt rows={rows} feeUsed={data.data?.feeUsed ?? {}} onDates={async (id, d) => {
         const { error } = await supabase.from('phases').update(d).eq('id', id)
         if (!error) data.reload()
         return error?.message ?? null
       }} />}
-    </section>)
+    </Card>)
 }

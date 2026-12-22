@@ -4,6 +4,7 @@ import { supabase, SECTOR_COLOR } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import { KIND_LABEL, fmtDate } from '../lib/projectContent'
+import { PageHeader } from '../components/Page'
 
 type U = { id: string; kind: string; title: string | null; body: string | null; items: string[]; notify: string; visible_to_client: boolean; created_at: string; project_id: string
   projects: { number: string; name: string; sector: string | null; clients: { name: string } | null } | null }
@@ -43,7 +44,7 @@ export default function ClientUpdates() {
 
   return (
     <div className="stack">
-      <h1>Notifications</h1>
+      <PageHeader title="Notifications" />
       <p className="err" role="note" style={{ margin: 0 }}><strong>Emails are not connected yet.</strong> Everything below is recorded and shown in each client’s portal; the 6 PM summary and “send now” emails start once billing@abayadesignstudio.com is set up (day 5).</p>
       {err && <p className="err" role="alert">{err}</p>}{msg && <p className="ok" role="status">{msg}</p>}
       <section className="card pad row between" aria-label="Summary settings">

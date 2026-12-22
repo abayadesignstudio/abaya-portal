@@ -6,6 +6,7 @@ import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import { workload, fmt, AVAILABLE_HRS, yearFraction, isoDate, mondayOf } from './workload'
 import './home.css'
+import { PageHeader } from '../components/Page'
 
 type Person = { id: string; full_name: string | null; email: string; title: string | null; role: string; util_target: number | null; bill_rate: number | null; avatar_url: string | null }
 type Entry = { profile_id: string; project_id: string | null; work_date: string; minutes: number; billable: boolean }
@@ -25,8 +26,7 @@ export default function Employees() {
 
   return (
     <div className="stack">
-      <div><h1>Employees</h1>
-        <p className="muted" style={{ margin: '6px 0 0' }}>{year} · {Math.round(frac * 100)}% of the year gone · <em>{fmt(AVAILABLE_HRS)} available hours each (2,080 less 10 holidays and 10 PTO days)</em></p></div>
+      <PageHeader title="Employees" sub={<>{year} · {Math.round(frac * 100)}% of the year gone · {fmt(AVAILABLE_HRS)} available hours each (2,080 less 10 holidays and 10 PTO days)</>} />
       {people.error && <p className="err">{people.error}</p>}
       <section className="em-cards" aria-label="Hours and utilization">
         {(people.data ?? []).map((p) => {
@@ -58,9 +58,9 @@ function PersonCard({ p, w, canEdit, onSaved }: { p: Person; w: ReturnType<typeo
   return (
     <article className="card pad stack">
       <div className="row" style={{ gap: 12 }}>
-        <Avatar url={p.avatar_url} initials={ini} size={44} />
-        <div style={{ flex: 1 }}><h2 style={{ fontSize: 18 }}>{p.full_name || p.email}</h2><p className="muted" style={{ margin: '2px 0 0', fontSize: 14 }}>{p.title || (p.role === 'admin' ? 'Admin' : 'Staff')}{p.bill_rate ? ` · $${p.bill_rate}/hr` : ''}</p></div>
+        <div style={{ flex: 1 }}><h2>{p.full_name || p.email}</h2><p className="muted" style={{ margin: '2px 0 0', fontSize: 14 }}>{p.title || (p.role === 'admin' ? 'Admin' : 'Staff')}{p.bill_rate ? ` · $${p.bill_rate}/hr` : ''}</p></div>
         <div style={{ textAlign: 'right' }}><p className="num" style={{ margin: 0, fontSize: 22, fontWeight: 700 }}>{w.util ? w.util + '%' : '—'}</p><p className="muted" style={{ margin: 0, fontSize: 12 }}>utilization target</p></div>
+        <Avatar url={p.avatar_url} initials={ini} size={44} />
       </div>
       {edit ? (
         <div className="row" style={{ alignItems: 'flex-end' }}>

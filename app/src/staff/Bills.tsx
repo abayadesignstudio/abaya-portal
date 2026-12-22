@@ -5,6 +5,7 @@ import { supabase, money } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
 import './admin.css'
+import { PageHeader } from '../components/Page'
 
 export type Bill = { id: string; name: string; category: string; amount: number; due_on: string; paid_on: string | null; recurring_monthly: boolean; note: string | null }
 type Budget = { month: string; category: string; amount: number }
@@ -105,17 +106,16 @@ export default function Bills() {
   const diff = spent - budget
 
   return (
-    <div className="bills-page">
-    <div className="stack bills-main">
-      <div className="row between" style={{ alignItems: 'flex-end' }}>
-        <div><h1>Company bills</h1><p className="muted" style={{ margin: '6px 0 0' }}>Salaries, rent, utilities and subscriptions, against this month’s budget.</p></div>
-        <div className="row">
+    <>
+      <PageHeader title="Bills" sub="Company bills: salaries, rent, utilities and subscriptions, against this month’s budget."
+        actions={<>
           <button className="btn small secondary" aria-label="Previous month" onClick={() => setMonth(addMonths(month, -1))}>‹</button>
           <strong style={{ minWidth: 150, textAlign: 'center' }}>{monthLabel(month)}</strong>
           <button className="btn small secondary" aria-label="Next month" onClick={() => setMonth(addMonths(month, 1))}>›</button>
           {admin && <button className="btn" onClick={() => { setEditing(null); setAdding(!adding) }}>{adding ? 'Close' : 'Add bill'}</button>}
-        </div>
-      </div>
+        </>} />
+    <div className="bills-page">
+    <div className="stack bills-main">
       {!admin && <p className="muted" style={{ margin: 0 }}>Only admins can add or change bills.</p>}
       {(error || err) && <p className="err" role="alert">{error || err}</p>}
       {adding && admin && <AddBill month={month} me={profile!.id} onDone={() => { setAdding(false); reload() }} />}
@@ -192,6 +192,7 @@ export default function Bills() {
     </div>
     <YearlyNeed month={month} monthBills={bills} order={cats} colors={COLOR} />
     </div>
+    </>
   )
 }
 

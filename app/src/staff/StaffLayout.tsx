@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import Avatar from '../components/Avatar'
 import GearIcon from '../components/GearIcon'
 import { useEffect, useState } from 'react'
@@ -57,8 +57,13 @@ function usePhoneApp() {
   return { app: phone && !full, phone, setFullSite }
 }
 
+/** Pages that follow the desktop layout standard (styles.css "Layout standard"): capped width, one header and card scale.
+ *  Editors (agreement, proposal, invoice builder, website, a project's detail) keep their own full-width layouts. */
+const STANDARD = /^\/(projects|employees|proposals|invoices|bills|expenses|clients|notifications|client-portal|time|time\/totals|settings(\/[\w-]+)?|account|ask)?\/?$/
+
 export default function StaffLayout() {
   const { profile, signOut } = useAuth()
+  const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
   // desktop: collapse the sidebar to an icon rail (remembered on this computer)
   const [collapsed, setCollapsedRaw] = useState(() => { try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false } })
@@ -98,7 +103,7 @@ export default function StaffLayout() {
           </div>
         </div>
       </aside>
-      <main className="main"><Outlet /></main>
+      {STANDARD.test(pathname) ? <main className="main staff-main"><div className="page"><Outlet /></div></main> : <main className="main"><Outlet /></main>}
       <MobileTimer me={profile!.id} />
       <NoteLauncher me={profile!.id} />
       <AskLauncher />

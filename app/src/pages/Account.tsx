@@ -8,34 +8,47 @@ import PushToggle from '../components/PushToggle'
 import Avatar from '../components/Avatar'
 import { TwoFactorSection } from './TwoFactor'
 
-/** My account: photo, sign-in email, Google Calendar and password. Shown at the top of Settings (embedded) and at #/account. */
+/** My account: photo, sign-in email, Google Calendar and password. Settings shows these pieces in its own sections; #/account shows them all. */
 export default function Account({ embedded }: { embedded?: boolean }) {
-  const { profile, session } = useAuth()
-  const [done, setDone] = useState(false)
   return (
     <div className="stack" style={embedded ? undefined : { maxWidth: 640 }}>
       {!embedded && <h1>My account</h1>}
       <PhotoSection />
-      <section className="card pad stack" aria-labelledby="acc-h">
-        <h2 id="acc-h" style={{ margin: 0 }}>{profile?.full_name || 'Your account'}</h2>
-        <p className="muted" style={{ margin: 0 }}>Signed in as <strong>{session?.user.email}</strong>. You sign in with this email.</p>
-        <PushToggle />
-      </section>
+      <NameSection />
       <TwoFactorSection />
       <GoogleSection />
       <PersonalCalendars />
-      <section className="card pad stack" aria-labelledby="pw-h">
-        <h2 id="pw-h" style={{ margin: 0 }}>Password</h2>
-        <p className="muted" style={{ margin: 0 }}>Set a password to sign in with your email and password instead of waiting for an emailed link. You can change it here anytime; the email link still works if you forget it.</p>
-        {done && <p className="ok" role="status" style={{ margin: 0 }}>Password saved. Next time, sign in with your email and this password.</p>}
-        <PasswordForm onDone={() => setDone(true)} />
-      </section>
+      <PasswordSection />
     </div>
   )
 }
 
+/** Your name, the email you sign in with, and phone notifications. */
+export function NameSection() {
+  const { profile, session } = useAuth()
+  return (
+    <section className="card pad stack" aria-labelledby="acc-h">
+      <h2 id="acc-h" style={{ margin: 0 }}>{profile?.full_name || 'Your account'}</h2>
+      <p className="muted" style={{ margin: 0 }}>Signed in as <strong>{session?.user.email}</strong>. You sign in with this email.</p>
+      <PushToggle />
+    </section>
+  )
+}
+
+export function PasswordSection() {
+  const [done, setDone] = useState(false)
+  return (
+    <section className="card pad stack" aria-labelledby="pw-h">
+      <h2 id="pw-h" style={{ margin: 0 }}>Password</h2>
+      <p className="muted" style={{ margin: 0 }}>Set a password to sign in with your email and password instead of waiting for an emailed link. You can change it here anytime; the email link still works if you forget it.</p>
+      {done && <p className="ok" role="status" style={{ margin: 0 }}>Password saved. Next time, sign in with your email and this password.</p>}
+      <PasswordForm onDone={() => setDone(true)} />
+    </section>
+  )
+}
+
 /** Connect Google: my portal tasks go to Google Tasks, and my Google Calendar meetings show on the portal calendar. */
-function GoogleSection() {
+export function GoogleSection() {
   const loc = useLocation()
   const [conn, setConn] = useState<{ google_email: string | null; connected_at: string; gmail_enabled?: boolean; gmail_synced_at?: string | null } | null | undefined>(undefined)
   const [busy, setBusy] = useState(false)
@@ -90,7 +103,7 @@ function GoogleSection() {
 }
 
 /** Profile picture: cropped to a centered square and shrunk to 400px in the browser, stored in avatars/<my id>/. */
-function PhotoSection() {
+export function PhotoSection() {
   const { profile, refreshProfile } = useAuth()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null)

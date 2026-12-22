@@ -8,6 +8,7 @@ import ProjectsGantt, { Grip, type Reorder } from './ProjectsGantt'
 import './admin.css'
 import RowMenu from '../components/RowMenu'
 import DuplicateProject from './DuplicateProject'
+import { PageHeader } from '../components/Page'
 
 type Row = { id: string; number: string; name: string; status: string; category: string | null; categories: string[] | null; types?: string[] | null; sector: string | null; next_milestone: string | null
   clients: { name: string } | null; phases: { id: string; code: string; status: string; fee: number; start_date: string | null; end_date: string | null }[] }
@@ -138,7 +139,7 @@ export default function Projects() {
 
   return (
     <div className="stack">
-      <div className="row between"><h1>Projects</h1><button className="btn" onClick={() => setAdding(!adding)}>{adding ? 'Close' : '+ New project'}</button></div>
+      <PageHeader title="Projects" actions={<button className="btn" onClick={() => setAdding(!adding)}>{adding ? 'Close' : '+ New project'}</button>} />
       {adding && <NewProject onDone={() => { setAdding(false); reload() }} />}
       {dup && <DuplicateProject project={dup} onClose={() => setDup(null)} />}
       <div className="row between">

@@ -1,4 +1,5 @@
 import { AskChat, AskIcon } from '../staff/Ask'
+import { InPhoneApp } from '../lib/phoneApp'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { supabase, money, phaseLabel } from '../lib/supabase'
@@ -131,7 +132,7 @@ export default function MobileApp({ onFullSite }: { onFullSite: () => void }) {
       <main className="mapp-main">
         {/* the calendar stays loaded once opened, so coming back to it is instant */}
         {calSeen && <div hidden={!!detail || tab !== 'calendar'} style={showNativeCal ? { visibility: 'hidden' } : undefined}><CalendarScreen me={me} admin={profile!.role === 'admin'} native={nativeCal} /></div>}
-        {detail ? <div className="mapp-detail"><Outlet /></div>
+        {detail ? <div className="mapp-detail"><InPhoneApp.Provider value={true}><Outlet /></InPhoneApp.Provider></div>
           : tab === 'calendar' ? null
           : tab === 'time' ? (showNative ? <div aria-hidden="true" /> : <TimeScreen api={api} me={me} onEdit={(c) => setSheet({ edit: c })} />)
           : tab === 'expenses' ? <ExpensesScreen me={me} onOpen={(e) => setSheet({ expense: e })} />

@@ -90,6 +90,7 @@ function Gate() {
         <Route path="clients" element={<ContactsLibrary />} />
         <Route path="contacts" element={<Navigate to="/clients" replace />} />
         <Route path="settings" element={<Settings />} />
+        <Route path="settings/:section" element={<Settings />} />
         <Route path="site" element={<SiteEditor />} />
         <Route path="client-portal" element={<ClientPortal />} />
         <Route path="*" element={<Navigate to="/" />} />

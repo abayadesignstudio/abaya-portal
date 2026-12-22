@@ -1,3 +1,4 @@
+import { Card } from '../components/Page'
 import { Link } from 'react-router-dom'
 import { supabase, money } from '../lib/supabase'
 import { useLoad, must } from '../lib/useQuery'
@@ -29,8 +30,7 @@ export default function BillsPanel() {
   const monthName = now.toLocaleDateString('en-US', { month: 'long' })
 
   return (
-    <section className="card pad stack" aria-labelledby="hb-h">
-      <div className="row between"><h2 id="hb-h">Bills</h2><Link to="/bills" style={{ fontSize: 14, fontWeight: 700 }}>All bills ›</Link></div>
+    <Card id="hb" title="Bills" actions={<Link to="/bills" className="link-more">All bills ›</Link>}>
       {error && <p className="err">{error}</p>}
       <div className="row" style={{ gap: 16, alignItems: 'center', flexWrap: 'nowrap' }}>
         <svg width="132" height="132" viewBox="0 0 220 220" role="img" style={{ flex: 'none' }}
@@ -51,7 +51,7 @@ export default function BillsPanel() {
         </div>
       </div>
       <div>
-        <h3 style={{ margin: '4px 0 6px', fontSize: 14 }}>Coming due</h3>
+        <h3 style={{ margin: '0 0 6px' }}>Coming due</h3>
         {data && data.open.length === 0 && <p className="muted" style={{ margin: 0, fontSize: 14 }}><em>Nothing unpaid in the next 30 days.</em></p>}
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {[...(data?.open ?? [])].sort((a, b) => a.due_on.localeCompare(b.due_on)).map((b) => { const [label, cls] = statusOf(b); return (
@@ -65,6 +65,6 @@ export default function BillsPanel() {
             </li>) })}
         </ul>
       </div>
-    </section>
+    </Card>
   )
 }

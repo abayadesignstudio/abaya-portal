@@ -1,6 +1,11 @@
 import { reloadRates } from '../lib/roles'
 import { useEffect, useState } from 'react'
-import Account from '../pages/Account'
+import Account, { PhotoSection, NameSection, PasswordSection, GoogleSection } from '../pages/Account'
+import { useInPhoneApp } from '../lib/phoneApp'
+import PersonalCalendars from '../pages/PersonalCalendars'
+import { TwoFactorSection } from '../pages/TwoFactor'
+import { Link, Navigate, useParams } from 'react-router-dom'
+import { Card, PageHeader } from '../components/Page'
 import { supabase, money } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { useLoad, must } from '../lib/useQuery'
@@ -17,10 +22,28 @@ type FS = { consultant_multiplier: number; digest_time: string; digest_enabled: 
 type Person = { id: string; email: string; full_name: string | null; initials: string | null; title: string | null; role: 'admin' | 'staff' | 'client' | 'none'; util_target: number | null; bill_rate: number | null; rate_id?: string | null; color?: string | null }
 type Invite = { email: string; role: string; full_name: string | null; created_at: string }
 
+/** Settings sections, in menu order. Admin-only sections are left out of the menu for staff, as before. */
+const SECTIONS: { key: string; label: string; group: 'You' | 'Firm'; admin?: boolean }[] = [
+  { key: 'account', label: 'My account', group: 'You' },
+  { key: 'security', label: 'Security', group: 'You' },
+  { key: 'calendars', label: 'Calendars', group: 'You' },
+  { key: 'firm', label: 'Firm', group: 'Firm' },
+  { key: 'payments', label: 'Online payments', group: 'Firm', admin: true },
+  { key: 'invoice-templates', label: 'Invoice templates', group: 'Firm', admin: true },
+  { key: 'agreement-types', label: 'Agreement types', group: 'Firm', admin: true },
+  { key: 'rates', label: 'Billable rates', group: 'Firm', admin: true },
+  { key: 'people', label: 'People', group: 'Firm', admin: true },
+]
+
+/** Settings: a side menu of sections; the open one is in the URL (#/settings/firm) so links and Back work. */
 export default function Settings() {
   const { profile } = useAuth()
   const admin = profile?.role === 'admin'
-  return (
+  const { section } = useParams()
+  const phone = useInPhoneApp()
+  const list = SECTIONS.filter((s) => admin || !s.admin)
+  // the phone app keeps its one long page of settings
+  if (phone) return (
     <div className="stack">
       <h1>Settings</h1>
       <div className="set-grid">
@@ -41,6 +64,35 @@ export default function Settings() {
         </div>
       </div>
     </div>
+  )
+  const cur = list.find((s) => s.key === section)
+  if (!cur) return <Navigate to="/settings/account" replace />
+  return (
+    <>
+      <PageHeader title="Settings" />
+      <div className={'set-lay' + (cur.key === 'people' || cur.key === 'rates' ? ' wide' : '')}>
+        <nav className="set-nav" aria-label="Settings sections">
+          {(['You', 'Firm'] as const).map((g) => <div key={g}>
+            <h2>{g === 'You' ? 'Your profile' : 'Firm · set by admins'}</h2>
+            <ul>{list.filter((s) => s.group === g).map((s) => <li key={s.key}>
+              <Link to={'/settings/' + s.key} aria-current={s.key === cur.key ? 'page' : undefined}>{s.label}</Link></li>)}</ul>
+          </div>)}
+        </nav>
+        <div className="set-body">
+          {cur.key === 'account' && <><PhotoSection /><NameSection /><PasswordSection /></>}
+          {cur.key === 'security' && <TwoFactorSection />}
+          {cur.key === 'calendars' && <><GoogleSection /><PersonalCalendars /></>}
+          {cur.key === 'firm' && (admin ? <FirmSettings admin /> : <p className="card pad muted" style={{ margin: 0 }}>The firm details, online payments, billable rates and people are set by an admin.</p>)}
+          {admin && <>
+            {cur.key === 'payments' && <OnlinePayments />}
+            {cur.key === 'invoice-templates' && <InvoiceTemplates />}
+            {cur.key === 'agreement-types' && <AgreementTypes />}
+            {cur.key === 'rates' && <BillableRates />}
+            {cur.key === 'people' && <People me={profile!.id} />}
+          </>}
+        </div>
+      </div>
+    </>
   )
 }
 
@@ -104,21 +156,15 @@ function OnlinePayments() {
       .then((r) => r.json()).then(setSt).catch(() => setSt({ configured: false, webhook: false, mode: null }))
   }, [])
   const ready = st?.configured && st.webhook
+  const badge = st && <span className="status" style={{ color: '#fff', background: ready ? (st.mode === 'test' ? '#b54708' : '#0e7c66') : '#667085' }}>
+    {ready ? (st.mode === 'test' ? 'Connected · test mode' : 'Connected') : st.configured ? 'Almost there' : 'Not connected'}</span>
   return (
-    <section className="card pad stack" aria-labelledby="op-h">
-      <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
-        <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 10, background: '#635bff', color: '#fff', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', font: '700 22px Arial', flex: 'none' }}>S</span>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 id="op-h" style={{ margin: 0 }}>Online payments {st && <span className="status" style={{ marginLeft: 6, color: '#fff', background: ready ? (st.mode === 'test' ? '#b54708' : '#0e7c66') : '#667085', fontSize: 12, verticalAlign: 3 }}>
-            {ready ? (st.mode === 'test' ? 'Connected · test mode' : 'Connected') : st.configured ? 'Almost there' : 'Not connected'}</span>}</h2>
-          <p className="muted" style={{ margin: '4px 0 0' }}>Clients pay invoices by bank (ACH) or card through Stripe; card isn’t offered when its fee would top $500. Wire instructions are set below under Firm. Payments are recorded on the invoice automatically, and you get a notification. Each invoice’s payment options and fee pass-through are set in the invoice builder.</p>
-          {st && !ready && <p style={{ margin: '8px 0 0', fontSize: 14 }}>{st.configured
-            ? <>Stripe is connected, but the webhook isn’t: add <code>STRIPE_WEBHOOK_SECRET</code> so payments mark invoices paid.</>
-            : <>Add your Stripe keys to switch this on (steps in the “stripe-payments-setup” project doc). Until then, invoices show “Pay online — coming soon”.</>}</p>}
-        </div>
-        <a className="btn secondary small" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">View Dashboard</a>
-      </div>
-    </section>
+    <Card id="op" title="Online payments" meta={badge} actions={<a className="btn secondary small" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">View Stripe dashboard</a>}>
+      <p className="muted" style={{ margin: 0 }}>Clients pay invoices by bank (ACH) or card through Stripe; card isn’t offered when its fee would top $500. Wire instructions are set under Firm. Payments are recorded on the invoice automatically, and you get a notification. Each invoice’s payment options and fee pass-through are set in the invoice builder.</p>
+      {st && !ready && <p style={{ margin: 0, fontSize: 14 }}>{st.configured
+        ? <>Stripe is connected, but the webhook isn’t: add <code>STRIPE_WEBHOOK_SECRET</code> so payments mark invoices paid.</>
+        : <>Add your Stripe keys to switch this on (steps in the “stripe-payments-setup” project doc). Until then, invoices show “Pay online — coming soon”.</>}</p>}
+    </Card>
   )
 }
 
