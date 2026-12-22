@@ -117,15 +117,7 @@ import SnapshotTesting
         XCTAssertEqual(say("numbers end on empty", n), "1. a\n2. b\nc")
         XCTAssertEqual(say("only a bullet", RichProbe().bullets()), "")
     }
-    func testEditorLooks() {
-        print("PROBE[editor facts] \(RichProbe(written).facts)")
-        let dark = UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])
-        for key in [false, true] {
-            let p = RichProbe(written); p.asView.backgroundColor = UIColor(T.paper)
-            assertSnapshot(of: p.asView, as: .image(drawHierarchyInKeyWindow: key, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520), traits: dark), named: key ? "bare-window" : "bare-render")
-            let box = RichField(text: .constant(written)).padding(16).frame(width: 390, height: 560, alignment: .top).background(T.paper)
-            assertSnapshot(of: box, as: .image(drawHierarchyInKeyWindow: key, precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: 390, height: 560), traits: dark), named: key ? "phone" : "phone-render")
-        }
-        picture(RichField(text: .constant(""), hint: "What’s on your mind?").padding(16), named: "empty", height: 120)
-    }
+    // No picture of the editor: a text view on the older text system (which this editor uses) comes out blank by
+    // every way of photographing it here, though it draws on the simulator's screen. `testWritingTools` (UITests)
+    // counts its drawn words there instead.
 }

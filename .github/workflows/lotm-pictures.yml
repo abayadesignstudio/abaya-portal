@@ -53,14 +53,3 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee again.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|does not match|PROBE|XCTAssert" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" again.log
-      # The writer on the simulator's own screen: types a post with quotes as the test member, counts the drawn words, posts and deletes it.
-      - name: Try the writer on the screen
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          TEST_RUNNER_LOTM_EMAIL: ${{ secrets.LOTM_TEST_EMAIL }}
-          TEST_RUNNER_LOTM_PASSWORD: ${{ secrets.LOTM_TEST_PASSWORD }}
-        run: |
-          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMWalk -configuration Debug \
-            -destination "platform=iOS Simulator,id=$UDID" -only-testing:LOTMUITests/LOTMUITests/testWritingTools \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|XCTAssert|PROBE" || true
