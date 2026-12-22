@@ -15,6 +15,11 @@ settings:
     CODE_SIGN_STYLE: Automatic
 packages:
   # Pictures of the screens, compared on every build (test target only; nothing of it ships in the app).
+  # The post writer's editor (WordPress's Aztec, MPL 2.0, used unmodified): quotes and lists as real paragraphs.
+  # Pinned to one revision of its develop branch (Nov 26, 2026); the last tagged release (1.20.0) is from Feb 2025.
+  Aztec:
+    url: https://github.com/wordpress-mobile/AztecEditor-iOS
+    revision: a5bebb3388c8671cfeadffd5e4f6f445fa6aa744
   SnapshotTesting:
     url: https://github.com/pointfreeco/swift-snapshot-testing
     from: 1.18.0
@@ -80,6 +85,8 @@ targets:
           CODE_SIGN_IDENTITY: Apple Distribution
           PROVISIONING_PROFILE_SPECIFIER: LOTM CI App
     dependencies:
+      - package: Aztec
+        product: Aztec
       - target: LOTMShare
       - target: LOTMWidgets
       - target: LOTMNotify

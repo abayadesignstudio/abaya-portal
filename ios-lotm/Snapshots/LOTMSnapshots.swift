@@ -87,4 +87,38 @@ import SnapshotTesting
         .padding(20)
         picture(parts, named: "phone", height: 320)
     }
+
+    // MARK: the post writer's editor (RichField)
+
+    private let written = "Plain words to begin.\n▎ A quoted passage long enough to run on to a second and a third line of the box, so its rule can be seen beside every line.\n▎ A second quoted paragraph.\nWords between.\n• First item\n• Second item\n1. One\n2. Two\nClosing words #topic"
+
+    /// Words with marks go into the editor and come back the same.
+    func testEditorKeepsTheWords() {
+        XCTAssertEqual(RichProbe(written).marked, written)
+        XCTAssertEqual(RichProbe("One line").marked, "One line")
+        XCTAssertEqual(RichProbe("Above\n\nBelow").marked, "Above\n\nBelow", "A blank line between paragraphs was lost or doubled")
+        // a bullet or number typed tight against its words by the old box is read as a list item
+        XCTAssertEqual(RichProbe("•glued").marked, "• glued")
+    }
+    /// What Return, Delete and the tools do, written to the log as PROBE lines (and held to what was agreed).
+    func testEditorTyping() {
+        func say(_ name: String, _ p: RichProbe) -> String { let m = p.marked; print("PROBE[\(name)] \(m.debugDescription)"); return m }
+        let q = RichProbe().type("Intro\n").quote().type("First\n").type("Still\n")
+        XCTAssertEqual(say("quote carries", q), "Intro\n▎ First\n▎ Still\n▎ ")
+        q.type("\n")
+        XCTAssertEqual(say("return ends quote", q), "Intro\n▎ First\n▎ Still\n")
+        q.type("After")
+        XCTAssertEqual(say("words after quote", q), "Intro\n▎ First\n▎ Still\nAfter")
+        let b = RichProbe().bullets().type("one\n").type("two")
+        XCTAssertEqual(say("bullets carry", b), "• one\n• two")
+        b.home().delete()
+        XCTAssertEqual(say("delete at an item's start", b), "• one\ntwo", "Delete at the start of an item should take its bullet away whole")
+        let n = RichProbe().numbers().type("a\n").type("b\n").type("\n").type("c")
+        XCTAssertEqual(say("numbers end on empty", n), "1. a\n2. b\nc")
+        XCTAssertEqual(say("only a bullet", RichProbe().bullets()), "")
+    }
+    func testEditorLooks() {
+        let box = RichField(text: .constant(written)).padding(16)
+        picture(box, named: "phone", height: 560)
+    }
 }

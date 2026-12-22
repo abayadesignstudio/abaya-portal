@@ -345,8 +345,10 @@ final class LOTMUITests: XCTestCase {
         field.typeText("Closing words"); pause(0.4)
         app.buttons["Topic"].tap(); pause(0.6); field.typeText("tools"); pause(0.8)
         let v = field.value as? String ?? ""
-        XCTAssert(v.contains("▎ First quoted line\n▎ Still quoted\nWords between"), "The quote didn't carry on or end with Return (\(v.count) characters)")
-        XCTAssert(v.contains("\n▎ Second quote\nClosing words #tools"), "A second quote between words, or the # tool, didn't work (\(v.count) characters)")
+        // the editor draws a quote's rule and a list's marks itself: no typed mark is ever in the box
+        XCTAssertFalse(v.contains("▎") || v.contains("•"), "The writer shows a typed mark for a quote or a list")
+        XCTAssert(v.contains("First quoted line") && v.contains("Still quoted") && v.contains("Second quote"), "The quoted lines aren't in the box (\(v.count) characters)")
+        XCTAssert(v.contains("Closing words #tools"), "The # tool didn't put a space before itself (\(v.count) characters)")
         shot("writing-tools")
         app.buttons["compose-send"].tap()
         XCTAssert(field.waitForNonExistence(timeout: 30), "The writer didn't close after posting")

@@ -1,0 +1,244 @@
+import SwiftUI
+import UIKit
+import Aztec
+
+/// The post writer's text box: a real editor (WordPress's Aztec) in place of a plain box with typed marks.
+/// A quote is a property of its paragraph, so its rule runs down every line of it; a bullet or number is drawn
+/// beside its item and is not a character, so it cannot be typed over or half-deleted. Return carries a quote or a
+/// list on, Return on an empty one ends it, and Delete at the start of an item takes the item's mark away whole.
+///
+/// The rest of the writer still deals in plain words with a mark before each quoted or listed line ("▎ ", "• ",
+/// "1. "): drafts, the word count, `Publish.compose` and the website's draft list are unchanged. This box turns
+/// those words into the editor's paragraphs when it opens (`RichText.html`) and back as the member types
+/// (`RichText.marked`), so a mark is never on screen.
+struct RichField: UIViewRepresentable {
+    @Binding var text: String
+    var hint = ""
+    var size: CGFloat = 20
+    /// When set, the box takes the keyboard as this turns true and gives it up as it turns false.
+    var active: Bool? = nil
+    var onFocus: (Bool) -> Void = { _ in }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Aztec.TextView {
+        let tv = RichText.editor(size: size)
+        tv.delegate = context.coordinator
+        tv.accessibilityIdentifier = "compose-field"
+
+        let ph = UILabel()
+        ph.text = hint; ph.font = tv.defaultFont; ph.textColor = UIColor(T.muted); ph.numberOfLines = 1
+        ph.translatesAutoresizingMaskIntoConstraints = false; ph.isAccessibilityElement = false
+        tv.addSubview(ph)
+        NSLayoutConstraint.activate([ph.leadingAnchor.constraint(equalTo: tv.leadingAnchor), ph.topAnchor.constraint(equalTo: tv.topAnchor)])
+
+        let c = context.coordinator
+        c.view = tv; c.placeholder = ph
+        c.load(text)
+        c.listen()
+        c.wasActive = active
+        if active == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak tv] in if tv?.window != nil { tv?.becomeFirstResponder() } } }
+        return tv
+    }
+
+    func updateUIView(_ tv: Aztec.TextView, context: Context) {
+        let c = context.coordinator
+        c.parent = self
+        c.placeholder?.text = hint
+        // words changed from outside (a draft opened, a post split in two): show them. Our own copy coming back is not a change.
+        if text != c.sent { c.load(text) }
+        if active != c.wasActive {
+            c.wasActive = active
+            if active == true, !tv.isFirstResponder { DispatchQueue.main.async { tv.becomeFirstResponder() } }
+            if active == false, tv.isFirstResponder { DispatchQueue.main.async { tv.resignFirstResponder() } }
+        }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Aztec.TextView, context: Context) -> CGSize? {
+        guard let w = proposal.width, w.isFinite, w > 0 else { return nil }
+        let h = uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height
+        return CGSize(width: w, height: max(ceil(h), typeSize(size) * 1.5))
+    }
+
+    static func dismantleUIView(_ tv: Aztec.TextView, coordinator: Coordinator) { coordinator.stop() }
+
+    @MainActor final class Coordinator: NSObject, UITextViewDelegate {
+        var parent: RichField
+        weak var view: Aztec.TextView?
+        weak var placeholder: UILabel?
+        /// The words this box last handed out (or was last given): the same words coming back are not reloaded.
+        var sent: String?
+        var wasActive: Bool?
+        private var watching: [NSObjectProtocol] = []
+
+        init(_ p: RichField) { parent = p }
+
+        /// Show these words: each marked line becomes a quoted paragraph or a list item.
+        func load(_ marked: String) {
+            guard let tv = view else { return }
+            sent = marked
+            tv.setHTML(marked.isEmpty ? "" : RichText.html(marked))
+            placeholder?.isHidden = !tv.text.isEmpty
+            let end = tv.endOfDocument
+            tv.selectedTextRange = tv.textRange(from: end, to: end)
+            tv.invalidateIntrinsicContentSize()
+        }
+
+        /// Hand the words out (with their marks) if they have changed.
+        func push() {
+            guard let tv = view else { return }
+            let s = RichText.marked(tv)
+            if s != sent { sent = s; parent.text = s }
+        }
+
+        func listen() {
+            let nc = NotificationCenter.default
+            func on(_ n: Notification.Name, _ run: @escaping (Aztec.TextView, Notification) -> Void) {
+                watching.append(nc.addObserver(forName: n, object: nil, queue: .main) { [weak self] note in
+                    MainActor.assumeIsolated {                       // delivered on the main queue
+                        guard let self, let tv = self.view else { return }
+                        if n == .lotmFlushTyping { self.push(); return }
+                        guard tv.isFirstResponder else { return }
+                        run(tv, note); self.changed(tv)
+                    }
+                })
+            }
+            on(.lotmFlushTyping) { _, _ in }
+            on(.lotmQuote) { tv, _ in tv.toggleBlockquote(range: tv.selectedRange); Haptic.tap() }
+            on(.lotmList) { tv, n in
+                if (n.object as? String) == "number" { tv.toggleOrderedList(range: tv.selectedRange) } else { tv.toggleUnorderedList(range: tv.selectedRange) }
+                Haptic.tap()
+            }
+            on(.lotmInsert) { tv, n in
+                guard let s = n.object as? String else { return }
+                // a # starts a new word: never glued to the one before it
+                let at = tv.selectedRange.location, all = tv.text as NSString
+                let glued = s == "#" && at > 0 && at <= all.length && !(all.substring(with: NSRange(location: at - 1, length: 1)).first?.isWhitespace ?? true)
+                tv.insertText(glued ? " #" : s)
+            }
+            on(.lotmMention) { tv, n in
+                // a member chosen from the @ list: the name replaces what was typed after the @
+                guard let name = n.object as? String else { return }
+                let at = tv.selectedRange.location, all = tv.text as NSString
+                let before = all.substring(to: min(at, all.length)) as NSString
+                let a = before.range(of: "@", options: .backwards)
+                guard a.location != NSNotFound else { return }
+                tv.selectedRange = NSRange(location: a.location, length: at - a.location)
+                tv.insertText("@" + name + " ")
+            }
+        }
+        func stop() { watching.forEach(NotificationCenter.default.removeObserver); watching = [] }
+
+        private func changed(_ tv: Aztec.TextView) {
+            placeholder?.isHidden = !tv.text.isEmpty
+            tv.invalidateIntrinsicContentSize()
+            push()
+        }
+        func textViewDidChange(_ textView: UITextView) {
+            guard let tv = view else { return }
+            changed(tv)
+            // typing at the end: the writer keeps the last line above the keyboard
+            if tv.selectedRange.location >= (tv.text as NSString).length { NotificationCenter.default.post(name: .lotmTypedAtEnd, object: nil) }
+        }
+        func textViewDidBeginEditing(_ textView: UITextView) { WriteFocus.on = true; parent.onFocus(true) }
+        func textViewDidEndEditing(_ textView: UITextView) { WriteFocus.on = false; push(); parent.onFocus(false) }
+    }
+}
+
+/// The two forms of a post's words: lines with a mark before each quoted or listed one (what the app stores and
+/// posts from), and the editor's own paragraphs.
+enum RichText {
+    /// The editor as the writer shows it: the club's serif, cream ink, a cream rule beside a quote, no background.
+    @MainActor static func editor(size: CGFloat) -> Aztec.TextView {
+        let pt = typeSize(size)
+        let font = UIFont(name: "EBGaramond-Regular", size: pt) ?? UIFont.systemFont(ofSize: pt)
+        let para = Aztec.ParagraphStyle.default
+        para.lineSpacing = pt * 0.16
+        para.regularLineSpacing = pt * 0.16
+        para.blockquoteParagraphSpacing = 2
+        para.blockquoteParagraphSpacingBefore = 2
+        let tv = Aztec.TextView(defaultFont: font, defaultParagraphStyle: para, defaultMissingImage: UIImage())
+        let ink = UIColor(T.ink)
+        tv.backgroundColor = .clear
+        tv.textColor = ink
+        tv.tintColor = ink
+        tv.blockquoteBorderColors = [ink.withAlphaComponent(0.85)]
+        tv.blockquoteBackgroundColor = .clear
+        tv.blockquoteBorderWidth = 3
+        tv.isScrollEnabled = false                       // the page scrolls, not the box: it grows with the writing
+        tv.textContainerInset = .zero
+        tv.textContainer.lineFragmentPadding = 0
+        tv.autocapitalizationType = .sentences
+        tv.keyboardAppearance = .dark
+        tv.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return tv
+    }
+
+    private static func esc(_ s: Substring) -> String {
+        s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+    }
+    /// Marked lines as HTML for the editor. A bullet or number written tight against its words ("•word", as the old
+    /// box allowed) is still read as a list item.
+    static func html(_ marked: String) -> String {
+        var out = "", mode = ""
+        func close() { out += mode == "q" ? "</blockquote>" : mode == "ul" ? "</ul>" : mode == "ol" ? "</ol>" : ""; mode = "" }
+        for raw in marked.components(separatedBy: "\n") {
+            var t = Substring(raw), kind = ""
+            if t.hasPrefix("▎") { kind = "q"; t = t.dropFirst(); if t.hasPrefix(" ") { t = t.dropFirst() } }
+            else if t.hasPrefix("> ") { kind = "q"; t = t.dropFirst(2) }
+            else if t.hasPrefix("•") { kind = "ul"; t = t.dropFirst(); if t.hasPrefix(" ") { t = t.dropFirst() } }
+            else if let m = t.range(of: #"^\d{1,3}\. "#, options: .regularExpression) { kind = "ol"; t = t[m.upperBound...] }
+            if kind != mode { close(); out += kind == "q" ? "<blockquote>" : kind == "ul" ? "<ul>" : kind == "ol" ? "<ol>" : ""; mode = kind }
+            let words = esc(t)
+            out += kind == "ul" || kind == "ol" ? "<li>\(words)</li>" : "<p>\(words.isEmpty ? "<br>" : words)</p>"
+        }
+        close()
+        return out
+    }
+    /// The editor's paragraphs as marked lines.
+    @MainActor static func marked(_ tv: Aztec.TextView) -> String {
+        let all = tv.text as NSString
+        var lines: [String] = [], n = 0, i = 0
+        while i < all.length {
+            let r = all.paragraphRange(for: NSRange(location: i, length: 0))
+            var s = all.substring(with: r)
+            while let l = s.unicodeScalars.last, l == "\n" || l == "\r" || l == "\u{2029}" { s.unicodeScalars.removeLast() }
+            s = s.replacingOccurrences(of: "\u{FFFC}", with: "").replacingOccurrences(of: "\u{200B}", with: "")
+            // the editor reports the formats of the character before the place asked about: ask one past the paragraph's first
+            let f = tv.formattingIdentifiersAtIndex(r.location + 1)
+            let quote = f.contains(.blockquote), numbered = f.contains(.orderedlist), bullet = f.contains(.unorderedlist)
+            n = numbered ? n + 1 : 0
+            let parts = s == "\u{2028}" ? [""] : s.components(separatedBy: "\u{2028}")       // a soft line break inside a paragraph
+            for (k, p) in parts.enumerated() {
+                if quote { lines.append("▎ " + p) }
+                else if numbered { lines.append(k == 0 ? "\(n). " + p : p) }
+                else if bullet { lines.append(k == 0 ? "• " + p : p) }
+                else { lines.append(p) }
+            }
+            i = NSMaxRange(r)
+        }
+        if all.length > 0, let last = (all as String).unicodeScalars.last, last == "\n" || last == "\u{2029}" { lines.append("") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+#if DEBUG
+/// The editor driven without a screen, for the checks (Snapshots/LOTMSnapshots.swift): type, press Return or Delete,
+/// use a tool, and read back the marked words the writer would store.
+@MainActor final class RichProbe {
+    let view = RichText.editor(size: 20)
+    init(_ marked: String = "") { view.frame = CGRect(x: 0, y: 0, width: 340, height: 600); if !marked.isEmpty { view.setHTML(RichText.html(marked)) }; end() }
+    private func end() { let e = view.endOfDocument; view.selectedTextRange = view.textRange(from: e, to: e) }
+    @discardableResult func type(_ s: String) -> RichProbe { for ch in s { view.insertText(String(ch)) }; return self }
+    @discardableResult func delete(_ n: Int = 1) -> RichProbe { for _ in 0..<n { view.deleteBackward() }; return self }
+    @discardableResult func quote() -> RichProbe { view.toggleBlockquote(range: view.selectedRange); return self }
+    @discardableResult func bullets() -> RichProbe { view.toggleUnorderedList(range: view.selectedRange); return self }
+    @discardableResult func numbers() -> RichProbe { view.toggleOrderedList(range: view.selectedRange); return self }
+    /// Put the cursor at the start of the last paragraph.
+    @discardableResult func home() -> RichProbe {
+        let all = view.text as NSString, r = all.paragraphRange(for: NSRange(location: max(0, all.length - 1), length: 0))
+        view.selectedRange = NSRange(location: all.length == 0 ? 0 : r.location, length: 0); return self
+    }
+    var marked: String { RichText.marked(view) }
+}
+#endif

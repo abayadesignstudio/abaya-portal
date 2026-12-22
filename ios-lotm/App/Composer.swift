@@ -474,9 +474,9 @@ private struct PostRow: View {
                     Spacer()
                     if let remove { Button(action: remove) { Text("×").font(.sans(20)).foregroundStyle(C.muted).frame(width: 28, height: 28).hit44(28, 28) } }
                 }
-                // Apple's own text view: as the writing grows, the page keeps the cursor's line above the keyboard.
-                WriteField(text: $post.text, hint: index == 0 ? (m.quoting != nil ? "Add a comment" : "What’s on your mind?") : "Say more…", size: 20, active: focus == post.id,
-                           onFocus: { on in let id = post.id; DispatchQueue.main.async { if on { focus = id } else if focus == id { focus = nil } } }, qmark: "▎ ")
+                // A real editor (RichField, Aztec): quotes and lists are paragraphs, not typed marks. It grows with the writing.
+                RichField(text: $post.text, hint: index == 0 ? (m.quoting != nil ? "Add a comment" : "What’s on your mind?") : "Say more…", size: 20, active: focus == post.id,
+                          onFocus: { on in let id = post.id; DispatchQueue.main.async { if on { focus = id } else if focus == id { focus = nil } } })
                     .padding(.trailing, 14)      // room between the words and the edge of the screen
                 if index == 0 { extras }
                 if index == 0, let q = m.quoting { QuotedCard(q: q).padding(.top, 8) }

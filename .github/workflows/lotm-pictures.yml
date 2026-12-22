@@ -32,18 +32,10 @@ jobs:
           rm -rf Snapshots/__Snapshots__
           xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMPictures -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee pictures.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|recorded|BUILD" || true
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee pictures.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|recorded|BUILD|PROBE|XCTAssert" || true
           # recording counts as a failed test by design; what matters is that the pictures were written
           ls -la Snapshots/__Snapshots__/LOTMSnapshots/
           test "$(ls Snapshots/__Snapshots__/LOTMSnapshots/*.png | wc -l)" -ge 8
-      # Drawn a second time and compared: a screen that does not draw the same twice would fail builds at random.
-      - name: Check each screen draws the same again
-        run: |
-          set -o pipefail
-          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMPictures -configuration Debug \
-            -destination "platform=iOS Simulator,id=$UDID" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee again.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|does not match" || true
-          grep -q "\*\* TEST SUCCEEDED \*\*" again.log
       - name: Commit the pictures
         env: { BRANCH: "${{ inputs.branch }}" }
         run: |
@@ -53,3 +45,11 @@ jobs:
           git commit -m "LOTM: screen pictures recorded [skip ci]"
           if [ "$BRANCH" = "main" ]; then git pull --rebase origin main && git push origin HEAD:main
           else git push --force origin "HEAD:refs/heads/$BRANCH"; fi
+      # Drawn a second time and compared: a screen that does not draw the same twice would fail builds at random.
+      - name: Check each screen draws the same again
+        run: |
+          set -o pipefail
+          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMPictures -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee again.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|does not match|PROBE|XCTAssert" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" again.log
