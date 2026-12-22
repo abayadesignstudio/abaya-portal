@@ -69,7 +69,10 @@ final class LOTMUITests: XCTestCase {
             throw XCTSkip("No test member is set up (repository secrets LOTM_TEST_EMAIL and LOTM_TEST_PASSWORD)")
         }
         XCTAssert(signInEmail.waitForExistence(timeout: 30), "The sign-in screen never appeared"); shot("sign-in")
-        signInEmail.tap(); signInEmail.typeText(email)
+        signInEmail.tap()
+        // On a cold simulator the first tap can land before the keyboard is ready (build 218 failed here): tap again until the box has the cursor.
+        for _ in 0..<5 where (signInEmail.value(forKey: "hasKeyboardFocus") as? Bool) != true { pause(1); signInEmail.tap() }
+        signInEmail.typeText(email)
         let pass = app.secureTextFields["login-password"]
         XCTAssert(pass.waitForExistence(timeout: 5), "The sign-in screen has no password box")
         pass.tap(); pass.typeText(pw)
