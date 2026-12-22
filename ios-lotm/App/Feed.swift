@@ -833,25 +833,22 @@ struct PostCard: View {
         .padding(.top, 8)
     }
 
-    // Heart, reply, bookmark, paper airplane, share: spread evenly across the post, the first at its left edge and the
-    // last at its right (Joshua, Dec 21); each icon with its count right after it.
+    // As Threads: heart, reply, bookmark, paper airplane, share together at the left under the post, each icon with its
+    // count right after it. (Spread evenly across the post for one build, Dec 21; Joshua had them put back, Dec 22.)
     private var actions: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 8) {
             Button { Task { await m.like(p) } } label: {
                 HStack(spacing: 4) { HeartIcon(liked: p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
             .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
-            Spacer(minLength: 4)
             Button { m.open(p.id, true) } label: { HStack(spacing: 4) { GlyphView(n: "reply", s: 18, w: 1.8); if p.replies > 0 { Text("\(p.replies)") } } }
                 .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
-            Spacer(minLength: 4)
             Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                 .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-            Spacer(minLength: 4)
             Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8) }
                 .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
-            Spacer(minLength: 4)
             Button(action: more) { GlyphView(n: "share", s: 18, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+            Spacer(minLength: 0)
         }
         .padding(.top, 2).padding(.bottom, -4)
         .sheet(isPresented: $sending) { SendPostSheet(post: CPostRef(p)).presentationDetents([.medium, .large]).presentationBackground(T.paper) }
