@@ -130,9 +130,9 @@ export default function TimeTotals() {
         {rows.map((g) => {
           const isOpen = open === g.key
           return <li key={g.key}>
-            <button type="button" className="tt-row" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : g.key)}>
+            <button type="button" className="tt-item" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : g.key)}>
               {g.color && <i className="tt-dot" style={{ background: g.color }} />}
-              <span className="tt-name"><strong>{g.label}</strong>{g.sub && <small>{g.sub}</small>}</span>
+              <span className="tt-label"><strong>{g.label}</strong>{g.sub && <small>{g.sub}</small>}</span>
               <span className="tt-h"><b className="num">{h1(g.min)}</b><small>{total ? Math.round(g.min / total * 100) : 0}%</small></span>
               <span className="tt-chev" aria-hidden="true">{isOpen ? '⌃' : '⌄'}</span>
             </button>
