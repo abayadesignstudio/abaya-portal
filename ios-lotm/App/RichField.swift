@@ -15,6 +15,14 @@ struct RichField: UIViewRepresentable {
     @Binding var text: String
     var hint = ""
     var size: CGFloat = 20
+    var color: Color = T.ink
+    var italic = false
+    /// The box is never shorter than this.
+    var minHeight: CGFloat = 0
+    /// The mark the stored words carry before a quoted line: "▎ " in posts, "> " in notes.
+    var qmark = "▎ "
+    /// A number that takes the keyboard into the box each time it changes.
+    var focus = 0
     /// When set, the box takes the keyboard as this turns true and gives it up as it turns false.
     var active: Bool? = nil
     var onFocus: (Bool) -> Void = { _ in }
@@ -22,21 +30,21 @@ struct RichField: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> Aztec.TextView {
-        let tv = RichText.editor(size: size)
+        let tv = RichText.editor(size: size, color: UIColor(color), italic: italic)
         tv.delegate = context.coordinator
         tv.accessibilityIdentifier = "compose-field"
 
         let ph = UILabel()
-        ph.text = hint; ph.font = tv.defaultFont; ph.textColor = UIColor(T.muted); ph.numberOfLines = 1
+        ph.text = hint; ph.font = tv.defaultFont; ph.textColor = UIColor(T.muted); ph.numberOfLines = 0
         ph.translatesAutoresizingMaskIntoConstraints = false; ph.isAccessibilityElement = false
         tv.addSubview(ph)
-        NSLayoutConstraint.activate([ph.leadingAnchor.constraint(equalTo: tv.leadingAnchor), ph.topAnchor.constraint(equalTo: tv.topAnchor)])
+        NSLayoutConstraint.activate([ph.leadingAnchor.constraint(equalTo: tv.leadingAnchor), ph.topAnchor.constraint(equalTo: tv.topAnchor), ph.widthAnchor.constraint(lessThanOrEqualTo: tv.widthAnchor)])
 
         let c = context.coordinator
         c.view = tv; c.placeholder = ph
         c.load(text)
         c.listen()
-        c.wasActive = active
+        c.wasActive = active; c.wasFocus = focus
         if active == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak tv] in if tv?.window != nil { tv?.becomeFirstResponder() } } }
         return tv
     }
@@ -47,6 +55,7 @@ struct RichField: UIViewRepresentable {
         c.placeholder?.text = hint
         // words changed from outside (a draft opened, a post split in two): show them. Our own copy coming back is not a change.
         if text != c.sent { c.load(text) }
+        if focus != c.wasFocus { c.wasFocus = focus; if !tv.isFirstResponder { DispatchQueue.main.async { tv.becomeFirstResponder() } } }
         if active != c.wasActive {
             c.wasActive = active
             if active == true, !tv.isFirstResponder { DispatchQueue.main.async { tv.becomeFirstResponder() } }
@@ -60,7 +69,7 @@ struct RichField: UIViewRepresentable {
         #if DEBUG
         if NSClassFromString("XCTestCase") != nil { print("PROBE[box size] proposed \(proposal) fits \(h) frame \(uiView.frame) length \(uiView.textStorage.length)") }
         #endif
-        return CGSize(width: w, height: max(ceil(h), typeSize(size) * 1.5))
+        return CGSize(width: w, height: max(ceil(h), typeSize(size) * 1.5, minHeight))
     }
 
     static func dismantleUIView(_ tv: Aztec.TextView, coordinator: Coordinator) { coordinator.stop() }
@@ -72,6 +81,7 @@ struct RichField: UIViewRepresentable {
         /// The words this box last handed out (or was last given): the same words coming back are not reloaded.
         var sent: String?
         var wasActive: Bool?
+        var wasFocus = 0
         private var watching: [NSObjectProtocol] = []
 
         init(_ p: RichField) { parent = p }
@@ -90,7 +100,7 @@ struct RichField: UIViewRepresentable {
         /// Hand the words out (with their marks) if they have changed.
         func push() {
             guard let tv = view else { return }
-            let s = RichText.marked(tv)
+            let s = RichText.marked(tv, quote: parent.qmark)
             if s != sent { sent = s; parent.text = s }
         }
 
@@ -174,16 +184,16 @@ final class WriterView: Aztec.TextView {
 /// posts from), and the editor's own paragraphs.
 enum RichText {
     /// The editor as the writer shows it: the club's serif, cream ink, a cream rule beside a quote, no background.
-    @MainActor static func editor(size: CGFloat) -> Aztec.TextView {
+    @MainActor static func editor(size: CGFloat, color: UIColor = UIColor(T.ink), italic: Bool = false) -> Aztec.TextView {
         let pt = typeSize(size)
-        let font = UIFont(name: "EBGaramond-Regular", size: pt) ?? UIFont.systemFont(ofSize: pt)
+        let font = UIFont(name: italic ? "EBGaramond-Italic" : "EBGaramond-Regular", size: pt) ?? UIFont.systemFont(ofSize: pt)
         let para = Aztec.ParagraphStyle.default
         para.lineSpacing = pt * 0.16
         para.regularLineSpacing = pt * 0.16
         para.blockquoteParagraphSpacing = 2
         para.blockquoteParagraphSpacingBefore = 2
         let tv = WriterView(defaultFont: font, defaultParagraphStyle: para, defaultMissingImage: UIImage())
-        let ink = UIColor(T.ink)
+        let ink = color
         tv.backgroundColor = .clear
         tv.textColor = ink
         tv.tintColor = ink
@@ -229,7 +239,7 @@ enum RichText {
         return out
     }
     /// The editor's paragraphs as marked lines.
-    @MainActor static func marked(_ tv: Aztec.TextView) -> String {
+    @MainActor static func marked(_ tv: Aztec.TextView, quote mark: String = "▎ ") -> String {
         let all = tv.text as NSString
         var lines: [String] = [], n = 0, i = 0
         while i < all.length {
@@ -245,7 +255,7 @@ enum RichText {
             // an empty paragraph has nothing to mark (the editor also keeps a closing line after a list or quote)
             if s.isEmpty || s == "\u{2028}" { lines.append(""); i = NSMaxRange(r); if !numbered { n = 0 }; continue }
             for (k, p) in parts.enumerated() {
-                if quote { lines.append("▎ " + p) }
+                if quote { lines.append(mark + p) }
                 else if numbered { lines.append(k == 0 ? "\(n). " + p : p) }
                 else if bullet { lines.append(k == 0 ? "• " + p : p) }
                 else { lines.append(p) }
@@ -275,6 +285,7 @@ enum RichText {
         view.selectedRange = NSRange(location: all.length == 0 ? 0 : r.location, length: 0); return self
     }
     var marked: String { RichText.marked(view) }
+    var markedAsNote: String { RichText.marked(view, quote: "> ") }
     var asView: UIView { view }
     /// What the editor holds and how big it wants to be, for the log.
     var facts: String {

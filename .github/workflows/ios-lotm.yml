@@ -36,7 +36,7 @@ jobs:
           set -o pipefail
           xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMWalk -configuration Debug \
             -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/checks.xcresult" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|XCTAssert|skipped|failed|TREE" || true
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|XCTAssert|skipped|failed|TREE|PROBE" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" test.log
       # The screens, drawn with made-up data, against their kept pictures. Skipped until the first pictures are recorded.
       - name: Compare the screen pictures

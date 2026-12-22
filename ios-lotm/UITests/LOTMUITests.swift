@@ -253,6 +253,13 @@ final class LOTMUITests: XCTestCase {
         let edit = app.buttons["Edit"].firstMatch
         XCTAssert(edit.waitForExistence(timeout: 5), "An opened note has no Edit")
         edit.tap(); pause(1)
+        // the note's own editor (the same real editor as the post writer): it holds the words and draws them
+        let box = app.textViews.firstMatch
+        XCTAssert(box.waitForExistence(timeout: 5), "An opened note has no box to edit in")
+        XCTAssert((box.value as? String ?? "").contains(words), "The note's editor doesn't hold the note's words")
+        let ink = brightPixels(box)
+        print("PROBE[note ink] \(ink) bright pixels in \(box.frame.size)")
+        XCTAssertGreaterThan(ink, 800, "The note's words aren't drawn in its editor (\(ink) bright pixels)")
         let delete = app.buttons["Delete note"]
         scrollTo(delete)
         XCTAssert(delete.exists, "An opened note has no Delete")

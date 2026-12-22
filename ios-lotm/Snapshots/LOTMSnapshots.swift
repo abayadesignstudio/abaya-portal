@@ -99,6 +99,9 @@ import SnapshotTesting
         XCTAssertEqual(RichProbe("Above\n\nBelow").marked, "Above\n\nBelow", "A blank line between paragraphs was lost or doubled")
         // a bullet or number typed tight against its words by the old box is read as a list item
         XCTAssertEqual(RichProbe("•glued").marked, "• glued")
+        // a note keeps its own mark for a quoted line
+        let note = "A thought.\n> A quoted line.\n• An item"
+        XCTAssertEqual(RichProbe(note).markedAsNote, note)
     }
     /// What Return, Delete and the tools do, written to the log as PROBE lines (and held to what was agreed).
     func testEditorTyping() {

@@ -571,16 +571,16 @@ struct NoteEntry: View {
                             // a vocabulary word: the word, and under it what it means or the sentence it was met in
                             Text("THE WORD").font(.sans(11, .bold)).tracking(0.9).foregroundStyle(T.muted)
                             WriteField(text: $n.title, hint: "The word", size: 24, minHeight: 40, focus: tick).padding(.top, 6)
-                            WriteField(text: $n.body, hint: "What it means, or where you met it (optional)", size: 19, color: T.sub, minHeight: 60).padding(.top, 10)
+                            RichField(text: $n.body, hint: "What it means, or where you met it (optional)", size: 19, color: T.sub, minHeight: 60, qmark: "> ").padding(.top, 10)
                             Color.clear.frame(height: 1).id("typing")
                         } else if n.kind == "quote" {
                             Text("THE PASSAGE").font(.sans(11, .bold)).tracking(0.9).foregroundStyle(T.muted)
-                            WriteField(text: $n.quotation, hint: "Type or paste the passage", size: 20, italic: true, minHeight: 96, focus: tick)
+                            RichField(text: $n.quotation, hint: "Type or paste the passage", size: 20, italic: true, minHeight: 96, qmark: "> ", focus: tick)
                                 .padding(.leading, 12).overlay(alignment: .leading) { T.ink.frame(width: 3) }.padding(.top, 6)
-                            WriteField(text: $n.body, hint: "Your thought on it (optional)", size: 19, color: T.sub, minHeight: 44).padding(.top, 10)
+                            RichField(text: $n.body, hint: "Your thought on it (optional)", size: 19, color: T.sub, minHeight: 44, qmark: "> ").padding(.top, 10)
                             Color.clear.frame(height: 1).id("typing")
                         } else {
-                            WriteField(text: $n.body, hint: "What’s on your mind?", size: 20, minHeight: hasPictures ? 72 : 160, focus: tick)
+                            RichField(text: $n.body, hint: "What’s on your mind?", size: 20, minHeight: hasPictures ? 72 : 160, qmark: "> ", focus: tick)
                             Color.clear.frame(height: 1).id("typing")
                         }
                         if let u = n.firstLink { LinkCard(url: u).id(u).padding(.top, 10) }
