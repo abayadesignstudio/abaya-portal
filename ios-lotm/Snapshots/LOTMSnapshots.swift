@@ -35,10 +35,10 @@ import SnapshotTesting
     }
 
     /// One picture of a view on the app's paper, at an iPhone's or an iPad's width.
-    private func picture<V: View>(_ v: V, named: String, width: CGFloat = 390, height: CGFloat = 844, type: ContentSizeCategory = .large,
+    private func picture<V: View>(_ v: V, named: String, width: CGFloat = 390, height: CGFloat = 844, type: ContentSizeCategory = .large, keyWindow: Bool = true,
                                              file: StaticString = #filePath, test: String = #function, line: UInt = #line) {
         let framed = v.frame(width: width, height: height, alignment: .top).background(T.paper).environment(\.sizeCategory, type).preferredColorScheme(.dark)
-        assertSnapshot(of: framed, as: .image(drawHierarchyInKeyWindow: true /* as the screen draws: the other renderer adds marks that are not in the app */, precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: width, height: height),
+        assertSnapshot(of: framed, as: .image(drawHierarchyInKeyWindow: keyWindow /* true, as the screen draws: the other renderer adds marks that are not in the app */, precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: width, height: height),
                                               traits: UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])),
                        named: named, file: file, testName: test, line: line)
     }
@@ -118,11 +118,14 @@ import SnapshotTesting
         XCTAssertEqual(say("only a bullet", RichProbe().bullets()), "")
     }
     func testEditorLooks() {
+        // A text view of this kind draws its words in tiles, a moment after it is shown: the picture is taken by the
+        // renderer that draws them at once (not the key-window one the other pictures use).
         let probe = RichProbe(written)
-        print("PROBE[editor facts] \(probe.facts)")
-        assertSnapshot(of: probe.asView, as: .image(drawHierarchyInKeyWindow: true, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520),
-                                                    traits: UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])), named: "bare")
-        let box = RichField(text: .constant(written)).border(Color.red.opacity(0.4)).padding(16)
-        picture(box, named: "phone", height: 560)
+        probe.asView.backgroundColor = UIColor(T.paper)
+        let dark = UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])
+        assertSnapshot(of: probe.asView, as: .image(drawHierarchyInKeyWindow: false, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520), traits: dark), named: "bare")
+        assertSnapshot(of: probe.asView, as: .wait(for: 1.5, on: .image(drawHierarchyInKeyWindow: true, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520), traits: dark)), named: "bare-waited")
+        let box = RichField(text: .constant(written)).padding(16)
+        picture(box, named: "phone", height: 560, keyWindow: false)
     }
 }
