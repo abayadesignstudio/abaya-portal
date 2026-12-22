@@ -38,7 +38,7 @@ import SnapshotTesting
     private func picture<V: View>(_ v: V, named: String, width: CGFloat = 390, height: CGFloat = 844, type: ContentSizeCategory = .large,
                                              file: StaticString = #filePath, test: String = #function, line: UInt = #line) {
         let framed = v.frame(width: width, height: height, alignment: .top).background(T.paper).environment(\.sizeCategory, type).preferredColorScheme(.dark)
-        assertSnapshot(of: framed, as: .image(precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: width, height: height),
+        assertSnapshot(of: framed, as: .image(drawHierarchyInKeyWindow: true /* as the screen draws: the other renderer adds marks that are not in the app */, precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: width, height: height),
                                               traits: UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])),
                        named: named, file: file, testName: test, line: line)
     }
@@ -67,8 +67,8 @@ import SnapshotTesting
     func testPostCards() {
         picture(cards, named: "phone", height: 1500)
         picture(cards, named: "ipad", width: 820, height: 1300)
-        // the largest ordinary text size: does the writing grow, and does anything break?
-        picture(cards, named: "phone-large-type", height: 2000, type: .accessibilityLarge)
+        // A large-type picture was dropped on Dec 21: the app's type is a fixed size and does not follow the phone's
+        // Larger Text setting, so it was the same picture. Add one back (type: .accessibilityLarge) if that changes.
     }
     func testArticleCard() {
         let a = post("5", title: "An article with a title that runs on to a second line of the card", body: String(repeating: "Words of the article. ", count: 120), article: true, likes: 12, replies: 4)
