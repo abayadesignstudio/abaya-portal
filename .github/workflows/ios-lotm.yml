@@ -15,7 +15,7 @@ jobs:
   # The app's own checks in the simulator (ios-lotm/UITests). A failure here stops the build: nothing reaches TestFlight.
   test:
     runs-on: macos-15
-    timeout-minutes: 50
+    timeout-minutes: 65
     defaults: { run: { working-directory: ios-lotm } }
     env: { LOTM_TEAM_ID: "" }
     steps:
@@ -38,6 +38,16 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/checks.xcresult" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|XCTAssert|skipped|failed|TREE" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+      # The screens, drawn with made-up data, against their kept pictures. Skipped until the first pictures are recorded.
+      - name: Compare the screen pictures
+        if: ${{ !cancelled() }}
+        run: |
+          if ! ls Snapshots/__Snapshots__/LOTMSnapshots/*.png >/dev/null 2>&1; then echo "No pictures recorded yet: skipped"; exit 0; fi
+          set -o pipefail
+          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMPictures -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee pictures.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|XCTAssert|does not match|failed" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" pictures.log
       - name: Collect the results
         if: always()
         run: |

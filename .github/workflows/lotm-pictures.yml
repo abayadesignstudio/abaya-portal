@@ -1,0 +1,55 @@
+# Records the Life of the Mind app's screen pictures (ios-lotm/Snapshots/__Snapshots__) on a cloud Mac and commits them.
+# Run it by hand after a screen is changed on purpose: the app's build compares every screen with these pictures.
+# The pictures are drawn from made-up data only (the repository is public).
+name: "LOTM: record the screen pictures"
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch the pictures are committed to
+        default: main
+permissions: { contents: write }
+concurrency: { group: lotm-pictures, cancel-in-progress: true }
+jobs:
+  record:
+    runs-on: macos-15
+    timeout-minutes: 40
+    defaults: { run: { working-directory: ios-lotm } }
+    env: { LOTM_TEAM_ID: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with: { xcode-version: latest-stable }
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Pick a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9] Pro \(" | tail -1 | grep -oE "[0-9A-F-]{36}")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"; xcrun simctl boot "$UDID" || true
+      - name: Draw every screen afresh
+        env: { TEST_RUNNER_SNAPSHOT_TESTING_RECORD: all }
+        run: |
+          rm -rf Snapshots/__Snapshots__
+          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMPictures -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee pictures.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|recorded|BUILD" || true
+          # recording counts as a failed test by design; what matters is that the pictures were written
+          ls -la Snapshots/__Snapshots__/LOTMSnapshots/
+          test "$(ls Snapshots/__Snapshots__/LOTMSnapshots/*.png | wc -l)" -ge 8
+      # Drawn a second time and compared: a screen that does not draw the same twice would fail builds at random.
+      - name: Check each screen draws the same again
+        run: |
+          set -o pipefail
+          xcodebuild test -project LifeOfTheMind.xcodeproj -scheme LOTMPictures -configuration Debug \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee again.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|does not match" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" again.log
+      - name: Commit the pictures
+        env: { BRANCH: "${{ inputs.branch }}" }
+        run: |
+          git config user.name "lotm-pictures"; git config user.email "actions@users.noreply.github.com"
+          git add -A Snapshots/__Snapshots__
+          git diff --cached --quiet && { echo "No picture changed"; exit 0; }
+          git commit -m "LOTM: screen pictures recorded [skip ci]"
+          if [ "$BRANCH" = "main" ]; then git pull --rebase origin main && git push origin HEAD:main
+          else git push --force origin "HEAD:refs/heads/$BRANCH"; fi

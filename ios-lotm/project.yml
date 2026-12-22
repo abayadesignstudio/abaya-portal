@@ -13,7 +13,20 @@ settings:
     SWIFT_VERSION: "5.0"
     DEVELOPMENT_TEAM: ${LOTM_TEAM_ID}
     CODE_SIGN_STYLE: Automatic
+packages:
+  # Pictures of the screens, compared on every build (test target only; nothing of it ships in the app).
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    from: 1.18.0
 schemes:
+  LOTMPictures:
+    build:
+      targets:
+        LifeOfTheMind: all
+        LOTMSnapshots: [test]
+    test:
+      config: Debug
+      targets: [LOTMSnapshots]
   LOTMWalk:
     build:
       targets:
@@ -60,6 +73,8 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1,2"
       configs:
+        Debug:
+          ENABLE_TESTABILITY: YES
         Release:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: Apple Distribution
@@ -81,6 +96,22 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.lotmstudy.app.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: LifeOfTheMind
+  # The screens drawn with made-up data and compared with their kept pictures (Snapshots/__Snapshots__).
+  LOTMSnapshots:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Snapshots
+        excludes: ["__Snapshots__/**"]
+    dependencies:
+      - target: LifeOfTheMind
+      - package: SnapshotTesting
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.lotmstudy.app.snapshots
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/LifeOfTheMind.app/LifeOfTheMind
+        BUNDLE_LOADER: $(TEST_HOST)
   LOTMShare:
     type: app-extension
     platform: iOS
