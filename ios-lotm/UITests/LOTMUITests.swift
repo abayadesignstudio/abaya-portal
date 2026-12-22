@@ -197,7 +197,7 @@ final class LOTMUITests: XCTestCase {
     /// Waits out the Undo window, so the delete reaches the server.
     func settle() {
         let toast = app.descendants(matching: .any).matching(identifier: "feed-toast").firstMatch
-        _ = toast.waitForNonExistence(timeout: 12); pause(2)
+        _ = toast.waitForNonExistence(timeout: 18); pause(2)
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Couldn'")).firstMatch.exists, "An error showed after deleting")
     }
 
@@ -209,7 +209,7 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(card(words).waitForExistence(timeout: 30), "The new post never appeared"); shot("posted")
 
         deletePost(words)
-        // Undo lasts 5 seconds: look for it first, then check the post left the feed
+        // Undo lasts 10 seconds: look for it first, then check the post left the feed
         let undo = app.buttons["Undo"]
         XCTAssert(undo.waitForExistence(timeout: 4), "No Undo after deleting"); shot("undo-offered")
         XCTAssertFalse(card(words).exists, "Delete didn't take the post off the feed")
@@ -756,6 +756,15 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(x.waitForExistence(timeout: 5), "Tapping the photo didn't open it full screen"); pause(1); shot("photo-open")
         x.tap()
         XCTAssert(x.waitForNonExistence(timeout: 5), "The full-screen photo didn't close")
+        // Share under a post opens the phone's share sheet and never the post's menu, which holds Delete
+        // (Joshua lost a post on Dec 22: Share used to open that menu).
+        if share.exists, share.isHittable {
+            share.tap(); pause(2)
+            XCTAssertFalse(app.staticTexts["Pin for a week"].exists || app.buttons["Pin for a week"].exists || app.staticTexts["Delete"].exists || app.buttons["Delete"].exists,
+                           "Share opened the post's menu (with Delete) instead of the share sheet")
+            let close = app.buttons["Close"].firstMatch
+            if close.waitForExistence(timeout: 5) { close.tap() } else { app.swipeDown(velocity: .fast) }
+        }
     }
 
     /// The chat looks and behaves like Messages: a search field on the list; in a chat, the send arrow appears inside

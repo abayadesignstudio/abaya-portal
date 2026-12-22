@@ -465,8 +465,8 @@ struct FeedScreen: View {
         }
         .confirmationDialog(deleting.map { "\($0.userId == m.me ? "Delete" : "Remove") \(m.author($0)) post \(m.opening($0))?" } ?? "Delete this post?",
                             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
-            Button(deleting?.userId == m.me ? "Delete" : "Remove for everyone", role: .destructive) { if let p = deleting { Task { await m.delete(p) } } }
-        } message: { Text("You can undo for a few seconds, and restore it from Settings › Recently deleted for 30 days.") }
+            Button(deleting?.userId == m.me ? "Delete" : "Remove for everyone", role: .destructive) { if let p = deleting { Task { await m.delete(p, via: "feed: post menu > Delete > confirmed") } } }
+        } message: { Text("You can undo for 10 seconds, and restore it from Settings › Recently deleted for 30 days.") }
         .modifier(FeedToast(m: m))
         .environment(\.openURL, OpenURLAction { url in openInApp(url); return .handled })
         .preferredColorScheme(.dark)
@@ -847,7 +847,10 @@ struct PostCard: View {
                 .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
             Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8) }
                 .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
-            Button(action: more) { GlyphView(n: "share", s: 18, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
+            // Share opens the phone's share sheet for the post's link and nothing else. (Until Dec 22 it opened the post's
+            // menu, which holds Delete: Joshua lost a post that way.) The menu is the "…" at the top of the post only.
+            ShareLink(item: URL(string: "https://lotmstudy.org/next/#/post/\(p.id)")!) { GlyphView(n: "share", s: 18, w: 1.8) }
+                .buttonStyle(ActionStyle()).accessibilityLabel("Share")
             Spacer(minLength: 0)
         }
         .padding(.top, 2).padding(.bottom, -4)

@@ -314,7 +314,8 @@ final class FeedModel: ObservableObject {
     // MARK: actions (each flips at once; if the server refuses, it is put back and the member is told)
     func say(_ t: String, undo u: (@MainActor () -> Void)? = nil) {
         toast = t; undo = u
-        Task { @MainActor in try? await Task.sleep(nanoseconds: 5_000_000_000); if toast == t { toast = nil; undo = nil } }
+        // a message with Undo stays for the whole Undo window (10 seconds); a plain message for 5
+        Task { @MainActor in try? await Task.sleep(nanoseconds: u == nil ? 5_000_000_000 : Self.undoWindow); if toast == t { toast = nil; undo = nil } }
     }
     private static func signedOut() -> NSError { NSError(domain: "LOTM", code: 2, userInfo: [NSLocalizedDescriptionKey: "You’re signed out."]) }
     /// Sends a change; on failure runs `back` and says what failed.
@@ -386,9 +387,11 @@ final class FeedModel: ObservableObject {
     }
     func author(_ p: FPost) -> String { p.userId == me ? "your" : ((people[p.userId]?.name).flatMap { $0.isEmpty ? nil : $0 + "’s" } ?? "this member’s") }
 
-    /// The post leaves the feed at once and is deleted on the server only after the Undo window (5 seconds).
+    static let undoWindow: UInt64 = 10_000_000_000
+    /// The post leaves the feed at once and is deleted on the server only after the Undo window (10 seconds).
+    /// `via` names the control that asked; the server keeps it with the deleted copy (`deleted_asides.deleted_via`).
     /// The server keeps a copy for 30 days (Settings › Recently deleted). If the server refuses, the post comes back.
-    @MainActor func delete(_ p: FPost) async {
+    @MainActor func delete(_ p: FPost, via: String) async {
         let at = posts.firstIndex { $0.id == p.id } ?? 0, mine = p.userId == me
         withAnimation(.snappy) { posts.removeAll { $0.id == p.id } }
         let putBack: @MainActor () -> Void = { [weak self] in
@@ -396,11 +399,11 @@ final class FeedModel: ObservableObject {
             withAnimation(.snappy) { self.posts.insert(p, at: min(at, self.posts.count)) }
         }
         doomed[p.id] = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            try? await Task.sleep(nanoseconds: Self.undoWindow)
             guard !Task.isCancelled, let self else { return }
             do {
                 guard let a = await self.auth() else { throw Self.signedOut() }
-                let d = try await Supa(a: a).req("DELETE", "/rest/v1/asides?id=eq.\(p.id)", prefer: "return=representation")
+                let d = try await Supa(a: a).req("DELETE", "/rest/v1/asides?id=eq.\(p.id)", prefer: "return=representation", extra: ["X-LOTM-Via": via])
                 // A delete the database doesn't allow removes nothing and reports no error: check that a row went.
                 // (and that it is really still there: a post an earlier try already removed is gone, which is what was asked)
                 if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty,

@@ -106,19 +106,19 @@ final class SettingsModel: ObservableObject {
         await feed?.load(quiet: true)
     }
     /// Deletes rows and throws unless at least one actually went (a refused delete reports no error by itself).
-    private func deleteChecked(_ db: Supa, _ path: String) async throws {
-        let d = try await db.req("DELETE", path, prefer: "return=representation")
+    private func deleteChecked(_ db: Supa, _ path: String, via: String) async throws {
+        let d = try await db.req("DELETE", path, prefer: "return=representation", extra: ["X-LOTM-Via": via])
         if ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]] ?? []).isEmpty { throw db.err("The server didn’t allow it.") }
     }
     @MainActor fileprivate func deleteScheduled(_ d: Draft) async {
         guard let a = await feed?.auth() else { binError = "You’re signed out."; return }
-        do { try await deleteChecked(Supa(a: a), "/rest/v1/asides?id=eq.\(d.id)"); drafts.removeAll { $0.id == d.id }; await loadBin() }
+        do { try await deleteChecked(Supa(a: a), "/rest/v1/asides?id=eq.\(d.id)", via: "settings: scheduled post > Delete > confirmed"); drafts.removeAll { $0.id == d.id }; await loadBin() }
         catch { binError = "Couldn’t delete it: \(error.localizedDescription)" }
     }
     @MainActor fileprivate func resolve(_ r: Report, removePost: Bool) async {
         guard let a = await feed?.auth() else { binError = "You’re signed out."; return }; let db = Supa(a: a)
         do {
-            if removePost, let p = r.post { try await deleteChecked(db, "/rest/v1/asides?id=eq.\(p)") }
+            if removePost, let p = r.post { try await deleteChecked(db, "/rest/v1/asides?id=eq.\(p)", via: "settings: report > Remove post") }
             try await db.req("PATCH", "/rest/v1/reports?id=eq.\(r.id)", json: ["status": removePost ? "resolved" : "dismissed"])
             reports.removeAll { $0.id == r.id }
             if removePost { await feed?.load(quiet: true); await loadBin() }
