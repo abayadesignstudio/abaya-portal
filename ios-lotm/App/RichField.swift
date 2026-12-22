@@ -261,6 +261,16 @@ enum RichText {
     }
     var marked: String { RichText.marked(view) }
     var asView: UIView { view }
+    /// Controls for the picture tests: Apple's own text view with the same words, on the newer and the older text system,
+    /// and this editor allowed to scroll.
+    static func control(_ kind: String) -> UIView {
+        if kind == "aztec-scrolling" { let p = RichProbe("Plain words.\n▎ A quoted passage.\n• An item"); p.view.isScrollEnabled = true; p.view.backgroundColor = UIColor(T.paper); return p.view }
+        let tv = UITextView(frame: CGRect(x: 0, y: 0, width: 340, height: 200))
+        if kind == "apple-older" { _ = tv.layoutManager }
+        tv.isScrollEnabled = false; tv.backgroundColor = UIColor(T.paper); tv.textColor = UIColor(T.ink); tv.font = .systemFont(ofSize: 20)
+        tv.text = "Plain words in Apple's own text view.\nA second line."
+        return tv
+    }
     /// What the editor holds and how big it wants to be, for the log.
     var facts: String {
         let fit = view.sizeThatFits(CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude))

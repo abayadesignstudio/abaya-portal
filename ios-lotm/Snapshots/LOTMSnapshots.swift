@@ -125,6 +125,9 @@ import SnapshotTesting
         let dark = UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])
         assertSnapshot(of: probe.asView, as: .image(drawHierarchyInKeyWindow: false, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520), traits: dark), named: "bare")
         assertSnapshot(of: probe.asView, as: .wait(for: 1.5, on: .image(drawHierarchyInKeyWindow: true, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520), traits: dark)), named: "bare-waited")
+        for kind in ["apple-newer", "apple-older", "aztec-scrolling"] {
+            assertSnapshot(of: RichProbe.control(kind), as: .image(drawHierarchyInKeyWindow: false, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 340, height: 200), traits: dark), named: kind)
+        }
         let box = RichField(text: .constant(written)).padding(16)
         picture(box, named: "phone", height: 560, keyWindow: false)
     }
