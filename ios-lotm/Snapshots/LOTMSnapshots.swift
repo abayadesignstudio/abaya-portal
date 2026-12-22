@@ -119,7 +119,13 @@ import SnapshotTesting
     }
     func testEditorLooks() {
         print("PROBE[editor facts] \(RichProbe(written).facts)")
-        picture(RichField(text: .constant(written)).padding(16), named: "phone", height: 560)
+        let dark = UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])
+        for key in [false, true] {
+            let p = RichProbe(written); p.asView.backgroundColor = UIColor(T.paper)
+            assertSnapshot(of: p.asView, as: .image(drawHierarchyInKeyWindow: key, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520), traits: dark), named: key ? "bare-window" : "bare-render")
+            let box = RichField(text: .constant(written)).padding(16).frame(width: 390, height: 560, alignment: .top).background(T.paper)
+            assertSnapshot(of: box, as: .image(drawHierarchyInKeyWindow: key, precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: 390, height: 560), traits: dark), named: key ? "phone" : "phone-render")
+        }
         picture(RichField(text: .constant(""), hint: "What’s on your mind?").padding(16), named: "empty", height: 120)
     }
 }
