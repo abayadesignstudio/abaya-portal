@@ -2,10 +2,11 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { sendMail, frame, button, paras, esc, money, longDate, FUNCTIONS_URL } from './mail.ts'
 import { renderInvoicePdf, loadInvoicePdfData, fetchLogo, toBase64 } from './invoice-pdf.ts'
+import { agreementAttachment } from './agreement-pdf.ts'
 
 export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, mode: 'invoice' | 'reminder', actor: string | null) {
   const { data: inv, error } = await db.from('invoices')
-    .select('id, number, status, total, amount_paid, due_date, issue_date, view_token, email_subject, email_message, reminders_sent, projects(number, name), clients(name)')
+    .select('id, number, status, total, amount_paid, due_date, issue_date, view_token, email_subject, email_message, reminders_sent, agreement_mode, project_id, projects(number, name), clients(name)')
     .eq('id', invoiceId).maybeSingle()
   if (error) throw new Error(error.message)
   if (!inv) throw new Error('Invoice not found')
@@ -27,6 +28,7 @@ export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, m
   const logo = await fetchLogo(base)
   // PDFs attached in the invoice builder go out with the invoice itself (not with reminders), up to 10 MB in all
   const extra: { filename: string; content: string }[] = []
+  let agreementFiles = 0
   if (mode === 'invoice') {
     const { data: fl } = await db.from('invoice_files').select('name, path, size_bytes').eq('invoice_id', invoiceId).order('created_at')
     let room = 10 * 1024 * 1024
@@ -36,6 +38,21 @@ export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, m
       if (dl || !blob) { console.error('invoice attachment', f.name, dl?.message); continue }
       extra.push({ filename: /\.pdf$/i.test(f.name) ? f.name : `${f.name}.pdf`, content: toBase64(new Uint8Array(await blob.arrayBuffer())) })
       room -= f.size_bytes
+    }
+    // "Signed agreement: Attach the PDF to the email": the project's signed agreement(s), or the published one if none is signed yet.
+    // With the invoice only, not with reminders. A problem here never stops the email.
+    if (inv.agreement_mode === 'attach' && inv.project_id) {
+      const { data: ags } = await db.from('agreements').select('id, status').eq('project_id', inv.project_id).in('status', ['sent', 'signed']).order('created_at')
+      const signed = (ags ?? []).filter((a) => a.status === 'signed')
+      for (const a of signed.length ? signed : (ags ?? [])) {
+        try {
+          const f = await agreementAttachment(db, a.id)
+          if (!f) continue
+          if (f.bytes.length > room) { console.error('agreement attachment skipped (over 10 MB in all)', a.id); continue }
+          extra.push({ filename: f.filename, content: toBase64(f.bytes) }); agreementFiles++
+          room -= f.bytes.length
+        } catch (e) { console.error('agreement pdf', a.id, e) }
+      }
     }
   }
   const sent: string[] = []
@@ -48,7 +65,7 @@ export async function sendInvoiceEmails(db: SupabaseClient, invoiceId: string, m
 <div style="font-size:30px;font-weight:700;margin:6px 0 2px">${money(due)}</div>
 <div style="color:#5f6368">${inv.due_date ? `Due ${longDate(inv.due_date)}` : 'Due on receipt'}</div>
 ${button(link, 'View & pay invoice')}</div>`
-    const html = frame(`${intro}${card}<p style="margin:0;font-size:13px;color:#5f6368">The invoice is attached as a PDF. Questions? Reply to this email.</p>`, pixel)
+    const html = frame(`${intro}${card}<p style="margin:0;font-size:13px;color:#5f6368">The invoice is attached as a PDF${agreementFiles ? `, with the ${agreementFiles > 1 ? 'agreements' : 'agreement'}` : ''}. Questions? Reply to this email.</p>`, pixel)
     const text = `${mode === 'reminder' ? 'Reminder: ' : ''}Invoice ${inv.number} for ${project?.name ?? ''}\nAmount due: ${money(due)}\n${inv.due_date ? `Due ${longDate(inv.due_date)}\n` : ''}View and pay: ${link}\n`
     try {
       // the invoice as a PDF, with this recipient's own link inside (a PDF problem never stops the email)
