@@ -833,21 +833,25 @@ struct PostCard: View {
         .padding(.top, 8)
     }
 
-    // As Threads: heart, reply, bookmark, share together at the left, each icon with its count right after it.
+    // Heart, reply, bookmark, paper airplane, share: spread evenly across the post, the first at its left edge and the
+    // last at its right (Joshua, Dec 21); each icon with its count right after it.
     private var actions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             Button { Task { await m.like(p) } } label: {
-                HStack(spacing: 4) { GlyphView(n: "heart", s: 18, w: 1.8, fill: p.liked).symbolPop(p.liked); if p.likes > 0 { Text("\(p.likes)") } }
+                HStack(spacing: 4) { HeartIcon(liked: p.liked); if p.likes > 0 { Text("\(p.likes)") } }
             }
             .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
+            Spacer(minLength: 4)
             Button { m.open(p.id, true) } label: { HStack(spacing: 4) { GlyphView(n: "reply", s: 18, w: 1.8); if p.replies > 0 { Text("\(p.replies)") } } }
                 .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
+            Spacer(minLength: 4)
             Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                 .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
+            Spacer(minLength: 4)
             Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8) }
                 .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
+            Spacer(minLength: 4)
             Button(action: more) { GlyphView(n: "share", s: 18, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")
-            Spacer(minLength: 0)
         }
         .padding(.top, 2).padding(.bottom, -4)
         .sheet(isPresented: $sending) { SendPostSheet(post: CPostRef(p)).presentationDetents([.medium, .large]).presentationBackground(T.paper) }
@@ -874,6 +878,55 @@ private struct Pop: ViewModifier {
     }
 }
 extension View { func symbolPop(_ on: Bool) -> some View { modifier(Pop(on: on)) } }
+
+/// The heart under a post. Liked: it jumps. The like taken back: the red heart breaks in two along a jagged line and the
+/// halves fall away, leaving the outline. Only the icon moves; its pill holds still. Still with Reduce Motion.
+struct HeartIcon: View {
+    let liked: Bool
+    var s: CGFloat = 18
+    @State private var jumped = 0
+    @State private var broke = 0
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    private struct Jump { var y: CGFloat = 0; var scale: CGFloat = 1 }
+    private struct Break { var apart: CGFloat = 0; var opacity: Double = 0 }
+    var body: some View {
+        GlyphView(n: "heart", s: s, w: 1.8, fill: liked)
+            .keyframeAnimator(initialValue: Jump(), trigger: jumped) { v, j in v.scaleEffect(j.scale).offset(y: j.y) } keyframes: { _ in
+                KeyframeTrack(\.y) { SpringKeyframe(-10, duration: 0.16); SpringKeyframe(0, duration: 0.2); SpringKeyframe(-3, duration: 0.1); SpringKeyframe(0, duration: 0.14) }
+                KeyframeTrack(\.scale) { SpringKeyframe(1.3, duration: 0.16); SpringKeyframe(0.94, duration: 0.2); SpringKeyframe(1, duration: 0.24) }
+            }
+            .overlay { half(left: true) }
+            .overlay { half(left: false) }
+            .onChange(of: liked) { _, now in
+                guard !reduce else { return }
+                if now { jumped += 1 } else { broke += 1 }
+            }
+    }
+    private func half(left: Bool) -> some View {
+        let d: CGFloat = left ? -1 : 1
+        return GlyphView(n: "heart", s: s, w: 1.8, fill: true).foregroundStyle(T.like)
+            .mask { HeartHalf(left: left) }
+            .keyframeAnimator(initialValue: Break(), trigger: broke) { v, b in
+                v.rotationEffect(.degrees(Double(d * 24 * b.apart)), anchor: .bottom).offset(x: d * 5 * b.apart, y: 9 * b.apart * b.apart).opacity(b.opacity)
+            } keyframes: { _ in
+                KeyframeTrack(\.apart) { CubicKeyframe(0.25, duration: 0.14); CubicKeyframe(1, duration: 0.4) }
+                KeyframeTrack(\.opacity) { LinearKeyframe(1, duration: 0.01); LinearKeyframe(1, duration: 0.25); LinearKeyframe(0, duration: 0.28) }
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+/// One side of a heart split down a jagged line (drawn on the icons' 24-unit square).
+private struct HeartHalf: Shape {
+    let left: Bool
+    func path(in r: CGRect) -> Path {
+        let k = r.width / 24, crack: [CGPoint] = [.init(x: 12, y: -4), .init(x: 12, y: 6), .init(x: 9.5, y: 10), .init(x: 13.5, y: 13.5), .init(x: 10.5, y: 17), .init(x: 12, y: 28)]
+        var p = Path()
+        p.move(to: CGPoint(x: (left ? -8 : 32) * k, y: -4 * k))
+        for c in crack { p.addLine(to: CGPoint(x: c.x * k, y: c.y * k)) }
+        p.addLine(to: CGPoint(x: (left ? -8 : 32) * k, y: 28 * k)); p.closeSubpath()
+        return p
+    }
+}
 
 // MARK: - Pieces inside a post
 

@@ -673,7 +673,7 @@ final class LOTMUITests: XCTestCase {
         deletePost(words); settle()
     }
 
-    /// A post card shows the date and time (not "5h") and no category; the buttons sit together at the left in Threads'
+    /// A post card shows the date and time (not "5h") and no category; the buttons spread evenly across the post, in Threads'
     /// order; a photo keeps its shape, at most 420 pt tall, and opens full screen when tapped and closes again.
     func testPostLooks() throws {
         try signedIn()
@@ -687,7 +687,12 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(like.exists && share.exists, "The post's buttons are missing")
         let reply = c.buttons["Reply"].firstMatch
         XCTAssert(like.frame.minX < reply.frame.minX && reply.frame.minX < share.frame.minX, "The buttons aren't in the order heart, reply, …, share")
-        XCTAssertLessThan(share.frame.maxX - c.frame.minX, c.frame.width * 0.75, "The buttons aren't together at the left (as Threads): \(share.frame) in \(c.frame)")
+        // spread evenly across the post (Joshua, Dec 21): the heart at the left edge, Share at the right, equal gaps between the five
+        XCTAssertLessThan(like.frame.minX - c.frame.minX, c.frame.width * 0.15, "The heart isn't at the post's left edge: \(like.frame) in \(c.frame)")
+        XCTAssertLessThan(c.frame.maxX - share.frame.maxX, c.frame.width * 0.15, "Share isn't at the post's right edge: \(share.frame) in \(c.frame)")
+        let row = [like, reply, c.buttons.matching(NSPredicate(format: "label == 'Save' OR label == 'Saved'")).firstMatch, c.buttons["post-send"].firstMatch, share].map(\.frame)
+        let gaps = zip(row, row.dropFirst()).map { $1.minX - $0.maxX }
+        XCTAssertLessThan((gaps.max() ?? 0) - (gaps.min() ?? 0), 3, "The gaps between the post's buttons aren't equal: \(gaps)")
         XCTAssertGreaterThanOrEqual(like.frame.height, 34, "The heart's button is too small: \(like.frame)")
         XCTAssertLessThan(abs(like.frame.width - like.frame.height), 3, "The heart isn't in its own circle: \(like.frame)")
         // the paper airplane: between the bookmark and Share; it opens Send in chat (the test member has no chat key,
