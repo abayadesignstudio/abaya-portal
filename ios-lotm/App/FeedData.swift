@@ -15,6 +15,8 @@ struct FPost: Identifiable, Codable {
     var tags: [String] = [], thumb: URL? = nil
     /// The exact time it was posted, as the database wrote it: where the next page starts.
     var stamp: String? = nil
+    /// The post as written (stored form), when it has one: drawn by `Written`. Older posts have none and draw from `body`.
+    var written: [RichText.Block]? = nil
     var showTitle: Bool {
         if article { return !title.isEmpty }
         let n = { (t: String) in t.replacingOccurrences(of: quoteMark, with: "").lowercased().replacingOccurrences(of: #"[…\.\s"“”'‘’,:;!?-]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
@@ -211,7 +213,8 @@ final class FeedModel: ObservableObject {
                      quoteId: q?["id"] as? String, quoteUser: q?["user_id"] as? String,
                      quoteText: q.map { (($0["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? ($0["title"] as? String ?? "") },
                      poll: poll, book: book, tags: r["tags"] as? [String] ?? [],
-                     thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)), stamp: r["created_at"] as? String)
+                     thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)), stamp: r["created_at"] as? String,
+                     written: article ? nil : RichText.blocks(stored: r["body_html"] as? String))
     }
 
     // MARK: live updates (Live.swift): changes are gathered for a moment, then fetched in one call

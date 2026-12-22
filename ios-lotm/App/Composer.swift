@@ -799,21 +799,16 @@ enum Publish {
     /// The writer's words as a post: lines that begin "▎" are quoted passages, wherever they sit and however many.
     /// Each runs of quoted lines becomes a <blockquote> in the HTML (where every screen reads quotes from) and is set in
     /// curly quotes in the plain text.
+    /// The post as it is stored: exactly the paragraphs the writer held (`RichText.stored`), and its plain words.
+    /// Nothing is rewritten on the way (until Dec 22 this step dropped empty lines and rebuilt the quotes).
     static func compose(_ t: String) -> (body: String, html: String) {
-        var blocks: [(q: Bool, lines: [String])] = [], open = false
-        for line in t.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
-            let q = line.hasPrefix("▎")
-            let words = q ? String(line.dropFirst().drop { $0 == " " }) : line
-            if !q && words.trimmingCharacters(in: .whitespaces).isEmpty { open = false; continue }
-            if open, let last = blocks.last, last.q == q { blocks[blocks.count - 1].lines.append(words) } else { blocks.append((q, [words])); open = true }
-        }
-        let parts = blocks.map { (q: $0.q, text: $0.lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)) }.filter { !$0.text.isEmpty }
-        let body = parts.map { $0.q ? "\u{201C}\($0.text)\u{201D}" : $0.text }.joined(separator: "\n\n")
-        let markup = parts.map { $0.q ? "<blockquote>\(html($0.text))</blockquote>" : html($0.text) }.joined()
-        return (body, markup)
+        let blocks = RichText.blocks(marked: t)
+        return (RichText.plain(blocks), RichText.stored(blocks))
     }
-    /// A saved post or draft back in the writer: its quoted passages as "▎ " lines where they stood.
+    /// A saved post or draft back in the writer, as it was written. A post from before the one stored form is read the
+    /// old way: its quoted passages as "▎ " lines where they stood.
     static func editorText(_ body: String, html: String?) -> String {
+        if let blocks = RichText.blocks(stored: html) { return RichText.marked(blocks) }
         let marked = quoteMarked(body.trimmingCharacters(in: .whitespacesAndNewlines), html)
         guard marked.contains(quoteMark) else { return marked }
         return marked.components(separatedBy: "\n\n").map { p in

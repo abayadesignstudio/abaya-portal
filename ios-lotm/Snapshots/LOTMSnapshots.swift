@@ -79,6 +79,31 @@ import SnapshotTesting
         let body = "Plain words to begin.\n\n\u{E000}A quoted passage long enough to run on to a second and a third line of the card, so its line can be seen beside every line of it.\n\nWords between.\n\n• First item\n• Second item, long enough to wrap on to another line so the hanging can be seen\n1. One\n2. Two\n\nClosing words."
         picture(PostCard(p: post("6", body: body), m: feed, web: web) {}.padding(.top, 10), named: "phone", height: 640)
     }
+    /// One form: what the writer holds is what is stored, and what is stored comes back as it was written.
+    func testOneFormRoundTrip() {
+        let typed = "Plain words.\nA second line, straight after.\n\nAfter an empty line.\n▎ A quoted paragraph.\n▎ \n▎ The quote goes on after an empty quoted line.\nWords between <b> & \"marks\".\n• one\n• two\n1. first\n2. second\n\n\nAfter two empty lines #topic @someone"
+        let blocks = RichText.blocks(marked: typed)
+        let stored = RichText.stored(blocks)
+        XCTAssert(stored.hasPrefix(RichText.storedMark))
+        XCTAssertEqual(RichText.blocks(stored: stored), blocks, "The stored post doesn't read back as the blocks it was made from")
+        XCTAssertEqual(RichText.marked(RichText.blocks(stored: stored) ?? []), typed, "A stored post doesn't come back to the writer as it was typed")
+        // through the publish step and back, as Edit does
+        let made = Publish.compose(typed)
+        XCTAssertEqual(Publish.editorText(made.body, html: made.html), typed, "Publishing and reopening changed the words")
+        XCTAssertFalse(made.html.contains("\u{201C}"), "The publish step added quotation marks to the stored post")
+        // and through the editor itself: load what was stored, read it back
+        XCTAssertEqual(RichProbe(RichText.marked(RichText.blocks(stored: made.html) ?? [])).marked, typed, "The editor changed a stored post on opening it")
+        // an older post (not in the stored form) is left to the old reading
+        XCTAssertNil(RichText.blocks(stored: "<p>An older post</p><blockquote>Quoted</blockquote>"))
+        XCTAssertNil(RichText.blocks(stored: nil))
+        print("PROBE[stored] \(stored)")
+    }
+    /// A stored post as the feed draws it: the same blocks the writer held.
+    func testWrittenFromStored() {
+        var p = post("7", body: "ignored when the stored form is there")
+        p.written = RichText.blocks(marked: "Plain words to begin.\nA second line, straight after.\n\nAfter an empty line.\n▎ A quoted paragraph, long enough to run on to a second line so the line beside it can be seen.\n▎ A second quoted paragraph under the same line.\nWords between.\n• First item\n• Second item\n1. One\n2. Two\nClosing words.")
+        picture(PostCard(p: p, m: feed, web: web) {}.padding(.top, 10), named: "phone", height: 760)
+    }
     func testLoading() {
         picture(VStack(spacing: 0) { PostSkeleton(); PostSkeleton(lines: [1, 0.7]); ListSkeleton(rows: 3) }.padding(.top, 10), named: "phone", height: 620)
     }

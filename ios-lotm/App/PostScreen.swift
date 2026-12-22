@@ -98,6 +98,7 @@ struct NPost: Identifiable {
     let id: String, userId: String
     var title: String, body: String, photos: [URL], link: URL?, created: Date, edited: Bool, views: Int
     var allowReplies: Bool, likes = 0, liked = false, tags: [String] = [], quoted: NQuote? = nil, quoteId: String?, saved = false
+    var written: [RichText.Block]? = nil
     var showTitle: Bool {
         let n = { (t: String) in t.replacingOccurrences(of: quoteMark, with: "").lowercased().replacingOccurrences(of: #"[…\.\s"“”'‘’,:;!?-]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
         let t = n(title); return !t.isEmpty && t != "voice note" && t != "photo" && !n(body).hasPrefix(t)
@@ -160,7 +161,7 @@ final class PostModel: ObservableObject {
         return NPost(id: r["id"] as? String ?? "", userId: r["user_id"] as? String ?? "", title: r["title"] as? String ?? "", body: quoteMarked(body, r["body_html"] as? String),
                      photos: photos, link: photos.isEmpty ? link : nil, created: parseDate(r["created_at"]), edited: r["edited_at"] as? String != nil,
                      views: r["view_count"] as? Int ?? 0, allowReplies: (r["allow_comments"] as? Bool ?? true) && (r["reply_policy"] as? String) != "none",
-                     quoteId: r["quote_of_id"] as? String)
+                     quoteId: r["quote_of_id"] as? String, written: RichText.blocks(stored: r["body_html"] as? String))
     }
     private func firstLink(_ t: String) -> URL? {
         let d = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
@@ -465,7 +466,8 @@ private struct PostBody: View {
                 }
                 if p.showTitle { Text(p.title).font(.serif(19 * z, .bold)).foregroundStyle(T.ink).fixedSize(horizontal: false, vertical: true).padding(.top, 12 * z) }
             }
-            if !p.body.isEmpty { Paras(text: p.body, size: 18.5 * z, leading: 1.3, gap: 5 * z, weight: .medium).padding(.top, 8 * z) }
+            if let w = p.written, !w.isEmpty { Written(blocks: w, size: 18.5 * z, leading: 1.3, weight: .medium).padding(.top, 8 * z) }
+            else if !p.body.isEmpty { Paras(text: p.body, size: 18.5 * z, leading: 1.3, gap: 5 * z, weight: .medium).padding(.top, 8 * z) }
             if !p.photos.isEmpty { PhotoRow(urls: p.photos).padding(.top, 10 * z) }
             if let q = p.quoted {
                 Button { m.id = q.id; m.post = nil; m.parts = []; m.replies = []; Task { _ = await m.load() } } label: {

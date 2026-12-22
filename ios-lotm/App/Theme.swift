@@ -307,6 +307,44 @@ struct Paras: View { let text: String; var size: CGFloat = 18; var leading: CGFl
         return out
     }
 }
+/// A post drawn from its stored form, as the writer showed it: every paragraph on its own line, an empty line kept as
+/// an empty line, one solid line down the whole of a quoted passage, bullets and numbers hanging beside their items.
+struct Written: View {
+    let blocks: [RichText.Block]
+    var size: CGFloat = 18
+    var leading: CGFloat = 1.4
+    var weight: Font.Weight = .regular
+    private var lineGap: CGFloat { max(0, size * leading - size * 1.305) }
+    var body: some View {
+        VStack(alignment: .leading, spacing: lineGap + 2) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
+                switch b {
+                case .para(let t): line(t)
+                case .gap: Color.clear.frame(height: size * 0.7)
+                case .quote(let ps):
+                    VStack(alignment: .leading, spacing: lineGap + 2) { ForEach(Array(ps.enumerated()), id: \.offset) { _, t in line(t.isEmpty ? " " : t) } }
+                        .padding(.leading, 12)
+                        .overlay(alignment: .leading) { T.ink.opacity(0.85).frame(width: 3) }
+                        .padding(.vertical, 2)
+                case .bullets(let items):
+                    VStack(alignment: .leading, spacing: lineGap) { ForEach(Array(items.enumerated()), id: \.offset) { _, t in item("•", t) } }
+                case .numbers(let items):
+                    VStack(alignment: .leading, spacing: lineGap) { ForEach(Array(items.enumerated()), id: \.offset) { i, t in item("\(i + 1).", t) } }
+                }
+            }
+        }
+    }
+    private func line(_ t: String) -> some View {
+        Text(linked(t)).font(.serif(size, weight)).foregroundStyle(T.ink).lineSpacing(lineGap)
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func item(_ mark: String, _ t: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(mark).font(.serif(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: size * 0.9, alignment: .trailing)
+            line(t)
+        }
+    }
+}
 let quoteMark = "\u{E000}"
 /// The post's text with its quoted passages marked, read from the formatted copy (where a quote is a <blockquote>).
 func quoteMarked(_ body: String, _ html: String?) -> String {

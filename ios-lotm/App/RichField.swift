@@ -220,28 +220,128 @@ enum RichText {
     private static func esc(_ s: Substring) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
     }
-    /// Marked lines as HTML for the editor. A bullet or number written tight against its words ("•word", as the old
-    /// box allowed) is still read as a list item.
-    static func html(_ marked: String) -> String {
-        var out = "", mode = ""
-        func close() { out += mode == "q" ? "</blockquote>" : mode == "ul" ? "</ul>" : mode == "ol" ? "</ol>" : ""; mode = "" }
-        for raw in marked.components(separatedBy: "\n") {
+    /// Marked lines as HTML for the editor (the same paragraphs a post is stored as, without the stored form's mark).
+    static func html(_ marked: String) -> String { render(blocks(marked: marked)) }
+
+    // MARK: one form for a post (Dec 22)
+    //
+    // A post is stored as exactly the paragraphs the writer held, and drawn and reopened from that stored form:
+    //   writer ⇄ marked lines ⇄ blocks ⇄ stored HTML (asides.body_html, beginning with `storedMark`)
+    // Each step is exact in both directions (`testOneFormRoundTrip`). Nothing is added, dropped or restyled on the way:
+    // every Return is a paragraph, an empty line is kept as an empty line, a quote is the paragraphs that were quoted.
+    // Posts written before this (no mark) keep their old reading (`quoteMarked` + `Paras`).
+
+    /// One piece of a post, as the writer holds it.
+    enum Block: Equatable, Hashable, Codable {
+        case para(String)            // one paragraph (one line as typed)
+        case gap                     // an empty line
+        case quote([String])         // the paragraphs of one quoted passage ("" for an empty line inside it)
+        case bullets([String])
+        case numbers([String])
+    }
+    static let storedMark = "<!--lotm:w2-->"
+
+    /// Marked lines ("▎ " or "> " before a quoted line, "• " or "1. " before an item) as blocks. A bullet written tight
+    /// against its words ("•word", as the old box allowed) is still read as an item. Empty lines at either end are dropped.
+    static func blocks(marked: String) -> [Block] {
+        var out: [Block] = []
+        for raw in marked.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n") {
             var t = Substring(raw), kind = ""
             if t.hasPrefix("▎") { kind = "q"; t = t.dropFirst(); if t.hasPrefix(" ") { t = t.dropFirst() } }
             else if t.hasPrefix("> ") { kind = "q"; t = t.dropFirst(2) }
             else if t.hasPrefix("•") { kind = "ul"; t = t.dropFirst(); if t.hasPrefix(" ") { t = t.dropFirst() } }
             else if let m = t.range(of: #"^\d{1,3}\. "#, options: .regularExpression) { kind = "ol"; t = t[m.upperBound...] }
-            if kind != mode { close(); out += kind == "q" ? "<blockquote>" : kind == "ul" ? "<ul>" : kind == "ol" ? "<ol>" : ""; mode = kind }
-            let words = esc(t)
-            out += kind == "ul" || kind == "ol" ? "<li>\(words)</li>" : "<p>\(words.isEmpty ? "<br>" : words)</p>"
+            let words = String(t)
+            switch (kind, out.last) {
+            case ("q", .quote(let a)): out[out.count - 1] = .quote(a + [words])
+            case ("ul", .bullets(let a)): out[out.count - 1] = .bullets(a + [words])
+            case ("ol", .numbers(let a)): out[out.count - 1] = .numbers(a + [words])
+            case ("q", _): out.append(.quote([words]))
+            case ("ul", _): out.append(.bullets([words]))
+            case ("ol", _): out.append(.numbers([words]))
+            default: out.append(words.trimmingCharacters(in: .whitespaces).isEmpty ? .gap : .para(words))
+            }
         }
-        close()
+        while out.first == .gap { out.removeFirst() }
+        while out.last == .gap { out.removeLast() }
         return out
     }
+    /// Blocks as marked lines, for the writer.
+    static func marked(_ blocks: [Block], quote mark: String = "▎ ") -> String {
+        blocks.flatMap { b -> [String] in
+            switch b {
+            case .para(let t): return [t]
+            case .gap: return [""]
+            case .quote(let a): return a.map { mark + $0 }
+            case .bullets(let a): return a.map { "• " + $0 }
+            case .numbers(let a): return a.enumerated().map { "\($0.offset + 1). \($0.element)" }
+            }
+        }.joined(separator: "\n")
+    }
+    /// The plain words of a post (for search, previews, notifications and the website's fallback): a quoted passage in
+    /// quotation marks, since plain words have no line to draw.
+    static func plain(_ blocks: [Block]) -> String {
+        blocks.map { b -> String in
+            switch b {
+            case .para(let t): return t
+            case .gap: return ""
+            case .quote(let a): return "\u{201C}" + a.joined(separator: "\n") + "\u{201D}"
+            case .bullets(let a): return a.map { "• " + $0 }.joined(separator: "\n")
+            case .numbers(let a): return a.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n")
+            }
+        }.joined(separator: "\n")
+    }
+    private static func render(_ blocks: [Block]) -> String {
+        func p(_ t: String) -> String { "<p>" + (t.isEmpty ? "<br>" : esc(Substring(t))) + "</p>" }
+        return blocks.map { b -> String in
+            switch b {
+            case .para(let t): return p(t)
+            case .gap: return "<p><br></p>"
+            case .quote(let a): return "<blockquote>" + a.map(p).joined() + "</blockquote>"
+            case .bullets(let a): return "<ul>" + a.map { "<li>" + esc(Substring($0)) + "</li>" }.joined() + "</ul>"
+            case .numbers(let a): return "<ol>" + a.map { "<li>" + esc(Substring($0)) + "</li>" }.joined() + "</ol>"
+            }
+        }.joined()
+    }
+    /// The form a post is stored in.
+    static func stored(_ blocks: [Block]) -> String { storedMark + render(blocks) }
+    /// A stored post's blocks; nil for a post that was not stored in this form.
+    static func blocks(stored html: String?) -> [Block]? {
+        guard let html, html.hasPrefix(storedMark) else { return nil }
+        let rest = String(html.dropFirst(storedMark.count))
+        func plainText(_ h: String) -> String {
+            var t = h.replacingOccurrences(of: "<br>", with: "").replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+            for (a, b) in [("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")] { t = t.replacingOccurrences(of: a, with: b) }
+            return t
+        }
+        func inner(_ h: String, _ tag: String) -> [String] {
+            var out: [String] = [], scan = h[...]
+            while let a = scan.range(of: "<\(tag)>"), let b = scan.range(of: "</\(tag)>", range: a.upperBound..<scan.endIndex) {
+                out.append(plainText(String(scan[a.upperBound..<b.lowerBound]))); scan = scan[b.upperBound...]
+            }
+            return out
+        }
+        var out: [Block] = [], scan = rest[...]
+        while !scan.isEmpty {
+            if scan.hasPrefix("<blockquote>"), let e = scan.range(of: "</blockquote>") {
+                out.append(.quote(inner(String(scan[scan.index(scan.startIndex, offsetBy: 12)..<e.lowerBound]), "p"))); scan = scan[e.upperBound...]
+            } else if scan.hasPrefix("<ul>"), let e = scan.range(of: "</ul>") {
+                out.append(.bullets(inner(String(scan[scan.index(scan.startIndex, offsetBy: 4)..<e.lowerBound]), "li"))); scan = scan[e.upperBound...]
+            } else if scan.hasPrefix("<ol>"), let e = scan.range(of: "</ol>") {
+                out.append(.numbers(inner(String(scan[scan.index(scan.startIndex, offsetBy: 4)..<e.lowerBound]), "li"))); scan = scan[e.upperBound...]
+            } else if scan.hasPrefix("<p>"), let e = scan.range(of: "</p>") {
+                let body = String(scan[scan.index(scan.startIndex, offsetBy: 3)..<e.lowerBound])
+                out.append(body == "<br>" ? .gap : .para(plainText(body))); scan = scan[e.upperBound...]
+            } else { return nil }          // not what this app writes: read it the old way
+        }
+        return out
+    }
+
     /// The editor's paragraphs as marked lines.
     @MainActor static func marked(_ tv: Aztec.TextView, quote mark: String = "▎ ") -> String {
         let all = tv.text as NSString
         var lines: [String] = [], n = 0, i = 0
+        let held = "\u{0}"                                             // stands for an empty quoted line until the end is known
         while i < all.length {
             let r = all.paragraphRange(for: NSRange(location: i, length: 0))
             var s = all.substring(with: r)
@@ -253,7 +353,8 @@ enum RichText {
             if s.isEmpty || s == "\u{2028}" { /* counted below */ } else { n = numbered ? n + 1 : 0 }
             let parts = s == "\u{2028}" ? [""] : s.components(separatedBy: "\u{2028}")       // a soft line break inside a paragraph
             // an empty paragraph has nothing to mark (the editor also keeps a closing line after a list or quote)
-            if s.isEmpty || s == "\u{2028}" { lines.append(""); i = NSMaxRange(r); if !numbered { n = 0 }; continue }
+            // (an empty line inside a quoted passage stays quoted: it is settled below, once it is known whether words follow)
+            if s.isEmpty || s == "\u{2028}" { lines.append(quote ? held : ""); i = NSMaxRange(r); if !numbered { n = 0 }; continue }
             for (k, p) in parts.enumerated() {
                 if quote { lines.append(mark + p) }
                 else if numbered { lines.append(k == 0 ? "\(n). " + p : p) }
@@ -261,6 +362,11 @@ enum RichText {
                 else { lines.append(p) }
             }
             i = NSMaxRange(r)
+        }
+        // an empty quoted line with quoted words after it belongs to the quote; at the end it is the editor's closing line
+        for k in lines.indices where lines[k] == held {
+            let next = lines[(k + 1)...].first { $0 != held && !$0.isEmpty }
+            lines[k] = next?.hasPrefix(mark) == true ? mark : ""
         }
         while lines.last == "" { lines.removeLast() }                  // nothing is kept of empty lines at the end
         return lines.joined(separator: "\n")
