@@ -151,6 +151,13 @@ struct RichField: UIViewRepresentable {
 /// The editor, with one habit of Notes and Pages added: Delete at the very start of a list item or a quoted paragraph
 /// takes its bullet, number or rule away and leaves the words where they are; a second Delete joins the lines.
 final class WriterView: Aztec.TextView {
+    /// Held at its top: the box grows with the writing, so there is never anything to scroll to. (Left alone, a text
+    /// view moves itself to the cursor's line before the page has made the box taller, and hides its first line.)
+    override var contentOffset: CGPoint {
+        get { super.contentOffset }
+        set { super.contentOffset = .zero }
+    }
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) { super.setContentOffset(.zero, animated: false) }
     override func deleteBackward() {
         let sel = selectedRange, all = text as NSString
         if sel.length == 0, sel.location <= all.length, all.paragraphRange(for: NSRange(location: sel.location, length: 0)).location == sel.location {
@@ -183,7 +190,15 @@ enum RichText {
         tv.blockquoteBorderColors = [ink.withAlphaComponent(0.85)]
         tv.blockquoteBackgroundColor = .clear
         tv.blockquoteBorderWidth = 3
-        tv.isScrollEnabled = false                       // the page scrolls, not the box: it grows with the writing
+        // The page scrolls, not the box: the box is always as tall as its words (sizeThatFits) and is held at its top
+        // (WriterView.contentOffset). Scrolling itself stays switched on: with it off, a text view on the older text
+        // system (which this editor uses) drew nothing in the picture tests, Apple's own included.
+        tv.isScrollEnabled = true
+        tv.bounces = false
+        tv.alwaysBounceVertical = false
+        tv.showsVerticalScrollIndicator = false
+        tv.showsHorizontalScrollIndicator = false
+        tv.contentInsetAdjustmentBehavior = .never
         tv.textContainerInset = .zero
         tv.textContainer.lineFragmentPadding = 0
         tv.autocapitalizationType = .sentences
@@ -261,16 +276,6 @@ enum RichText {
     }
     var marked: String { RichText.marked(view) }
     var asView: UIView { view }
-    /// Controls for the picture tests: Apple's own text view with the same words, on the newer and the older text system,
-    /// and this editor allowed to scroll.
-    static func control(_ kind: String) -> UIView {
-        if kind == "aztec-scrolling" { let p = RichProbe("Plain words.\n▎ A quoted passage.\n• An item"); p.view.isScrollEnabled = true; p.view.backgroundColor = UIColor(T.paper); return p.view }
-        let tv = UITextView(frame: CGRect(x: 0, y: 0, width: 340, height: 200))
-        if kind == "apple-older" { _ = tv.layoutManager }
-        tv.isScrollEnabled = false; tv.backgroundColor = UIColor(T.paper); tv.textColor = UIColor(T.ink); tv.font = .systemFont(ofSize: 20)
-        tv.text = "Plain words in Apple's own text view.\nA second line."
-        return tv
-    }
     /// What the editor holds and how big it wants to be, for the log.
     var facts: String {
         let fit = view.sizeThatFits(CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude))

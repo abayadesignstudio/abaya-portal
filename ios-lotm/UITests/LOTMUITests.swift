@@ -26,6 +26,18 @@ final class LOTMUITests: XCTestCase {
         add(a)
     }
     func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+    /// How many near-cream pixels an element shows: its words, as drawn. The picture is measured here and kept nowhere.
+    func brightPixels(_ e: XCUIElement) -> Int {
+        guard let cg = e.screenshot().image.cgImage else { return -1 }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return -1 }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var n = 0, i = 0
+        while i < px.count { if px[i] > 190 && px[i + 1] > 185 && px[i + 2] > 160 { n += 1 }; i += 4 }
+        return n
+    }
     /// What is on screen, written to the build log: the kinds of element, where they are and their test names.
     /// The repository and its logs are public, so members' words and names are never printed: any label or value
     /// is replaced by its length, unless it is the test member's own ("LOTM test …") or one of the app's own words.
@@ -345,6 +357,10 @@ final class LOTMUITests: XCTestCase {
         field.typeText("Closing words"); pause(0.4)
         app.buttons["Topic"].tap(); pause(0.6); field.typeText("tools"); pause(0.8)
         let v = field.value as? String ?? ""
+        // the words are really drawn on the screen (not only held by the box): count the cream pixels in the box
+        let ink = brightPixels(field)
+        print("PROBE[writer ink] \(ink) bright pixels in \(field.frame.size)")
+        XCTAssertGreaterThan(ink, 3000, "The writer's words aren't drawn on the screen (\(ink) bright pixels)")
         // the editor draws a quote's rule and a list's marks itself: no typed mark is ever in the box
         XCTAssertFalse(v.contains("▎") || v.contains("•"), "The writer shows a typed mark for a quote or a list")
         XCTAssert(v.contains("First quoted line") && v.contains("Still quoted") && v.contains("Second quote"), "The quoted lines aren't in the box (\(v.count) characters)")
