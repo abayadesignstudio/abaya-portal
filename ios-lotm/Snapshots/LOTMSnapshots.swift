@@ -74,6 +74,11 @@ import SnapshotTesting
         let a = post("5", title: "An article with a title that runs on to a second line of the card", body: String(repeating: "Words of the article. ", count: 120), article: true, likes: 12, replies: 4)
         picture(PostCard(p: a, m: feed, web: web) {}.padding(.top, 10), named: "phone", height: 420)
     }
+    /// A post with a quote and lists, as published: it should look as it did in the writer.
+    func testWrittenPost() {
+        let body = "Plain words to begin.\n\n\u{E000}A quoted passage long enough to run on to a second and a third line of the card, so its line can be seen beside every line of it.\n\nWords between.\n\n• First item\n• Second item, long enough to wrap on to another line so the hanging can be seen\n1. One\n2. Two\n\nClosing words."
+        picture(PostCard(p: post("6", body: body), m: feed, web: web) {}.padding(.top, 10), named: "phone", height: 640)
+    }
     func testLoading() {
         picture(VStack(spacing: 0) { PostSkeleton(); PostSkeleton(lines: [1, 0.7]); ListSkeleton(rows: 3) }.padding(.top, 10), named: "phone", height: 620)
     }

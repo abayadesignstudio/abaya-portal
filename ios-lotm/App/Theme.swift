@@ -271,16 +271,41 @@ struct SheetBody<Content: View>: View {
 /// breaks kept, web addresses tappable.
 /// A post's writing, paragraph by paragraph. A quoted passage (marked when the post is loaded) keeps its line down the left.
 struct Paras: View { let text: String; var size: CGFloat = 18; var leading: CGFloat = 1.4; var gap: CGFloat = 6; var weight: Font.Weight = .regular
+    // What is seen in the writer is what the post shows (Joshua, Dec 22): a quoted passage is upright with a solid line
+    // down its left, never italic; a bullet or number hangs beside its item as the editor draws it.
     var body: some View {
         let ps = text.replacingOccurrences(of: "\r", with: "").split(separator: #/\n[ \t]*\n+/#).map { String($0).trimmingCharacters(in: .newlines) }.filter { !$0.isEmpty }
         VStack(alignment: .leading, spacing: gap) { ForEach(Array(ps.enumerated()), id: \.offset) { _, p in
-            let quote = p.hasPrefix(quoteMark)
-            Text(linked(quote ? String(p.dropFirst()) : p)).font(quote ? .serif(size, italic: true) : .serif(size, weight)).foregroundStyle(T.ink).lineSpacing(max(0, size * leading - size * 1.305))
-                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, quote ? 12 : 0)
-                .overlay(alignment: .leading) { if quote { T.ink.frame(width: 3) } }
-                .padding(.vertical, quote ? 2 : 0)
+            let quote = p.hasPrefix(quoteMark), words = quote ? String(p.dropFirst()) : p
+            VStack(alignment: .leading, spacing: max(0, size * leading - size * 1.305)) {
+                ForEach(Array(Self.runs(words).enumerated()), id: \.offset) { _, r in
+                    if let mark = r.mark {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(mark).font(.serif(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: size * 0.9, alignment: .trailing)
+                            line(r.text)
+                        }
+                    } else { line(r.text) }
+                }
+            }
+            .padding(.leading, quote ? 12 : 0)
+            .overlay(alignment: .leading) { if quote { T.ink.opacity(0.85).frame(width: 3) } }
+            .padding(.vertical, quote ? 2 : 0)
         } } }
+    private func line(_ t: String) -> some View {
+        Text(linked(t)).font(.serif(size, weight)).foregroundStyle(T.ink).lineSpacing(max(0, size * leading - size * 1.305))
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+    /// A paragraph as runs: each list item on its own with its mark ("•" or "3."), the lines between them together.
+    static func runs(_ p: String) -> [(mark: String?, text: String)] {
+        var out: [(mark: String?, text: String)] = []
+        for l in p.components(separatedBy: "\n") {
+            if l.hasPrefix("•"), l.count > 1 { out.append(("•", String(l.dropFirst().drop { $0 == " " }))) }
+            else if let m = l.range(of: #"^\d{1,3}\. "#, options: .regularExpression) { out.append((String(l[m]).trimmingCharacters(in: .whitespaces), String(l[m.upperBound...]))) }
+            else if let last = out.last, last.mark == nil { out[out.count - 1].text += "\n" + l }
+            else { out.append((nil, l)) }
+        }
+        return out
+    }
 }
 let quoteMark = "\u{E000}"
 /// The post's text with its quoted passages marked, read from the formatted copy (where a quote is a <blockquote>).
