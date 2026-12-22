@@ -147,7 +147,32 @@ export default function Proposals() {
   return (
     <div className="stack">
       <PageHeader title="Proposals/Agreements" />
-      <FeeTriangulator onCreateAgreement={takeSeed} />
+      <div className="row" role="group" aria-label="Status">
+        {['all', 'draft', 'sent', 'signed', 'void'].map((s) => (
+          <button key={s} type="button" className={'btn small' + (filter === s ? '' : ' secondary')} aria-pressed={filter === s} onClick={() => setFilter(s)}>
+            {s === 'all' ? 'All' : STATUS[s][0]} ({(list.data ?? []).filter((r) => s === 'all' || r.status === s).length})</button>))}
+      </div>
+      {list.error && <p className="err">{list.error}</p>}
+      <div className="card" style={{ overflowX: 'auto' }}>
+        <table className="table" style={{ minWidth: 820 }}>
+          <thead><tr><th>Proposal</th><th>Client</th><th>Project</th><th className="r">Fee</th><th>Status</th><th>Updated</th><th aria-label="Actions" style={{ width: 52 }} /></tr></thead>
+          <tbody>
+            {rows.map((r) => { const st = STATUS[r.status] ?? STATUS.draft
+              return (
+                <tr key={r.id}>
+                  <td><Link to={`/proposals/${r.id}`} style={{ fontWeight: 700, color: 'var(--text)' }}>{r.title}</Link></td>
+                  <td>{r.clients?.name ?? '—'}</td>
+                  <td>{r.projects ? <span className="row" style={{ gap: 6 }}><span className="tag" style={{ background: SECTOR_COLOR[r.projects.sector ?? 'internal'] }}>{r.projects.number}</span>{r.projects.name}</span> : '—'}</td>
+                  <td className="r num">{r.total_fee ? money(r.total_fee) : '—'}</td>
+                  <td><span className="status" style={{ color: st[1], background: st[2] }}>{st[0]}</span></td>
+                  <td className="num">{new Date(r.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
+                  <td className="r" style={{ padding: '4px 8px' }}><RowMenu label={`Actions for ${r.title}`} items={menu(r)} /></td>
+                </tr>) })}
+            {list.data && rows.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 28 }}><em>No proposals yet. Create one below.</em></td></tr>}
+          </tbody>
+        </table>
+      </div>
+
       <section className="card pad stack" aria-labelledby="np-h">
         <h2 id="np-h">New proposal</h2>
         {seed && <div className="np-seed" role="status">
@@ -186,31 +211,7 @@ export default function Proposals() {
       {err && <p className="err" role="alert">{err}</p>}
       {note && <p className="ok" role="status">{note}</p>}
 
-      <div className="row" role="group" aria-label="Status">
-        {['all', 'draft', 'sent', 'signed', 'void'].map((s) => (
-          <button key={s} type="button" className={'btn small' + (filter === s ? '' : ' secondary')} aria-pressed={filter === s} onClick={() => setFilter(s)}>
-            {s === 'all' ? 'All' : STATUS[s][0]} ({(list.data ?? []).filter((r) => s === 'all' || r.status === s).length})</button>))}
-      </div>
-      {list.error && <p className="err">{list.error}</p>}
-      <div className="card" style={{ overflowX: 'auto' }}>
-        <table className="table" style={{ minWidth: 820 }}>
-          <thead><tr><th>Proposal</th><th>Client</th><th>Project</th><th className="r">Fee</th><th>Status</th><th>Updated</th><th aria-label="Actions" style={{ width: 52 }} /></tr></thead>
-          <tbody>
-            {rows.map((r) => { const st = STATUS[r.status] ?? STATUS.draft
-              return (
-                <tr key={r.id}>
-                  <td><Link to={`/proposals/${r.id}`} style={{ fontWeight: 700, color: 'var(--text)' }}>{r.title}</Link></td>
-                  <td>{r.clients?.name ?? '—'}</td>
-                  <td>{r.projects ? <span className="row" style={{ gap: 6 }}><span className="tag" style={{ background: SECTOR_COLOR[r.projects.sector ?? 'internal'] }}>{r.projects.number}</span>{r.projects.name}</span> : '—'}</td>
-                  <td className="r num">{r.total_fee ? money(r.total_fee) : '—'}</td>
-                  <td><span className="status" style={{ color: st[1], background: st[2] }}>{st[0]}</span></td>
-                  <td className="num">{new Date(r.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</td>
-                  <td className="r" style={{ padding: '4px 8px' }}><RowMenu label={`Actions for ${r.title}`} items={menu(r)} /></td>
-                </tr>) })}
-            {list.data && rows.length === 0 && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center', padding: 28 }}><em>No proposals yet. Create one above.</em></td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <FeeTriangulator onCreateAgreement={takeSeed} />
     </div>
   )
 }
