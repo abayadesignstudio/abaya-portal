@@ -1065,8 +1065,8 @@ struct ChatScreen: View {
     private var otherUnread: Int { m.s.convos.filter { $0.id != m.c.id && !$0.muted }.reduce(0) { $0 + $1.unread } }
     /// The top bar, as in GroupMe: back (with your other chats' unread count), then the chat's picture, its name in bold
     /// and who is in it (with a padlock: it's end-to-end encrypted), left-aligned. Tapping the name opens the chat's
-    /// details (members, photos and files, settings): one way in, no extra buttons. Only the back button is frosted; behind them the page's own colour fades out over the
-    /// messages, so there is no lighter band.
+    /// details (members, photos and files, settings): one way in, no extra buttons. The bar is solid, the page's own colour, the same as the typing bar:
+    /// messages never show through it.
     private var header: some View {
         HStack(spacing: 10) {
             Button { close() } label: {
@@ -1094,14 +1094,13 @@ struct ChatScreen: View {
             }
             .buttonStyle(.plain).accessibilityLabel("\(m.s.name(m.c)), details").accessibilityIdentifier("chat-details")
         }
-        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 16)
-        .background {
-            LinearGradient(stops: [.init(color: T.paper, location: 0), .init(color: T.paper, location: 0.55), .init(color: T.paper.opacity(0), location: 1)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
-        }
+        .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 10)
+        // solid, the same colour as the typing bar (Joshua, Dec 21): messages never show through either bar; a hairline marks the edge
+        .background { T.paper.ignoresSafeArea(edges: .top) }
+        .overlay(alignment: .bottom) { T.rule.frame(height: 1) }
         .overlay(alignment: .bottom) {
-            if m.msgs.contains(where: { $0.failed }) { T.danger.frame(height: 2).padding(.bottom, 12) }
-            else if m.msgs.contains(where: { $0.pending }) { ProgressView().progressViewStyle(.linear).tint(Color(rgb: 0x5a9a68)).frame(height: 2).scaleEffect(x: 1, y: 0.6, anchor: .bottom).padding(.bottom, 12) }
+            if m.msgs.contains(where: { $0.failed }) { T.danger.frame(height: 2) }
+            else if m.msgs.contains(where: { $0.pending }) { ProgressView().progressViewStyle(.linear).tint(Color(rgb: 0x5a9a68)).frame(height: 2).scaleEffect(x: 1, y: 0.6, anchor: .bottom) }
         }
     }
 
@@ -1423,9 +1422,10 @@ struct ChatScreen: View {
                 .accessibilityElement(children: .contain).accessibilityIdentifier("chat-field-box")
             }
         }
-        .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 8)
-        // no blurred band: the page's own colour fades in under the bar, so the messages slide away beneath it
-        .background(LinearGradient(stops: [.init(color: T.paper.opacity(0), location: 0), .init(color: T.paper, location: 0.45)], startPoint: .top, endPoint: .bottom), ignoresSafeAreaEdges: .bottom)
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 8)
+        // solid, the same colour as the top bar: messages never show through the field; a hairline marks the edge
+        .background(T.paper, ignoresSafeAreaEdges: .bottom)
+        .overlay(alignment: .top) { T.rule.frame(height: 1) }
     }
 }
 
