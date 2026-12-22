@@ -38,7 +38,7 @@ import SnapshotTesting
     private func picture<V: View>(_ v: V, named: String, width: CGFloat = 390, height: CGFloat = 844, type: ContentSizeCategory = .large,
                                              file: StaticString = #filePath, test: String = #function, line: UInt = #line) {
         let framed = v.frame(width: width, height: height, alignment: .top).background(T.paper).environment(\.sizeCategory, type).preferredColorScheme(.dark)
-        assertSnapshot(of: framed, as: .image(precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: width, height: height),
+        assertSnapshot(of: framed, as: .image(drawHierarchyInKeyWindow: true, precision: 0.99, perceptualPrecision: 0.97, layout: .fixed(width: width, height: height),
                                               traits: UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])),
                        named: named, file: file, testName: test, line: line)
     }
