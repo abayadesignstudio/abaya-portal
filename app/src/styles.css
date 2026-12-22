@@ -307,13 +307,13 @@ body.navy .m-chips{--pill-bg:#ede6d6}
    Spacing scale, one card, one type scale. Scoped to .staff-main / .page so the client portal, the invoice page,
    agreement documents and the phone app are untouched. Components: components/Page.tsx (PageHeader, Card). */
 :root{--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;
-  --card-pad:20px;--card-r:10px;--card-gap:16px;--section-gap:24px;--w-wide:1440px;--w-form:760px;
+  --card-pad:20px;--card-r:10px;--card-gap:16px;--section-gap:24px;--w-wide:none;--w-form:760px;
   /* type scale: one size and one weight per level */
   --t-page:700 26px/1.2 Arial,Helvetica,sans-serif;--t-card:700 18px/1.3 Arial,Helvetica,sans-serif;--t-sub:700 15px/1.35 Arial,Helvetica,sans-serif;
   --t-body:400 15px/1.45 Arial,Helvetica,sans-serif;--t-meta:400 13px/1.4 Arial,Helvetica,sans-serif}
 .staff-main{padding:var(--s6) var(--s6) var(--s7);gap:0}
 @media (max-width:900px){.staff-main{padding:var(--s4) var(--s4) var(--s7)}}
-/* content width: dashboards and tables cap at 1440, left-aligned to the title */
+/* content width: dashboards and tables fill the window (forms cap at --w-form) */
 .page{width:100%;max-width:var(--w-wide);display:flex;flex-direction:column;gap:var(--section-gap);min-width:0}
 .page.full{max-width:none}
 :where(.page) .stack{gap:var(--card-gap)}
@@ -345,8 +345,8 @@ body.navy .m-chips{--pill-bg:#ede6d6}
 :where(.page) .card>.table th:last-child,:where(.page) .card>.table td:last-child,:where(.page) .card>.tablewrap>.table th:last-child,:where(.page) .card>.tablewrap>.table td:last-child{padding-right:var(--card-pad)}
 .link-more{font:700 14px Arial,sans-serif;white-space:nowrap}
 /* grid: main column + side rail at a fixed 2:1 ratio; both columns' first cards share one top line */
-.lay-rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:var(--card-gap);align-items:start}
-.lay-rail.rail-right{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.lay-rail{display:grid;grid-template-columns:minmax(0,min(33%,440px)) minmax(0,1fr);gap:var(--card-gap);align-items:start}
+.lay-rail.rail-right{grid-template-columns:minmax(0,1fr) minmax(0,min(33%,440px))}
 .lay-col{display:flex;flex-direction:column;gap:var(--card-gap);min-width:0}
 .lay-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--card-gap);align-items:start}
 @media (max-width:1200px){.lay-rail,.lay-rail.rail-right,.lay-two{grid-template-columns:minmax(0,1fr)}}
