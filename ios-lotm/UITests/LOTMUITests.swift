@@ -249,6 +249,17 @@ final class LOTMUITests: XCTestCase {
         if notes.exists { notes.tap(); pause(2) }
         let entry = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
         XCTAssert(entry.waitForExistence(timeout: 20), "The note wasn't in the notebook"); shot("note-listed")
+        // long-press › Delete asks first: nothing is deleted on one tap (Joshua, Dec 22). Cancel, and the note is still there.
+        entry.press(forDuration: 1.3)
+        let quick = app.buttons["Delete"].firstMatch
+        if quick.waitForExistence(timeout: 4) {
+            quick.tap(); pause(1)
+            let sure = app.sheets.buttons["Delete"].firstMatch, cancel = app.sheets.buttons["Cancel"].firstMatch
+            XCTAssert(sure.waitForExistence(timeout: 4), "Long-press › Delete didn't ask before deleting the note")
+            if cancel.exists { cancel.tap() } else { app.swipeDown(velocity: .fast) }
+            pause(1)
+            XCTAssert(entry.waitForExistence(timeout: 5), "The note went although Delete was cancelled")
+        } else { app.tap() }      // no menu came up: close whatever did, and go on
         entry.tap(); pause(1.5); shot("note-open")
         let edit = app.buttons["Edit"].firstMatch
         XCTAssert(edit.waitForExistence(timeout: 5), "An opened note has no Edit")

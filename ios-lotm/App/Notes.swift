@@ -155,7 +155,8 @@ final class NotesModel: ObservableObject {
 
     func say(_ s: String, undo u: (() -> Void)? = nil) {
         toast = s; undo = u
-        Task { try? await Task.sleep(nanoseconds: 4_000_000_000); if toast == s { toast = nil; undo = nil } }
+        // with Undo the message stays the whole Undo window (10 seconds, as for posts); a plain message for 4
+        Task { try? await Task.sleep(nanoseconds: u == nil ? 4_000_000_000 : 10_000_000_000); if toast == s { toast = nil; undo = nil } }
     }
     func load() async {
         guard let db = await db() else { return }
@@ -225,7 +226,7 @@ final class NotesModel: ObservableObject {
     func delete(_ n: NNote) {
         withAnimation(.snappy) { notes.removeAll { $0.id == n.id } }
         doomed[n.id] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
             guard !Task.isCancelled, let self else { return }
             _ = try? await self.db()?.req("DELETE", "/rest/v1/private_notes?id=eq.\(n.id)")
             self.doomed[n.id] = nil
@@ -253,6 +254,7 @@ struct NotesPane: View {
     @ObservedObject var web: WebModel
     @State private var q = ""
     @State private var kind = "all"
+    @State private var deleting: NNote? = nil
 
     private var shown: [NNote] {
         let s = q.trimmingCharacters(in: .whitespaces).lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#"))
@@ -314,7 +316,8 @@ struct NotesPane: View {
                 }
                 ForEach(shown) { n in
                     NoteCard(n: n, all: m.notes) { openNote(web, id: n.id) }
-                        .contextMenu { Button(role: .destructive) { m.delete(n) } label: { Label("Delete", systemImage: "trash") } }
+                        // Delete asks first (Joshua, Dec 22: nothing is deleted on one tap), then offers Undo for 10 seconds
+                        .contextMenu { Button(role: .destructive) { deleting = n } label: { Label("Delete", systemImage: "trash") } }
                         .padding(.horizontal, 16).padding(.top, 10)
                         .transition(.opacity)
                 }
@@ -339,6 +342,9 @@ struct NotesPane: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: m.toast)
+        .confirmationDialog("Delete this note?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { if let n = deleting { m.delete(n) } }
+        } message: { Text("You can undo for 10 seconds, and restore it from Settings › Recently deleted for 30 days.") }
         .task { m.feed = feed; if !m.loaded { await m.load() } }
     }
 }
