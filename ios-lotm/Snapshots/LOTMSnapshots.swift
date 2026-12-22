@@ -104,9 +104,9 @@ import SnapshotTesting
     func testEditorTyping() {
         func say(_ name: String, _ p: RichProbe) -> String { let m = p.marked; print("PROBE[\(name)] \(m.debugDescription)"); return m }
         let q = RichProbe().type("Intro\n").quote().type("First\n").type("Still\n")
-        XCTAssertEqual(say("quote carries", q), "Intro\n▎ First\n▎ Still\n▎ ")
+        XCTAssertEqual(say("quote carries", q), "Intro\n▎ First\n▎ Still")
         q.type("\n")
-        XCTAssertEqual(say("return ends quote", q), "Intro\n▎ First\n▎ Still\n")
+        XCTAssertEqual(say("return ends quote", q), "Intro\n▎ First\n▎ Still")
         q.type("After")
         XCTAssertEqual(say("words after quote", q), "Intro\n▎ First\n▎ Still\nAfter")
         let b = RichProbe().bullets().type("one\n").type("two")
@@ -118,7 +118,11 @@ import SnapshotTesting
         XCTAssertEqual(say("only a bullet", RichProbe().bullets()), "")
     }
     func testEditorLooks() {
-        let box = RichField(text: .constant(written)).padding(16)
+        let probe = RichProbe(written)
+        print("PROBE[editor facts] \(probe.facts)")
+        assertSnapshot(of: probe.asView, as: .image(drawHierarchyInKeyWindow: true, precision: 0.99, perceptualPrecision: 0.97, size: CGSize(width: 358, height: 520),
+                                                    traits: UITraitCollection(traitsFrom: [.init(userInterfaceStyle: .dark), .init(displayScale: 2)])), named: "bare")
+        let box = RichField(text: .constant(written)).border(Color.red.opacity(0.4)).padding(16)
         picture(box, named: "phone", height: 560)
     }
 }

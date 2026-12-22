@@ -57,6 +57,9 @@ struct RichField: UIViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: Aztec.TextView, context: Context) -> CGSize? {
         guard let w = proposal.width, w.isFinite, w > 0 else { return nil }
         let h = uiView.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height
+        #if DEBUG
+        if NSClassFromString("XCTestCase") != nil { print("PROBE[box size] proposed \(proposal) fits \(h) frame \(uiView.frame) length \(uiView.textStorage.length)") }
+        #endif
         return CGSize(width: w, height: max(ceil(h), typeSize(size) * 1.5))
     }
 
@@ -145,6 +148,21 @@ struct RichField: UIViewRepresentable {
     }
 }
 
+/// The editor, with one habit of Notes and Pages added: Delete at the very start of a list item or a quoted paragraph
+/// takes its bullet, number or rule away and leaves the words where they are; a second Delete joins the lines.
+final class WriterView: Aztec.TextView {
+    override func deleteBackward() {
+        let sel = selectedRange, all = text as NSString
+        if sel.length == 0, sel.location <= all.length, all.paragraphRange(for: NSRange(location: sel.location, length: 0)).location == sel.location {
+            let f = formattingIdentifiersForTypingAttributes()
+            if f.contains(.unorderedlist) { toggleUnorderedList(range: sel); delegate?.textViewDidChange?(self); return }
+            if f.contains(.orderedlist) { toggleOrderedList(range: sel); delegate?.textViewDidChange?(self); return }
+            if f.contains(.blockquote) { toggleBlockquote(range: sel); delegate?.textViewDidChange?(self); return }
+        }
+        super.deleteBackward()
+    }
+}
+
 /// The two forms of a post's words: lines with a mark before each quoted or listed one (what the app stores and
 /// posts from), and the editor's own paragraphs.
 enum RichText {
@@ -157,7 +175,7 @@ enum RichText {
         para.regularLineSpacing = pt * 0.16
         para.blockquoteParagraphSpacing = 2
         para.blockquoteParagraphSpacingBefore = 2
-        let tv = Aztec.TextView(defaultFont: font, defaultParagraphStyle: para, defaultMissingImage: UIImage())
+        let tv = WriterView(defaultFont: font, defaultParagraphStyle: para, defaultMissingImage: UIImage())
         let ink = UIColor(T.ink)
         tv.backgroundColor = .clear
         tv.textColor = ink
@@ -207,8 +225,10 @@ enum RichText {
             // the editor reports the formats of the character before the place asked about: ask one past the paragraph's first
             let f = tv.formattingIdentifiersAtIndex(r.location + 1)
             let quote = f.contains(.blockquote), numbered = f.contains(.orderedlist), bullet = f.contains(.unorderedlist)
-            n = numbered ? n + 1 : 0
+            if s.isEmpty || s == "\u{2028}" { /* counted below */ } else { n = numbered ? n + 1 : 0 }
             let parts = s == "\u{2028}" ? [""] : s.components(separatedBy: "\u{2028}")       // a soft line break inside a paragraph
+            // an empty paragraph has nothing to mark (the editor also keeps a closing line after a list or quote)
+            if s.isEmpty || s == "\u{2028}" { lines.append(""); i = NSMaxRange(r); if !numbered { n = 0 }; continue }
             for (k, p) in parts.enumerated() {
                 if quote { lines.append("▎ " + p) }
                 else if numbered { lines.append(k == 0 ? "\(n). " + p : p) }
@@ -217,7 +237,7 @@ enum RichText {
             }
             i = NSMaxRange(r)
         }
-        if all.length > 0, let last = (all as String).unicodeScalars.last, last == "\n" || last == "\u{2029}" { lines.append("") }
+        while lines.last == "" { lines.removeLast() }                  // nothing is kept of empty lines at the end
         return lines.joined(separator: "\n")
     }
 }
@@ -240,5 +260,12 @@ enum RichText {
         view.selectedRange = NSRange(location: all.length == 0 ? 0 : r.location, length: 0); return self
     }
     var marked: String { RichText.marked(view) }
+    var asView: UIView { view }
+    /// What the editor holds and how big it wants to be, for the log.
+    var facts: String {
+        let fit = view.sizeThatFits(CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude))
+        let colour = view.textStorage.length > 0 ? String(describing: view.textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil)) : "none"
+        return "length \(view.textStorage.length) fits \(fit) content \(view.contentSize) bounds \(view.bounds) colour \(colour) font \(view.defaultFont.fontName) \(view.defaultFont.pointSize)"
+    }
 }
 #endif
