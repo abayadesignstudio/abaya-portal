@@ -113,6 +113,9 @@ struct RichField: UIViewRepresentable {
                         if n == .lotmFlushTyping { self.push(); return }
                         guard tv.isFirstResponder else { return }
                         run(tv, note); self.changed(tv)
+                        // A tool changed the paragraph under the cursor without a key being pressed: tell the keyboard,
+                        // so it looks again at where the cursor is (a new bullet or quote starts with a capital).
+                        if n == .lotmQuote || n == .lotmList { tv.inputDelegate?.selectionWillChange(tv); tv.inputDelegate?.selectionDidChange(tv) }
                     }
                 })
             }
@@ -168,6 +171,31 @@ final class WriterView: Aztec.TextView {
         set { super.contentOffset = .zero }
     }
     override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) { super.setContentOffset(.zero, animated: false) }
+    /// The cursor is as tall as a line of words, and stands on that line. (The editor makes it as tall as the whole
+    /// line's box, which includes the space between lines and paragraphs; on the empty line after a list it was half as
+    /// tall again as the words, Joshua, Dec 22.)
+    override func caretRect(for position: UITextPosition) -> CGRect {
+        var r = super.caretRect(for: position)
+        let font = (typingAttributes[.font] as? UIFont) ?? defaultFont
+        let h = ceil(font.lineHeight)
+        guard r.height > h else { return r }
+        let all = text as NSString
+        var i = offset(from: beginningOfDocument, to: position)
+        // at the end of the last line, stand where its last letter stands
+        if i == all.length, i > 0, all.character(at: i - 1) != 0x0A, all.character(at: i - 1) != 0x2029 { i -= 1 }
+        if i < all.length, layoutManager.isValidGlyphIndex(layoutManager.glyphIndexForCharacter(at: i)) {
+            let g = layoutManager.glyphIndexForCharacter(at: i)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: g, effectiveRange: nil)
+            let baseline = line.origin.y + layoutManager.location(forGlyphAt: g).y + textContainerInset.top
+            r.origin.y = baseline - font.ascender
+        }
+        r.size.height = h
+        return r
+    }
+    #if DEBUG
+    /// The cursor as the editor alone would draw it, for the checks' log.
+    func editorsOwnCaret(for position: UITextPosition) -> CGRect { super.caretRect(for: position) }
+    #endif
     override func deleteBackward() {
         let sel = selectedRange, all = text as NSString
         if sel.length == 0, sel.location <= all.length, all.paragraphRange(for: NSRange(location: sel.location, length: 0)).location == sel.location {
@@ -389,6 +417,13 @@ enum RichText {
     @discardableResult func home() -> RichProbe {
         let all = view.text as NSString, r = all.paragraphRange(for: NSRange(location: max(0, all.length - 1), length: 0))
         view.selectedRange = NSRange(location: all.length == 0 ? 0 : r.location, length: 0); return self
+    }
+    /// The cursor where it now stands: its height, the editor's own height for it, and the height of a line of words.
+    var caret: (ours: CGFloat, editors: CGFloat, line: CGFloat) {
+        view.layoutManager.ensureLayout(for: view.textContainer)
+        let at = view.selectedTextRange?.start ?? view.endOfDocument
+        let own = (view as? WriterView)?.editorsOwnCaret(for: at).height ?? 0
+        return (view.caretRect(for: at).height, own, ceil(((view.typingAttributes[.font] as? UIFont) ?? view.defaultFont).lineHeight))
     }
     var marked: String { RichText.marked(view) }
     var markedAsNote: String { RichText.marked(view, quote: "> ") }

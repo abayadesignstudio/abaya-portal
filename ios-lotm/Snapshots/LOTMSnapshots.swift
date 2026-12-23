@@ -150,6 +150,21 @@ import SnapshotTesting
         XCTAssertEqual(say("numbers end on empty", n), "1. a\n2. b\nc")
         XCTAssertEqual(say("only a bullet", RichProbe().bullets()), "")
     }
+    /// The cursor is never taller than a line of words: in a paragraph, in a list, in a quote, and on the empty line
+    /// after a list has ended (where it stood half as tall again on Joshua's phone, Dec 22).
+    func testCaretIsOneLineTall() {
+        func check(_ name: String, _ p: RichProbe) {
+            let c = p.caret
+            print("PROBE[caret \(name)] ours \(c.ours) editor's own \(c.editors) line \(c.line)")
+            XCTAssertLessThanOrEqual(c.ours, c.line + 0.5, "\(name): the cursor should be no taller than a line of words")
+        }
+        check("empty", RichProbe())
+        check("words", RichProbe().type("Some words"))
+        check("in a bullet", RichProbe().type("Intro\n").bullets().type("one"))
+        check("in a quote", RichProbe().type("Intro\n").quote().type("First"))
+        check("after a list", RichProbe().type("Intro\n").bullets().type("one\n").type("two\n").type("\n"))
+        check("after a quote", RichProbe().type("Intro\n").quote().type("First\n").type("\n"))
+    }
     // No picture of the editor: a text view on the older text system (which this editor uses) comes out blank by
     // every way of photographing it here, though it draws on the simulator's screen. `testWritingTools` (UITests)
     // counts its drawn words there instead.
