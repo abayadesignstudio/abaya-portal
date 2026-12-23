@@ -601,7 +601,14 @@ private struct DropCard: View {
     @State private var shown = false
     @State private var rsvps: [String: String] = [:]
     @State private var hero: URL?
+    @State private var fetched: FPost?
 
+    /// A pinned post is shown whole, as the feed draws it (Joshua, Dec 22): the feed's own copy, so a like shows at once,
+    /// or the post fetched when it is older than the feed has loaded. Until it is here, the words kept with the pin show.
+    private var pinnedPost: FPost? {
+        guard it.kind == .pin, let s = it.sourcePost else { return nil }
+        return m.posts.first(where: { $0.id == s }) ?? fetched
+    }
     private var kicker: String { it.kind == .study ? "Next study" : it.kind == .event ? "Coming up" : "Pinned" }
     private func close() { withAnimation(.easeIn(duration: 0.24)) { shown = false }; DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { m.detail = nil } }
 
@@ -637,6 +644,7 @@ private struct DropCard: View {
             })
         }
         .onAppear { withAnimation(Motion.settle) { shown = true } }
+        .task { if it.kind == .pin, let s = it.sourcePost, pinnedPost == nil { fetched = await m.one(s) } }
         .task { await loadRsvps(); if it.kind == .event, let l = it.link { hero = await LinkMeta.get(l)?.image } }
     }
     private var safeTop: CGFloat { UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.top }.first ?? 47 }
@@ -644,7 +652,11 @@ private struct DropCard: View {
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             if let hero { NetImage(url: hero) { $0.resizable().scaledToFill() } placeholder: { Color(rgb: 0x2a2d1d) }.frame(height: 180).clipShape(RoundedRectangle(cornerRadius: 14)) }
-            HStack(alignment: .top, spacing: 14) {
+            if let p = pinnedPost {
+                // the card brings its own 10 pt of margin; here it lines up with the rest of the sheet
+                PostCard(p: p, m: m, web: web, more: { close(); m.open(p.id, false) }).padding(.horizontal, -10).padding(.bottom, -10)
+            }
+            if pinnedPost == nil { HStack(alignment: .top, spacing: 14) {
                 if it.kind == .study {
                     NetImage(url: it.cover) { $0.resizable().scaledToFill() } placeholder: { Color(rgb: 0x9c5463) }.frame(width: 70, height: 105).clipShape(RoundedRectangle(cornerRadius: 4)).shadow(color: .black.opacity(0.3), radius: 5, y: 4)
                 }
@@ -652,7 +664,7 @@ private struct DropCard: View {
                     Text(it.kind == .pin ? (m.people[it.by ?? ""]?.name ?? "A member") : it.title).font(.serif(24, .semibold)).foregroundStyle(T.ink).fixedSize(horizontal: false, vertical: true)
                     if let a = it.author { Text("by \(a)").font(.serif(16, italic: true)).foregroundStyle(T.muted) }
                 }
-            }
+            } }
             if it.when != nil || it.place != nil {
                 HStack(spacing: 12) {
                     if let d = it.when {
@@ -672,7 +684,7 @@ private struct DropCard: View {
                     }
                 }
             }
-            if let d = (it.kind == .pin ? Optional(it.text) : it.detail), !d.isEmpty {
+            if pinnedPost == nil, let d = (it.kind == .pin ? Optional(it.text) : it.detail), !d.isEmpty {
                 Text(linked(d)).font(.serif(17)).foregroundStyle(T.ink).lineSpacing(3).textSelection(.enabled)
             }
             if let n = it.notes, !n.isEmpty { Text(linked(n)).font(.serif(16)).foregroundStyle(T.muted).lineSpacing(3).textSelection(.enabled) }
@@ -687,7 +699,7 @@ private struct DropCard: View {
         if let p = it.place, !p.isEmpty { b.append(("Directions", { openInApp(it.placeURL ?? URL(string: "https://maps.apple.com/?q=" + (p.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""))!) })) }
         if let f = it.file { b.append(("Reading file", { openInApp(f) })) }
         if let l = it.link { b.append(("Details", { openInApp(l) })) }
-        if let s = it.sourcePost { b.append(("Open the post", { close(); m.open(s, false) })) }
+        if let s = it.sourcePost, pinnedPost == nil { b.append(("Open the post", { close(); m.open(s, false) })) }
         return b
     }
     private func addToCalendar(_ w: Date) {
@@ -1165,7 +1177,7 @@ struct PostActions: View {
         guard let a = await m.auth() else { return }; let db = Supa(a: a)
         if pinned != nil { _ = try? await db.req("DELETE", "/rest/v1/weekly_pins?source_aside_id=eq.\(p.id)") }
         else {
-            let body = (p.showTitle ? p.title + " — " : "") + String(p.body.prefix(400))
+            let body = (p.showTitle ? p.title + " — " : "") + p.body   // all of it: a pin is never a cut-down copy
             _ = try? await db.req("POST", "/rest/v1/weekly_pins", json: ["user_id": a.me, "body": body, "week_start": String(ISO8601DateFormatter().string(from: Date()).prefix(10)),
                                                                      "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(7 * 86400)), "source_aside_id": p.id])
         }

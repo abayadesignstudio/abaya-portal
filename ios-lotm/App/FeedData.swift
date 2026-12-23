@@ -176,6 +176,12 @@ final class FeedModel: ObservableObject {
             ended = r.rows < Self.page; rowLimit += Self.page
         } catch { if !error.cancelled { say("Couldn’t load more: \(error.localizedDescription)") } }
     }
+    /// One post by its id: the feed's own copy when it has it, otherwise fetched (a pinned post can be older than the page).
+    @MainActor func one(_ id: String) async -> FPost? {
+        if let p = posts.first(where: { $0.id == id }) { return p }
+        guard let a = await auth() else { return nil }
+        return (try? await loadPosts(Supa(a: a), ids: [id]))?.posts.first
+    }
     /// One page of the feed, built by the database in one call (`feed_page`): each post with its likes, replies, tags, poll,
     /// quoted post and book. `before`: only posts older than this (the oldest already shown). `ids`: exactly these posts.
     private func loadPosts(_ db: Supa, before: String? = nil, limit: Int? = nil, ids: [String]? = nil) async throws -> (posts: [FPost], rows: Int) {
