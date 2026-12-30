@@ -336,19 +336,16 @@ final class LOTMUITests: XCTestCase {
         XCTAssertEqual(relaunchAndWatch(words), ["Liked"], "A like made just before closing the app was lost or shown late")
         deletePost(words); settle()   // wait out Undo so the post really goes (it was left behind each run)
     }
-    /// A bullet, a number or a quote mark with no words can't be posted.
+    /// An empty writer can't post, and the post writer has no list tools (Joshua had them taken out, Dec 29).
     func testMarksAloneCantPost() throws {
         try signedIn()
         dock.tap()
         let send = app.buttons["compose-send"]
         XCTAssert(send.waitForExistence(timeout: 10), "The writer didn't open")
         XCTAssertFalse(send.isEnabled, "Post is lit on an empty writer")
+        XCTAssert(app.buttons["Quote"].waitForExistence(timeout: 5), "No Quote button")
         for name in ["Bullet list", "Numbered list"] {
-            let b = app.buttons[name]
-            XCTAssert(b.waitForExistence(timeout: 5), "No \(name) button")
-            b.tap(); pause(1); shot("marks-" + name)
-            XCTAssertFalse(send.isEnabled, "Post is lit with only a \(name) mark in the box")
-            b.tap(); pause(0.5)
+            XCTAssertFalse(app.buttons[name].exists, "The post writer still has a \(name) button")
         }
     }
     /// The writer's tools work in among the words, as in a professional writing app: several quotes between ordinary

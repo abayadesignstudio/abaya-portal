@@ -340,8 +340,7 @@ struct ComposeView: View {
                 Button { focus = nil; sheet = .book } label: { barTool("book") }.foregroundStyle(m.book == nil ? C.muted : C.ink).accessibilityLabel("Tag a book")
                 Button { let away = focus == nil; if away { focus = target.id }; DispatchQueue.main.asyncAfter(deadline: .now() + (away ? 0.4 : 0)) { insertTool("#") } } label: { barTool("hash") }.accessibilityLabel("Topic")
                 if !m.toNotes && m.editing == nil { Button { withAnimation(.snappy) { if m.poll == nil { m.poll = ["", ""] } } } label: { barTool("pollbars") }.foregroundStyle(m.poll == nil ? C.muted : C.ink).accessibilityLabel("Poll") }
-                Button { listTool("bullet") } label: { Image(systemName: "list.bullet").font(.system(size: 19)).frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle()) }.accessibilityLabel("Bullet list")
-                Button { listTool("number") } label: { Image(systemName: "list.number").font(.system(size: 19)).frame(maxWidth: .infinity).frame(height: 44).contentShape(Rectangle()) }.accessibilityLabel("Numbered list")
+                // no bullet or numbered list tools in the post writer (Joshua, Dec 29): they were what kept failing; a post that has a list still shows it
                 if !m.toNotes && m.editing == nil {
                     let canAdd = !(m.posts.last?.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) || (m.posts.last?.images.isEmpty == false)
                     Button {

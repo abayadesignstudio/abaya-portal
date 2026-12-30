@@ -1119,7 +1119,7 @@ struct ChatScreen: View {
     private var thread: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 5) {   // messages of one run sat 2 pt apart: too close (Joshua, Dec 22)
                     if m.stage == .waiting {
                         Text("You’re in. The key that unlocks this chat is shared with you the next time someone else in it opens it.")
                             .font(.sans(14)).foregroundStyle(T.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(24)
@@ -1392,14 +1392,14 @@ struct ChatScreen: View {
                     Button { typing = false; polling = true } label: { Label("Poll", systemImage: "chart.bar") }
                 } label: {
                     Image(systemName: "plus").font(.system(size: 18, weight: .regular)).foregroundStyle(T.ink)
-                        .frame(width: 38, height: 38).background(Circle().fill(.ultraThinMaterial)).overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
+                        .frame(width: 44, height: 44).background(Circle().fill(.ultraThinMaterial)).overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 1))
                 }
                 .accessibilityLabel("Add a photo, file or poll")
                 // the field, as in Messages: a thin outlined capsule; the send arrow sits inside its right end once there is something to send
                 HStack(alignment: .bottom, spacing: 4) {
                     TextField("", text: $text, prompt: Text("Message").foregroundColor(T.muted), axis: .vertical)
                         .font(.system(size: 17)).foregroundStyle(T.ink).lineLimit(1...6).focused($typing)
-                        .padding(.leading, 14).padding(.vertical, 8).frame(minHeight: 38)
+                        .padding(.leading, 16).padding(.vertical, 11).frame(minHeight: 44)   // as tall as Messages' field (Joshua, Dec 22: it felt short)
                         .accessibilityIdentifier("chat-field")
                     if ok {
                         Button {
@@ -1407,17 +1407,17 @@ struct ChatScreen: View {
                             text = ""; attach = nil; replyTo = nil
                             withAnimation(.snappy(duration: 0.22)) { m.send(t, attach: a, replyTo: r) }
                         } label: {
-                            GlyphView(n: "arrowup", s: 17, w: 2.6).foregroundStyle(T.paper).frame(width: 30, height: 30).background(Circle().fill(T.ink))
+                            GlyphView(n: "arrowup", s: 17, w: 2.6).foregroundStyle(T.paper).frame(width: 32, height: 32).background(Circle().fill(T.ink))
                         }
-                        .buttonStyle(.plain).padding(.trailing, 4).padding(.bottom, 4)
+                        .buttonStyle(.plain).padding(.trailing, 6).padding(.bottom, 6)
                         .transition(.scale(scale: 0.5).combined(with: .opacity))
                         .accessibilityLabel("Send").accessibilityIdentifier("chat-send")
                     }
                 }
                 .padding(.trailing, ok ? 0 : 10)
-                .background(RoundedRectangle(cornerRadius: 19).fill(Color.black.opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 19).stroke(Color.white.opacity(0.22), lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 19))
+                .background(RoundedRectangle(cornerRadius: 22).fill(Color.black.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.22), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
                 .animation(.snappy(duration: 0.18), value: ok)
                 .accessibilityElement(children: .contain).accessibilityIdentifier("chat-field-box")
             }

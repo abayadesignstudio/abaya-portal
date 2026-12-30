@@ -340,6 +340,17 @@ final class LibraryModel: ObservableObject {
         do { _ = try await db.req("POST", "/rest/v1/club_updates", json: r); say("Reading updated"); await load(); NotificationCenter.default.post(name: .lotmFeedChanged, object: nil); return true }
         catch { say(error.localizedDescription); return false }
     }
+    /// Take a book off the club's shelf (an administrator; the sheet asks first). Every posting of that title goes,
+    /// or an older one would take its place. Members' own shelves, ratings and posts about the book are left alone.
+    func removeClub(_ b: LUpdate) async {
+        guard let db = await db() else { return }
+        let t = b.title.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? b.title
+        do {
+            let d = try await db.req("DELETE", "/rest/v1/club_updates?book_title=eq.\(t)&select=id", prefer: "return=representation")
+            let gone = ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]])?.count ?? 0
+            say(gone > 0 ? "Removed from LOTM’s books" : "Couldn’t remove it"); await load()
+        } catch { say("Couldn’t remove it") }
+    }
     func completeForClub(_ b: LUpdate) async {
         guard let db = await db() else { return }
         do {
@@ -1026,7 +1037,7 @@ struct LibraryScreen: View {
                 EventCard(e: e, onRemove: m.admin ? { Task { await m.removeEvent(e) } } : nil).contentShape(Rectangle()).onTapGesture { openEvent(e) }
                 if e.id.lowercased() == tickets.eventId { ReserveTickets(say: { m.say($0) }).padding(.horizontal, 20).padding(.top, -2).padding(.bottom, 8) }
             }
-            if m.events.isEmpty { Text("Nothing on the calendar yet.").font(.sans(14)).foregroundStyle(T.muted).padding(.horizontal, 4) }
+            if m.events.isEmpty && !m.current.contains(where: { $0.studyAt != nil }) { Text("Nothing on the calendar yet.").font(.sans(14)).foregroundStyle(T.muted).padding(.horizontal, 4) }
             Button { pastOpen.toggle(); if pastOpen { Task { await m.loadMeetings() } } } label: { Text(pastOpen ? "Hide past events ▴" : "Past events ▾").font(.sans(14, .semibold)).foregroundStyle(T.muted).padding(.vertical, 6).padding(.horizontal, 4) }.buttonStyle(.plain)
             if pastOpen {
                 VStack(spacing: 0) {
@@ -1389,6 +1400,7 @@ private struct ClubBookSheet: View {
     @State private var clubPage = ""
     @State private var clubTotal = ""
     @State private var confirm = false
+    @State private var confirmRemove = false
     /// What the group is reading to, as the schedule has it.
     private var assigned: String? {
         if let pos = b.position, !pos.isEmpty, pos != "TBD" { return pos }
@@ -1418,12 +1430,16 @@ private struct ClubBookSheet: View {
                 if let line = assigned { Text(line).font(.sans(15, .semibold)).foregroundStyle(T.ink) }
                 if m.myFor(b) == nil { Button("Add to my library") { close(); Task { await m.joinClub(b) } }.buttonStyle(LBtn()) }
                 if m.admin { Button("Mark complete for LOTM") { confirm = true }.buttonStyle(LBtn(ghost: true)) }
+                if m.admin { Button("Remove from LOTM’s books") { confirmRemove = true }.buttonStyle(LBtn(ghost: true)).accessibilityIdentifier("club-remove") }
             }
             .padding(.horizontal, 20)
         }
         .background(T.card.ignoresSafeArea()).preferredColorScheme(.dark)
         .confirmationDialog("Mark “\(lshort(b.title))” complete for LOTM? It moves to the end of this year’s books.", isPresented: $confirm, titleVisibility: .visible) {
             Button("Mark complete") { close(); Task { await m.completeForClub(b) } }
+        }
+        .confirmationDialog("Remove “\(lshort(b.title))” from LOTM’s books? Its study date and reading go with it. Members’ own shelves and notes are not touched.", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { close(); Task { await m.removeClub(b) } }
         }
     }
 }
