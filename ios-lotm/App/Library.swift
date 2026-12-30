@@ -21,6 +21,14 @@ private func lsame(_ a: String, _ b: String) -> Bool { let x = lnorm(a), y = lno
 private func lurl(_ s: Any?) -> URL? { (s as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) } }
 private func nz(_ v: Any?) -> Any { v ?? NSNull() }
 private func ne(_ s: String) -> Any { s.isEmpty ? NSNull() : s }
+/// What to tell the member when a book couldn't be added: plain words, never the database's own.
+private func shelfSays(_ error: Error) -> String {
+    let m = error.localizedDescription, l = m.lowercased()
+    if l.contains("duplicate") { return "Already in your library" }
+    if l.contains("give the book a title") { return "Give the book a title" }
+    if l.contains("constraint") || l.contains("relation") || l.contains("column") { return "Couldn’t add that book. Try entering it by hand." }
+    return m
+}
 private func lday(_ d: Date = Date()) -> String { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d) }
 private func liso(_ d: Date = Date()) -> String { ISO8601DateFormatter().string(from: d) }
 private func amazon(_ title: String, _ author: String?, _ url: String?) -> URL {
@@ -190,12 +198,13 @@ final class LibraryModel: ObservableObject {
     func edition(_ f: LFound) async -> String? {
         guard let db = await db() else { return nil }
         if let i = f.isbn, !i.isEmpty, let id = try? await db.rows("/rest/v1/editions?isbn13=eq.\(i)&select=id").first?["id"] as? String { return id }
-        let row: [String: Any] = ["isbn13": nz(f.isbn), "title": f.title, "author": nz(f.author), "publisher": nz(f.publisher), "publication_year": nz(f.year.flatMap { Int($0) }),
+        // no ISBN is sent as none, never as "": the catalogue takes thirteen digits or nothing
+        let row: [String: Any] = ["isbn13": ne(f.isbn ?? ""), "title": f.title, "author": nz(f.author), "publisher": nz(f.publisher), "publication_year": nz(f.year.flatMap { Int($0) }),
                                   "total_pages": nz(f.pages), "cover_url": nz(f.cover), "book_url": nz(f.bookURL), "edition_label": nz(f.label), "created_by": db.a.me]
         do {
             let d = try await db.req("POST", "/rest/v1/editions?select=id", json: row, prefer: "return=representation")
             return ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]])?.first?["id"] as? String
-        } catch { say(error.localizedDescription); return nil }
+        } catch { say(shelfSays(error)); return nil }
     }
     static func search(_ q: String) async -> [LFound] {
         let t = q.trimmingCharacters(in: .whitespaces), v = t.replacingOccurrences(of: #"[-\s]"#, with: "", options: .regularExpression)
@@ -209,14 +218,14 @@ final class LibraryModel: ObservableObject {
         do {
             _ = try await db.req("POST", "/rest/v1/current_reads", json: ["user_id": db.a.me, "edition_id": eid, "status": want ? "want" : "reading", "current_page": 0, "sort_order": front, "started_at": lday()])
             say("Added \(f.title)"); await load()
-        } catch { say(error.localizedDescription) }
+        } catch { say(shelfSays(error)) }
     }
     func addByHand(title: String, author: String, pages: String, want: Bool) async {
         guard let db = await db() else { return }
         do {
             _ = try await db.req("POST", "/rest/v1/current_reads", json: ["user_id": db.a.me, "custom_title": title, "custom_author": ne(author), "custom_total_pages": nz(Int(pages)), "status": want ? "want" : "reading", "current_page": 0, "sort_order": front])
-            await load()
-        } catch { say(error.localizedDescription) }
+            say("Added \(title)"); await load()
+        } catch { say(shelfSays(error)) }
     }
     /// A club book needs a catalogued edition: one a member already added, else the book lookup (Amazon link, then title).
     private func clubEdition(title: String, author: String?, url: String?, cover: URL?) async -> String? {
