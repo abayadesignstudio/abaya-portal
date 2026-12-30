@@ -351,6 +351,15 @@ final class LibraryModel: ObservableObject {
             say(gone > 0 ? "Removed from LOTM’s books" : "Couldn’t remove it"); await load()
         } catch { say("Couldn’t remove it") }
     }
+    /// Take a finished book off the club's shelf (an administrator, after the dialog).
+    func removePast(_ b: LPast) async {
+        guard let db = await db() else { return }
+        do {
+            let d = try await db.req("DELETE", "/rest/v1/books_read?id=eq.\(b.id)&select=id", prefer: "return=representation")
+            let gone = ((try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]])?.count ?? 0
+            say(gone > 0 ? "Removed from LOTM’s books" : "Couldn’t remove it"); await load()
+        } catch { say("Couldn’t remove it") }
+    }
     func completeForClub(_ b: LUpdate) async {
         guard let db = await db() else { return }
         do {
@@ -771,6 +780,7 @@ struct LibraryScreen: View {
     @State private var searching: Bool?            // nil closed; true = want to read
     @State private var byHand: Bool?
     @State private var clubBook: LUpdate?
+    @State private var pastPick: LPast?
     @State private var clubKey = ""
     @State private var editing: UpdateDraft?
     @State private var clubSearch = false
@@ -867,7 +877,6 @@ struct LibraryScreen: View {
         goals
         shelf("Want to read", m.want, want: true, ghosts: [])
         shelf("Finished · \(m.finished.count)", m.finished, want: false, ghosts: finishedGhosts())
-        MyTickets(say: { m.say($0) }, archived: true).padding(.top, 8)
     }
     private func pct(_ r: LRead?) -> Int {
         guard let r, let t = r.total, t > 0, r.page > 0 else { return 0 }
@@ -901,6 +910,7 @@ struct LibraryScreen: View {
         }
         return out
     }
+    private func openPast(_ b: LPast) { if b.book != nil { BookOpener.shared.show(b.book) } else { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) } }
     private func clubItems() -> [ShelfItem] {
         var books: [(Int, ShelfItem)] = []
         for (i, b) in m.current.enumerated() {
@@ -915,7 +925,7 @@ struct LibraryScreen: View {
         for (i, b) in m.doneThisYear.enumerated() {
             let month = b.created.formatted(.dateTime.month(.wide))
             let item = ShelfItem(id: "done" + b.id, title: lshort(b.title), cover: b.cover, shade: SHADES[(i + 4) % SHADES.count], movable: m.admin,
-                                 sub: AnyView(Text("Read · \(month)").font(.sans(12)).foregroundStyle(T.muted)), open: { if b.book != nil { BookOpener.shared.show(b.book) } else { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) } })
+                                 sub: AnyView(Text("Read · \(month)").font(.sans(12)).foregroundStyle(T.muted)), open: { if m.admin { pastPick = b } else { openPast(b) } })
             books.append((rank(b.title, done: true), item))
         }
         var out: [ShelfItem] = m.admin ? [ShelfItem(id: "addclub", title: "Add an LOTM book", plus: true, open: { pending = nil; clubSearch = true })] : []
@@ -1029,6 +1039,11 @@ struct LibraryScreen: View {
             else { HStack(spacing: 14) { ForEach(0..<3, id: \.self) { _ in Bone(w: 110, h: 166, r: 6) } }.frame(maxWidth: .infinity).padding(.vertical, 20).shimmer() }
         } else {
             Shelf(items: clubItems(), w: 150, start: m.admin ? 1 : 0, onCenter: { clubKey = $0 }, onDrag: { shelfDrag = $0 }, onReorder: { ids in Task { await m.reorderClub(ids) } })
+                // an administrator's tap on a finished club book asks what to do with it; removing it asks again in its own words
+                .confirmationDialog(pastPick.map { "“\(lshort($0.title))”" } ?? "", isPresented: Binding(get: { pastPick != nil }, set: { if !$0 { pastPick = nil } }), titleVisibility: .visible) {
+                    Button("Open the book") { if let b = pastPick { openPast(b) } }
+                    Button("Remove from LOTM’s books", role: .destructive) { if let b = pastPick { Task { await m.removePast(b) } } }
+                } message: { Text("Removing it takes it off the club’s shelf only. Members’ own shelves, ratings and notes are not touched.") }
         }
         H2(t: "Upcoming Events", action: m.admin ? "Add" : "Suggest") { eventForm = true }
         clubCard.padding(.top, -14).padding(.bottom, 10).animation(.easeOut(duration: 0.25), value: clubKey)

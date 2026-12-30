@@ -47,7 +47,7 @@ final class LOTMUITests: XCTestCase {
     }
     static let chrome: Set<String> = ["Like", "Liked", "Save", "Saved", "Reply", "Share", "More for this post", "Undo", "Delete", "Cancel", "Post", "Save draft",
         "Feed", "Library", "Settings", "Notifications", "Search", "Write a post", "Edit", "Quote in a post", "Who can reply", "Everyone", "No one",
-        "Everyone in the club", "No one: replies off", "Recently deleted", "Restore", "Drafts and scheduled", "Post deleted", "Replies turned off", "Everyone can reply"]
+        "Everyone in the club", "No one: replies off", "Recently deleted", "Past tickets", "No past tickets.", "Restore", "Drafts and scheduled", "Post deleted", "Replies turned off", "Everyone can reply"]
     static func redact(_ line: String) -> String {
         var out = line
         for key in ["label", "value", "placeholderValue", "title"] {
@@ -487,17 +487,19 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Posts about it")).firstMatch.waitForExistence(timeout: 20), "The book page doesn't list the post")
         shot("book-from-post")
     }
-    /// Tickets for an event that is over sit folded under "Past tickets" at the foot of My Library, without Release.
+    /// Tickets for an event that is over are in Settings › Past tickets (not in My Library), without Release.
     func testPastTickets() throws {
         try signedIn()
-        app.buttons["Library"].tap(); pause(1.5)
-        if app.buttons["My Library"].firstMatch.exists { app.buttons["My Library"].firstMatch.tap(); pause(1.5) }
-        let past = app.buttons["past-tickets"]
-        var n = 0; while !past.exists && n < 25 { app.swipeUp(); n += 1 }
-        guard past.exists else { throw XCTSkip("The test member holds no past tickets (seeded only for a full check)") }
-        XCTAssertFalse(app.staticTexts["Rejoice! · PCPC Christmas Concert"].exists, "Past tickets should start folded")
-        past.tap(); pause(1); app.swipeUp(); pause(0.5)
-        XCTAssert(app.staticTexts["Rejoice! · PCPC Christmas Concert"].waitForExistence(timeout: 5), "Unfolding Past tickets shows no ticket")
+        app.buttons["Settings"].firstMatch.tap(); pause(2)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Past tickets'")).firstMatch
+        scrollTo(row)
+        XCTAssert(row.waitForExistence(timeout: 10), "No Past tickets in Settings")
+        row.tap(); pause(2)
+        let ticket = app.staticTexts["Rejoice! · PCPC Christmas Concert"]
+        if !ticket.waitForExistence(timeout: 20) {
+            XCTAssert(app.descendants(matching: .any).matching(identifier: "no-past-tickets").firstMatch.exists, "Past tickets opened showing neither a ticket nor that there are none")
+            throw XCTSkip("The test member holds no past tickets (seeded only for a full check)")
+        }
         XCTAssertFalse(app.buttons["Release"].exists, "A past ticket offers Release")
         shot("past-tickets")
     }

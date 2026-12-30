@@ -117,12 +117,34 @@ struct ReserveTickets: View {
     }
 }
 
+/// Settings › Past tickets: tickets for events that are over go here by themselves (Joshua, Dec 29), still to open as PDFs.
+struct PastTicketsSheet: View {
+    @ObservedObject var t = TicketsModel.shared
+    @State private var said = ""
+    var body: some View {
+        SheetBody {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Past tickets").font(.serif(22, .semibold)).foregroundStyle(T.ink)
+                Text("Tickets move here once their event is over.").font(.sans(13)).foregroundStyle(T.muted)
+                if !said.isEmpty { Text(said).font(.sans(13)).foregroundStyle(T.muted) }
+                if t.mine.contains(where: { $0.ended }) { MyTickets(say: { said = $0 }, archived: true, folded: false) }
+                else { Text("No past tickets.").font(.sans(15)).foregroundStyle(T.muted).padding(.vertical, 12).accessibilityIdentifier("no-past-tickets") }
+            }
+            .padding(.horizontal, 16)
+        }
+        .background(T.card.ignoresSafeArea()).preferredColorScheme(.dark)
+        .task { await t.load() }
+    }
+}
+
 /// My Library: the member's reserved tickets, each to open, add to Apple Wallet, or give back.
 struct MyTickets: View {
     @ObservedObject var t = TicketsModel.shared
     let say: (String) -> Void
-    /// false: tickets for events still to come, at the top of My Library. true: past ones, folded away at the bottom.
+    /// false: tickets for events still to come, at the top of My Library. true: past ones (Settings › Past tickets).
     var archived = false
+    /// false: past tickets shown open, with no heading to unfold (Settings › Past tickets).
+    var folded = true
     @State private var shown = false
     @State private var preview: URL?
     @State private var busy: String?
@@ -132,7 +154,9 @@ struct MyTickets: View {
         let all = t.mine.filter { $0.ended == archived }.flatMap { r in r.tickets.enumerated().map { (r, $0.element, $0.offset) } }
         if !all.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                if archived {
+                if archived && !folded {
+                    EmptyView()
+                } else if archived {
                     Button { withAnimation(Motion.base) { shown.toggle() } } label: {
                         HStack(spacing: 8) {
                             Text("Past tickets").font(.serif(20, .semibold)).foregroundStyle(T.ink)
@@ -144,7 +168,7 @@ struct MyTickets: View {
                 } else {
                     Text("Tickets").font(.serif(22, .semibold)).foregroundStyle(T.ink).padding(.horizontal, 4)
                 }
-                if !archived || shown {
+                if !archived || shown || !folded {
                 ForEach(all, id: \.1) { r, id, i in
                     HStack(spacing: 0) {
                         Color(rgb: 0x1b1a19).frame(width: 86).overlay(NetImage(url: URL(string: "https://lotmstudy.org/christmas/candlelight.jpg")) { $0.resizable().scaledToFill() } placeholder: { Color.clear }).clipped()

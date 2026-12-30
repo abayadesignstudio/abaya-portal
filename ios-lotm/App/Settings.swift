@@ -14,7 +14,7 @@ private struct Report: Identifiable { let id: String, reporter: String, reason: 
 /// A post or note the server is keeping for 30 days after it was deleted.
 struct Binned: Identifiable { let id: String, note: Bool, user: String, by: String?, text: String, deleted: Date, kind: String }
 
-private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin, guests; var id: String { rawValue } }
+private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin, guests, tickets; var id: String { rawValue } }
 
 final class SettingsModel: ObservableObject {
     @Published var me = Me()
@@ -198,7 +198,8 @@ struct SettingsScreen: View {
                         GroupRow(icon: "bell", label: "Notifications", action: { sheet = .notifications }) { Chevron() }; GroupLine()
                         GroupRow(icon: "pencil", label: "Drafts and scheduled", action: { sheet = .drafts }) { HStack(spacing: 8) { CountText(n: m.drafts.count); Chevron() } }; GroupLine()
                         GroupRow(icon: "bookmark", label: "Saved posts", action: { presentSlide(SavedScreen(feed: feed)) }) { Chevron() }; GroupLine()
-                        GroupRow(icon: "trash", label: "Recently deleted", action: { sheet = .bin }) { HStack(spacing: 8) { CountText(n: m.bin.count); Chevron() } }
+                        GroupRow(icon: "trash", label: "Recently deleted", action: { sheet = .bin }) { HStack(spacing: 8) { CountText(n: m.bin.count); Chevron() } }; GroupLine()
+                        GroupRow(icon: "calendar", label: "Past tickets", action: { sheet = .tickets }) { Chevron() }
                     }
                     .padding(.top, 12)
                     Card14 {
@@ -274,6 +275,7 @@ struct SettingsScreen: View {
         case .seasons: SeasonsSheet(auth: { await feed.auth() })
         case .bin: BinSheet(m: m, people: feed.people)
         case .guests: GuestsSheet(auth: { await feed.auth() })
+        case .tickets: PastTicketsSheet()
         }
     }
 }
