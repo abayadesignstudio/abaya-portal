@@ -275,7 +275,7 @@ struct SettingsScreen: View {
         case .seasons: SeasonsSheet(auth: { await feed.auth() })
         case .bin: BinSheet(m: m, people: feed.people)
         case .guests: GuestsSheet(auth: { await feed.auth() })
-        case .tickets: PastTicketsSheet()
+        case .tickets: PastTicketsSheet(auth: { await feed.auth() })
         }
     }
 }

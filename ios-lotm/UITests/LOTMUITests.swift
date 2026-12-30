@@ -496,10 +496,9 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(row.waitForExistence(timeout: 10), "No Past tickets in Settings")
         row.tap(); pause(2)
         let ticket = app.staticTexts["Rejoice! · PCPC Christmas Concert"]
-        if !ticket.waitForExistence(timeout: 20) {
-            XCTAssert(app.descendants(matching: .any).matching(identifier: "no-past-tickets").firstMatch.exists, "Past tickets opened showing neither a ticket nor that there are none")
-            throw XCTSkip("The test member holds no past tickets (seeded only for a full check)")
-        }
+        // The test member holds a past ticket (no. 35, kept on purpose), and Settings is opened here before the Library
+        // ever is: no ticket showing is a failure, not a skip (build 233 showed "No past tickets." this way).
+        XCTAssert(ticket.waitForExistence(timeout: 30), "Settings › Past tickets doesn't show the test member's past ticket")
         XCTAssertFalse(app.buttons["Release"].exists, "A past ticket offers Release")
         shot("past-tickets")
     }

@@ -119,6 +119,9 @@ struct ReserveTickets: View {
 
 /// Settings › Past tickets: tickets for events that are over go here by themselves (Joshua, Dec 29), still to open as PDFs.
 struct PastTicketsSheet: View {
+    /// The tickets need the member's session. Only My Library used to hand it over, so opened from Settings before
+    /// the Library had been, this sheet found no tickets (build 233).
+    let auth: () async -> SupaAuth?
     @ObservedObject var t = TicketsModel.shared
     @State private var said = ""
     var body: some View {
@@ -133,7 +136,7 @@ struct PastTicketsSheet: View {
             .padding(.horizontal, 16)
         }
         .background(T.card.ignoresSafeArea()).preferredColorScheme(.dark)
-        .task { await t.load() }
+        .task { t.auth = auth; await t.load() }
     }
 }
 
