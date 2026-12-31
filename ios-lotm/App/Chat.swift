@@ -728,6 +728,7 @@ struct ChatListScreen: View {
     @State private var went = false
     @State private var removing: Convo?
     @State private var query = ""
+    @FocusState private var searching: Bool
     private var shown: [Convo] {
         let q = query.trimmingCharacters(in: .whitespaces)
         return q.isEmpty ? s.convos : s.convos.filter { s.name($0).localizedCaseInsensitiveContains(q) }
@@ -736,12 +737,7 @@ struct ChatListScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             if !embedded {
-                PageBar(title: "Chat", onBack: { close() }) {
-                    if s.stage == .ready {
-                        Button { composing = true } label: { GlyphView(n: "pencil", s: 20).foregroundStyle(T.ink).frame(width: 40, height: 36).hit44(40, 36) }
-                            .accessibilityLabel("New message")
-                    }
-                }
+                PageBar(title: "Chat", onBack: { close() }) { EmptyView() }
             } else if s.stage != .ready { heading }
             switch s.stage {
             case .loading: ListSkeleton(rows: 7, face: 50).padding(.top, 8); Spacer()
@@ -759,15 +755,36 @@ struct ChatListScreen: View {
         .sheet(isPresented: $composing) { NewChat(s: s) { c in composing = false; open(c) } }
     }
 
-    /// As a page of the app, its title and the new-message button scroll with the list.
+    /// As at the foot of Messages (Joshua, Dec 31): search, and the new-message button in its own circle beside it.
+    /// On the Chat tab it floats just above the dock; with the keyboard up it sits on the keyboard.
+    private var foot: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 16, weight: .medium)).foregroundStyle(T.muted)
+                TextField("", text: $query, prompt: Text("Search").foregroundColor(T.muted)).font(.system(size: 17)).foregroundStyle(T.ink)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).focused($searching).accessibilityIdentifier("chat-search")
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T.muted) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
+            }
+            .padding(.horizontal, 14).frame(height: 46)
+            .background(Capsule().fill(Color(rgb: 0x454934)))
+            .overlay(Capsule().stroke(.white.opacity(0.16), lineWidth: 1))
+            Button { composing = true } label: {
+                GlyphView(n: "pencil", s: 22).foregroundStyle(T.ink).frame(width: 46, height: 46)
+                    .background(Circle().fill(Color(rgb: 0x454934))).overlay(Circle().stroke(.white.opacity(0.16), lineWidth: 1))
+            }
+            .buttonStyle(Press(scale: 0.92)).accessibilityLabel("New message").accessibilityIdentifier("chat-new")
+        }
+        .padding(.horizontal, 16)
+        .shadow(color: Color(rgb: 0x0c0e08, 0.18), radius: 10, y: 4)
+        .padding(.bottom, searching ? 8 : (embedded ? 78 : 10))
+        .animation(.easeOut(duration: 0.18), value: searching)
+    }
+
+    /// As a page of the app, its title scrolls with the list.
     private var heading: some View {
         HStack {
             Text("Chat").font(.serif(20, .semibold)).foregroundStyle(T.ink)
             Spacer()
-            if s.stage == .ready {
-                Button { composing = true } label: { GlyphView(n: "pencil", s: 20).foregroundStyle(T.ink).frame(width: 40, height: 36).hit44(40, 36) }
-                    .buttonStyle(.plain).accessibilityLabel("New message")
-            }
         }
         .padding(.leading, 20).padding(.trailing, 10).frame(height: 50)
     }
@@ -775,16 +792,6 @@ struct ChatListScreen: View {
     private var list: some View {
         List {
             if embedded { heading.listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden) }
-            // search by name, as at the top of Messages
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium)).foregroundStyle(T.muted)
-                TextField("", text: $query, prompt: Text("Search").foregroundColor(T.muted)).font(.system(size: 17)).foregroundStyle(T.ink)
-                    .autocorrectionDisabled().textInputAutocapitalization(.never).accessibilityIdentifier("chat-search")
-                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(T.muted) }.buttonStyle(.plain).accessibilityLabel("Clear search") }
-            }
-            .padding(.horizontal, 10).frame(height: 36).background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.08)))
-            .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 6)
-            .listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden)
             ForEach(shown) { c in
                 Button { open(c) } label: { row(c) }.buttonStyle(.plain).accessibilityIdentifier("chat-row")
                     .listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden)
@@ -806,13 +813,15 @@ struct ChatListScreen: View {
                     Image(systemName: "lock.fill").font(.system(size: 10, weight: .semibold))
                     Text("Every chat is end-to-end encrypted.").font(.sans(12))
                 }
-                .foregroundStyle(T.muted).padding(.top, 24).padding(.bottom, 120)
+                .foregroundStyle(T.muted).padding(.top, 24).padding(.bottom, 190)
             }
             .frame(maxWidth: .infinity)
             .listRowInsets(EdgeInsets()).listRowBackground(T.paper).listRowSeparator(.hidden)
         }
         .listStyle(.plain).scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.interactively)
         .refreshable { await Task { await s.loadConvos() }.value }
+        .overlay(alignment: .bottom) { foot }
         .confirmationDialog(removing?.kind == "group" ? "Leave this group?" : "Delete this chat?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
             Button(removing?.kind == "group" ? "Leave" : "Delete", role: .destructive) { if let c = removing { Task { await s.remove(s.me, from: c) } } }
         } message: { Text("It’s removed from your list and you stop getting its messages. The others keep their copy.") }

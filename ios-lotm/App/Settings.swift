@@ -14,7 +14,7 @@ private struct Report: Identifiable { let id: String, reporter: String, reason: 
 /// A post or note the server is keeping for 30 days after it was deleted.
 struct Binned: Identifiable { let id: String, note: Bool, user: String, by: String?, text: String, deleted: Date, kind: String }
 
-private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin, guests, tickets; var id: String { rawValue } }
+private enum SettingsSheet: String, Identifiable { case profile, members, notifications, drafts, mutes, reports, seasons, bin, guests, tickets, password; var id: String { rawValue } }
 
 final class SettingsModel: ObservableObject {
     @Published var me = Me()
@@ -215,6 +215,7 @@ struct SettingsScreen: View {
                         GroupRow(icon: "link", label: "Terms of Use", action: { openInApp(URL(string: "https://lotmstudy.org/terms")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
                         GroupRow(icon: "link", label: "Privacy Policy", action: { openInApp(URL(string: "https://lotmstudy.org/privacy")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
                         GroupRow(icon: "link", label: "Help and support", action: { openInApp(URL(string: "https://lotmstudy.org/support")!) }) { Text("↗").font(.sans(15)).foregroundStyle(T.chev) }; GroupLine()
+                        GroupRow(icon: "settings", label: "Change password", action: { sheet = .password }) { Chevron() }; GroupLine()
                         GroupRow(icon: "logout", label: "Sign out", danger: true, action: { confirmSignOut = true }) { EmptyView() }
                     }
                     .padding(.top, 12)
@@ -276,6 +277,7 @@ struct SettingsScreen: View {
         case .bin: BinSheet(m: m, people: feed.people)
         case .guests: GuestsSheet(auth: { await feed.auth() })
         case .tickets: PastTicketsSheet(auth: { await feed.auth() })
+        case .password: PasswordSheet { sheet = nil }
         }
     }
 }
@@ -290,6 +292,59 @@ private struct Note: View {
     let t: String
     var body: some View { Text(t).font(.sans(12.5)).foregroundStyle(T.muted).lineSpacing(3).padding(.horizontal, 30).padding(.top, 6) }
 }
+/// Settings › Change password: the current password, then the new one twice.
+private struct PasswordSheet: View {
+    let done: () -> Void
+    @State private var current = ""
+    @State private var new = ""
+    @State private var again = ""
+    @State private var busy = false
+    @State private var said = ""
+    @State private var changed = false
+    private var ready: Bool { !current.isEmpty && new.count >= 8 && new == again && !busy }
+    var body: some View {
+        SheetBody {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Change password").font(.serif(22, .semibold)).foregroundStyle(T.ink)
+                if changed {
+                    Text("Your password is changed. Use the new one the next time you sign in.").font(.sans(15)).foregroundStyle(T.ink).accessibilityIdentifier("password-changed")
+                    Button { done() } label: { Text("Done").font(.sans(16, .semibold)).foregroundStyle(T.paper).frame(maxWidth: .infinity).frame(height: 46).background(Capsule().fill(T.ink)) }.buttonStyle(.plain)
+                } else {
+                    secret("Current password", $current, .password, "password-current")
+                    secret("New password (8 characters or more)", $new, .newPassword, "password-new")
+                    secret("New password again", $again, .newPassword, "password-again")
+                    if !said.isEmpty { Text(said).font(.sans(14)).foregroundStyle(T.like).accessibilityIdentifier("password-said") }
+                    else if !again.isEmpty && new != again { Text("The two new passwords don’t match.").font(.sans(14)).foregroundStyle(T.muted) }
+                    Button {
+                        busy = true; said = ""
+                        Task {
+                            do { try await Session.shared.changePassword(current: current, new: new); changed = true }
+                            catch { said = error.localizedDescription }
+                            busy = false
+                        }
+                    } label: {
+                        Text(busy ? "Saving…" : "Save password").font(.sans(16, .semibold)).foregroundStyle(T.paper).frame(maxWidth: .infinity).frame(height: 46)
+                            .background(Capsule().fill(T.ink)).opacity(ready ? 1 : 0.4)
+                    }
+                    .buttonStyle(.plain).disabled(!ready).accessibilityIdentifier("password-save")
+                    Text("Forgotten the current one? Sign out and use “Forgot password?” on the sign-in screen.").font(.sans(13)).foregroundStyle(T.muted)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .background(T.card.ignoresSafeArea()).preferredColorScheme(.dark)
+    }
+    private func secret(_ label: String, _ text: Binding<String>, _ kind: UITextContentType, _ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label).font(.sans(13, .semibold)).foregroundStyle(T.muted)
+            SecureField("", text: text).textContentType(UserDefaults.standard.bool(forKey: "lotmStill") ? nil : kind)   // the checks type here; the strong-password panel would cover the field.font(.sans(16)).foregroundStyle(T.ink)
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(RoundedRectangle(cornerRadius: 12).fill(T.paper)).overlay(RoundedRectangle(cornerRadius: 12).stroke(T.softBd))
+                .accessibilityIdentifier(id)
+        }
+    }
+}
+
 private struct Field: View {
     let label: String
     @Binding var text: String

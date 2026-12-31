@@ -493,7 +493,7 @@ private struct PostBody: View {
                     .buttonStyle(ActionStyle()).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45).accessibilityLabel("Reply")
                 Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                     .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-                Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8) }
+                Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8).offset(x: -1, y: 1) }   // centred by eye, not by its box (Joshua, Dec 31)
                     .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
                     .sheet(isPresented: $sending) { SendPostSheet(post: CPostRef(p)).presentationDetents([.medium, .large]).presentationBackground(T.paper) }
                 ShareLink(item: link) { GlyphView(n: "share", s: 18, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")

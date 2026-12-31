@@ -859,7 +859,7 @@ struct PostCard: View {
                 .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
             Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
                 .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-            Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8) }
+            Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8).offset(x: -1, y: 1) }   // centred by eye, not by its box (Joshua, Dec 31)
                 .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
             // Share opens the phone's share sheet for the post's link and nothing else. (Until Dec 22 it opened the post's
             // menu, which holds Delete: Joshua lost a post that way.) The menu is the "…" at the top of the post only.

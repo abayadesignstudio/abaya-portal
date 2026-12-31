@@ -1004,14 +1004,6 @@ struct LibraryScreen: View {
                     .font(.sans(15)).foregroundStyle(T.ink)
             }
             .padding(16).background(RoundedRectangle(cornerRadius: 18).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 18).stroke(T.rule)).padding(.top, 14)
-            Button { flipNow += 1; if m.mine.isEmpty { searching = false } } label: {
-                VStack(spacing: 1) {
-                    Text(done >= g ? "Goal met — read on" : "Keep reading").font(.sans(17, .bold)).foregroundStyle(T.ink)
-                    if let b = m.mine.first { Text(lshort(b.title)).font(.sans(14)).foregroundStyle(T.muted).lineLimit(1) }
-                }
-                .frame(maxWidth: .infinity).padding(.vertical, 12).background(RoundedRectangle(cornerRadius: 30).fill(Color(rgb: 0x4d5038)))
-            }
-            .buttonStyle(Press()).padding(.top, 12)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 28).padding(.bottom, 10)
     }

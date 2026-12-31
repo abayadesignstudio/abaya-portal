@@ -503,6 +503,31 @@ final class LOTMUITests: XCTestCase {
         shot("past-tickets")
     }
 
+    /// Settings › Change password (Dec 31): it opens, Save stays off until the new password is typed twice the same,
+    /// and a wrong current password is refused in plain words. The test member's password is never changed.
+    func testChangePassword() throws {
+        try signedIn()
+        app.buttons["Settings"].firstMatch.tap(); pause(2)
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Change password'")).firstMatch
+        scrollTo(row)
+        XCTAssert(row.waitForExistence(timeout: 10), "No Change password in Settings")
+        row.tap(); pause(2)
+        let cur = app.secureTextFields["password-current"], new = app.secureTextFields["password-new"], again = app.secureTextFields["password-again"]
+        let save = app.buttons["password-save"]
+        XCTAssert(cur.waitForExistence(timeout: 10), "Change password didn't open")
+        XCTAssertFalse(save.isEnabled, "Save is on with nothing typed")
+        cur.tap(); cur.typeText("not-the-password-1")
+        new.tap(); new.typeText("another-one-12")
+        again.tap(); again.typeText("another-one-13"); pause(0.6)
+        XCTAssertFalse(save.isEnabled, "Save is on though the two new passwords differ")
+        again.typeText(XCUIKeyboardKey.delete.rawValue); again.typeText("2"); pause(0.6)
+        XCTAssert(save.isEnabled, "Save stays off with the new password typed twice the same")
+        save.tap()
+        XCTAssert(app.staticTexts["password-said"].waitForExistence(timeout: 25), "A wrong current password gave no message")
+        XCTAssertFalse(app.staticTexts["password-changed"].exists, "The password changed with a wrong current password")
+        shot("change-password")
+    }
+
     // MARK: live updates
 
     /// The test member, signed in a second time from the test itself: what it changes there must reach the open feed by itself.

@@ -69,6 +69,34 @@ import WebKit
     func resetPassword(email: String) async throws {
         _ = try await Self.call("/auth/v1/recover?redirect_to=https%3A%2F%2Flotmstudy.org%2F", ["email": email.trimmingCharacters(in: .whitespaces)])
     }
+    /// Settings › Change password (Joshua, Dec 31): the current password is checked first, so an unlocked phone alone
+    /// can't change it. The check opens a session of its own, which is closed again straight away.
+    func changePassword(current: String, new: String) async throws {
+        func fail(_ m: String, _ c: Int = 400) -> NSError { NSError(domain: "LOTM", code: c, userInfo: [NSLocalizedDescriptionKey: m]) }
+        guard let a = await auth() else { throw fail("Sign in again first.", 401) }
+        var g = URLRequest(url: URL(string: Self.url + "/auth/v1/user")!); g.timeoutInterval = 25
+        g.setValue(Self.key, forHTTPHeaderField: "apikey"); g.setValue("Bearer \(a.token)", forHTTPHeaderField: "Authorization")
+        let (gd, _) = try await URLSession.shared.data(for: g)
+        guard let email = ((try? JSONSerialization.jsonObject(with: gd)) as? [String: Any])?["email"] as? String, !email.isEmpty else { throw fail("Couldn’t read your account. Try again.") }
+        let check: [String: Any]
+        do { check = try await Self.call("/auth/v1/token?grant_type=password", ["email": email, "password": current]) }
+        catch { throw fail(error.localizedDescription.contains("don’t match") ? "That isn’t your current password." : error.localizedDescription) }
+        if let t = check["access_token"] as? String {
+            var o = URLRequest(url: URL(string: Self.url + "/auth/v1/logout?scope=local")!); o.httpMethod = "POST"
+            o.setValue(Self.key, forHTTPHeaderField: "apikey"); o.setValue("Bearer \(t)", forHTTPHeaderField: "Authorization")
+            _ = try? await URLSession.shared.data(for: o)
+        }
+        var p = URLRequest(url: URL(string: Self.url + "/auth/v1/user")!); p.httpMethod = "PUT"; p.timeoutInterval = 25
+        p.setValue(Self.key, forHTTPHeaderField: "apikey"); p.setValue("Bearer \(a.token)", forHTTPHeaderField: "Authorization")
+        p.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        p.httpBody = try JSONSerialization.data(withJSONObject: ["password": new])
+        let (pd, resp) = try await URLSession.shared.data(for: p)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if code >= 400 {
+            let o = ((try? JSONSerialization.jsonObject(with: pd)) as? [String: Any]) ?? [:]
+            throw fail((o["msg"] as? String) ?? (o["error_description"] as? String) ?? (o["message"] as? String) ?? "Couldn’t change the password (\(code)).", code)
+        }
+    }
     func signOut() async {
         if let t = tok {
             var r = URLRequest(url: URL(string: Self.url + "/auth/v1/logout?scope=local")!); r.httpMethod = "POST"
