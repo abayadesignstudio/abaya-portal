@@ -6,7 +6,11 @@ import Foundation
 ///   sends what the member saw and meant, and a like already on the server is not an error.
 /// - Taps on one post go one at a time, and the last tap wins: two quick taps can't arrive out of order.
 /// - Every screen showing the post (feed, post screen, member page, search) is told at once (`.lotmReaction`).
-extension Notification.Name { static let lotmReaction = Notification.Name("lotmReaction") }
+extension Notification.Name {
+    static let lotmReaction = Notification.Name("lotmReaction")
+    /// A post was sent into a chat (userInfo "id"): its paper airplane counts one more on every screen showing it.
+    static let lotmSent = Notification.Name("lotmSent")
+}
 
 struct Reaction { enum Kind: String { case like, save }; let kind: Kind, id: String, on: Bool }
 

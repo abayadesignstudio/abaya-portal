@@ -13,6 +13,10 @@ struct FPost: Identifiable, Codable {
     var quoteId: String?, quoteUser: String?, quoteText: String?
     var poll: FPoll?, book: FBook?
     var tags: [String] = [], thumb: URL? = nil
+    /// How many members saved it and how many times it was sent into a chat (`post_tallies`): numbers only, never who.
+    /// Optional so a copy of the feed kept by an older build still opens.
+    var saves: Int? = nil
+    var sends: Int? = nil
     /// The exact time it was posted, as the database wrote it: where the next page starts.
     var stamp: String? = nil
     /// The post as written (stored form), when it has one: drawn by `Written`. Older posts have none and draw from `body`.
@@ -91,6 +95,11 @@ final class FeedModel: ObservableObject {
             NotificationCenter.default.addObserver(forName: .lotmReaction, object: nil, queue: .main) { [weak self] n in
                 guard let r = n.userInfo?["r"] as? Reaction else { return }
                 Task { @MainActor in self?.show(r) }
+            },
+            // a post sent into a chat counts once on its paper airplane
+            NotificationCenter.default.addObserver(forName: .lotmSent, object: nil, queue: .main) { [weak self] n in
+                guard let id = n.userInfo?["id"] as? String else { return }
+                Task { @MainActor in self?.sent(id) }
             },
         ]
     }
@@ -219,7 +228,7 @@ final class FeedModel: ObservableObject {
                      quoteId: q?["id"] as? String, quoteUser: q?["user_id"] as? String,
                      quoteText: q.map { (($0["body"] as? String).flatMap { $0.isEmpty ? nil : $0 }) ?? ($0["title"] as? String ?? "") },
                      poll: poll, book: book, tags: r["tags"] as? [String] ?? [],
-                     thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)), stamp: r["created_at"] as? String,
+                     thumb: (r["thumbnail_url"] as? String).flatMap(URL.init(string:)), saves: r["saves"] as? Int, sends: r["sends"] as? Int, stamp: r["created_at"] as? String,
                      written: article ? nil : RichText.blocks(stored: r["body_html"] as? String))
     }
 
@@ -365,8 +374,12 @@ final class FeedModel: ObservableObject {
         guard let k = posts.firstIndex(where: { $0.id == r.id }) else { return }
         switch r.kind {
         case .like: if posts[k].liked != r.on { posts[k].liked = r.on; posts[k].likes = max(0, posts[k].likes + (r.on ? 1 : -1)) }
-        case .save: posts[k].saved = r.on
+        case .save: if posts[k].saved != r.on { posts[k].saved = r.on; posts[k].saves = max(0, (posts[k].saves ?? 0) + (r.on ? 1 : -1)) }
         }
+    }
+    @MainActor private func sent(_ id: String) {
+        guard let k = posts.firstIndex(where: { $0.id == id }) else { return }
+        posts[k].sends = (posts[k].sends ?? 0) + 1; stash()
     }
     @MainActor func vote(_ p: FPost, _ i: Int) async {
         guard let k = posts.firstIndex(where: { $0.id == p.id }), var poll = posts[k].poll else { return }

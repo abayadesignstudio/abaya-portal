@@ -756,6 +756,13 @@ final class LOTMUITests: XCTestCase {
         let plane = c.buttons["post-send"].firstMatch, save = c.buttons.matching(NSPredicate(format: "label == 'Save' OR label == 'Saved'")).firstMatch
         XCTAssert(plane.exists, "The post has no paper airplane")
         XCTAssert(save.frame.minX < plane.frame.minX && plane.frame.minX < share.frame.minX, "The paper airplane isn't between the bookmark and Share")
+        // the bookmark widens into a pill once it has a number (Dec 31): the test member's own save shows "1"
+        save.tap()
+        let saved = c.buttons["Saved"].firstMatch
+        XCTAssert(saved.waitForExistence(timeout: 10), "Saving the post didn't show it saved"); pause(1)
+        XCTAssertGreaterThan(saved.frame.width, saved.frame.height + 6, "The bookmark shows no number after a save: \(saved.frame)")
+        saved.tap(); pause(2)
+        XCTAssert(c.buttons["Save"].firstMatch.waitForExistence(timeout: 10), "Taking the save back didn't show")
         plane.tap()
         let cancel = app.buttons["send-cancel"]
         XCTAssert(cancel.waitForExistence(timeout: 10), "The paper airplane didn't open Send in chat"); pause(1); shot("send-sheet")

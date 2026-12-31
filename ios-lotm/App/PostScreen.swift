@@ -98,6 +98,8 @@ struct NPost: Identifiable {
     let id: String, userId: String
     var title: String, body: String, photos: [URL], link: URL?, created: Date, edited: Bool, views: Int
     var allowReplies: Bool, likes = 0, liked = false, tags: [String] = [], quoted: NQuote? = nil, quoteId: String?, saved = false
+    var saves = 0
+    var sends = 0
     var written: [RichText.Block]? = nil
     var showTitle: Bool {
         let n = { (t: String) in t.replacingOccurrences(of: quoteMark, with: "").lowercased().replacingOccurrences(of: #"[…\.\s"“”'‘’,:;!?-]+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
@@ -130,6 +132,7 @@ final class PostModel: ObservableObject {
     private(set) var me = ""
 
     private var watching: NSObjectProtocol?
+    private var watchingSent: NSObjectProtocol?
     init(id: String, people: [String: Person], focusReply: Bool) {
         self.id = id; self.people = people; self.focusReply = focusReply
         // a like or save made on any screen shows here at once
@@ -137,14 +140,26 @@ final class PostModel: ObservableObject {
             guard let r = n.userInfo?["r"] as? Reaction else { return }
             Task { @MainActor in self?.show(r) }
         }
+        // sent into a chat from here or anywhere: the paper airplane counts one more
+        watchingSent = NotificationCenter.default.addObserver(forName: .lotmSent, object: nil, queue: .main) { [weak self] n in
+            guard let id = n.userInfo?["id"] as? String else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                if self.post?.id == id { self.post?.sends += 1 }
+                if let k = self.parts.firstIndex(where: { $0.id == id }) { self.parts[k].sends += 1 }
+            }
+        }
     }
-    deinit { if let watching { NotificationCenter.default.removeObserver(watching) } }
+    deinit {
+        if let watching { NotificationCenter.default.removeObserver(watching) }
+        if let watchingSent { NotificationCenter.default.removeObserver(watchingSent) }
+    }
     @MainActor private func show(_ r: Reaction) {
         let apply = { (p: inout NPost) in
             guard p.id == r.id else { return }
             switch r.kind {
             case .like: if p.liked != r.on { p.liked = r.on; p.likes = max(0, p.likes + (r.on ? 1 : -1)) }
-            case .save: p.saved = r.on
+            case .save: if p.saved != r.on { p.saved = r.on; p.saves = max(0, p.saves + (r.on ? 1 : -1)) }
             }
         }
         if post != nil { apply(&post!) }
@@ -189,6 +204,12 @@ final class PostModel: ObservableObject {
             (p.likes, p.liked) = tally(p.id); p.tags = Tg.compactMap { $0["tag"] as? String }
             let savedIds = Set(SV.compactMap { $0["aside_id"] as? String }); p.saved = savedIds.contains(p.id)
             for k in ps.indices { (ps[k].likes, ps[k].liked) = tally(ps[k].id); ps[k].saved = savedIds.contains(ps[k].id) }
+            // how many members saved each and how many times it was sent: numbers only (`post_tallies`)
+            if let d = try? await db.req("POST", "/rest/v1/rpc/post_tallies", json: ["p_ids": [p.id] + ps.map(\.id)]),
+               let t = (try? JSONSerialization.jsonObject(with: d)) as? [String: [String: Any]] {
+                p.saves = t[p.id]?["saves"] as? Int ?? 0; p.sends = t[p.id]?["sends"] as? Int ?? 0
+                for k in ps.indices { ps[k].saves = t[ps[k].id]?["saves"] as? Int ?? 0; ps[k].sends = t[ps[k].id]?["sends"] as? Int ?? 0 }
+            }
             if let q = p.quoteId, let qr = try? await db.rows("/rest/v1/asides?id=eq.\(q)&select=id,user_id,title,body").first {
                 let t = (qr["body"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (qr["title"] as? String ?? "")
                 p.quoted = NQuote(id: q, userId: qr["user_id"] as? String ?? "", text: t)
@@ -491,9 +512,9 @@ private struct PostBody: View {
                     .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
                 Button(action: onReply) { HStack(spacing: 4) { GlyphView(n: "reply", s: 18, w: 1.8); if first && m.replyCount > 0 { Text("\(m.replyCount)") } } }
                     .buttonStyle(ActionStyle()).disabled(!m.canReply).opacity(m.canReply ? 1 : 0.45).accessibilityLabel("Reply")
-                Button { Task { await m.save(p.id) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
+                Button { Task { await m.save(p.id) } } label: { HStack(spacing: 4) { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved); if p.saves > 0 { Text("\(p.saves)") } } }
                     .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-                Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8).offset(x: -1, y: 1) }   // centred by eye, not by its box (Joshua, Dec 31)
+                Button { sending = true } label: { HStack(spacing: 4) { GlyphView(n: "send", s: 18, w: 1.8).offset(x: -1, y: 1); if p.sends > 0 { Text("\(p.sends)") } } }   // the icon centred by eye, not by its box
                     .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
                     .sheet(isPresented: $sending) { SendPostSheet(post: CPostRef(p)).presentationDetents([.medium, .large]).presentationBackground(T.paper) }
                 ShareLink(item: link) { GlyphView(n: "share", s: 18, w: 1.8) }.buttonStyle(ActionStyle()).accessibilityLabel("Share")

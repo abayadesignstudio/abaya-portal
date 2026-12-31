@@ -857,10 +857,16 @@ struct PostCard: View {
             .buttonStyle(ActionStyle(on: p.liked ? T.like : nil)).accessibilityLabel(p.liked ? "Liked" : "Like")
             Button { m.open(p.id, true) } label: { HStack(spacing: 4) { GlyphView(n: "reply", s: 18, w: 1.8); if p.replies > 0 { Text("\(p.replies)") } } }
                 .buttonStyle(ActionStyle()).disabled(!p.canReply).opacity(p.canReply ? 1 : 0.45).accessibilityLabel("Reply")
-            Button { Task { await m.save(p) } } label: { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved) }
-                .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
-            Button { sending = true } label: { GlyphView(n: "send", s: 18, w: 1.8).offset(x: -1, y: 1) }   // centred by eye, not by its box (Joshua, Dec 31)
-                .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
+            // the bookmark and the paper airplane widen into a pill once they have a number, as the heart and reply do
+            // (Joshua, Dec 31): how many members saved it, how many times it was sent. Share never changes.
+            Button { Task { await m.save(p) } } label: {
+                HStack(spacing: 4) { GlyphView(n: "bookmark", s: 18, w: 1.8, fill: p.saved).symbolPop(p.saved); if (p.saves ?? 0) > 0 { Text("\(p.saves ?? 0)") } }
+            }
+            .buttonStyle(ActionStyle(on: p.saved ? T.ink : nil)).accessibilityLabel(p.saved ? "Saved" : "Save")
+            Button { sending = true } label: {
+                HStack(spacing: 4) { GlyphView(n: "send", s: 18, w: 1.8).offset(x: -1, y: 1); if (p.sends ?? 0) > 0 { Text("\(p.sends ?? 0)") } }   // the icon centred by eye, not by its box
+            }
+            .buttonStyle(ActionStyle()).accessibilityLabel("Send in chat").accessibilityIdentifier("post-send")
             // Share opens the phone's share sheet for the post's link and nothing else. (Until Dec 22 it opened the post's
             // menu, which holds Delete: Joshua lost a post that way.) The menu is the "…" at the top of the post only.
             ShareLink(item: URL(string: "https://lotmstudy.org/next/#/post/\(p.id)")!) { GlyphView(n: "share", s: 18, w: 1.8) }

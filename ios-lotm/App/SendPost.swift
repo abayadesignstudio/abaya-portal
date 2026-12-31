@@ -164,6 +164,12 @@ struct SendPostSheet: View {
             guard await m.ready() else { failed.append(key); continue }
             m.send(words, attach: nil, replyTo: nil, post: post)
         }
+        // one send counts once on the post's paper airplane, however many chats it went to (the server can't see
+        // inside a message, so the app says so itself)
+        if failed.count < picked.count {
+            if let db = s.db { _ = try? await db.req("POST", "/rest/v1/post_sends", json: ["aside_id": post.id], prefer: "return=minimal") }
+            NotificationCenter.default.post(name: .lotmSent, object: nil, userInfo: ["id": post.id])
+        }
         if failed.isEmpty {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
