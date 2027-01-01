@@ -435,7 +435,7 @@ enum RichText {
         lm.ensureLayout(for: view.textContainer)
         var rects: [CGRect] = []
         lm.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: lm.numberOfGlyphs)) { r, _, _, _, _ in rects.append(r) }
-        guard rects.count >= 2 else { return -1 }
+        guard rects.count >= 2 else { return -100 }
         let line = ((view.typingAttributes[.font] as? UIFont) ?? view.defaultFont).lineHeight + view.defaultParagraphStyle.regularLineSpacing
         return rects[1].maxY - rects[0].minY - 2 * line
     }
