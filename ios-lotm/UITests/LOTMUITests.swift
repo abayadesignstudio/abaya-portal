@@ -247,8 +247,11 @@ final class LOTMUITests: XCTestCase {
         write(words, note: true)
         app.buttons["Library"].tap(); pause(1.5)
         openNotes()
-        let entry = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
-        XCTAssert(entry.waitForExistence(timeout: 20), "The note wasn't in the notebook"); shot("note-listed")
+        // the note is also among the newest three in My Library, which is off to the left now: take the one on screen
+        let found = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words))
+        XCTAssert(found.firstMatch.waitForExistence(timeout: 20), "The note wasn't in the notebook"); shot("note-listed")
+        let entry = found.allElementsBoundByIndex.first { $0.isHittable } ?? found.firstMatch
+        XCTAssert(entry.isHittable, "The note is in the notebook but can't be reached on screen")
         // long-press › Delete asks first: nothing is deleted on one tap (Joshua, Dec 22). Cancel, and the note is still there.
         entry.press(forDuration: 1.3)
         let quick = app.buttons["Delete"].firstMatch

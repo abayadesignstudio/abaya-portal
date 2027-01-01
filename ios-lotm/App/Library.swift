@@ -948,7 +948,9 @@ struct LibraryScreen: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain).overlay(alignment: .top) { T.rule.frame(height: 1) }
+                    // one thing to VoiceOver (and to the checks), not three loose lines of text
+                    .buttonStyle(.plain).accessibilityElement(children: .combine).accessibilityAddTraits(.isButton).accessibilityIdentifier("lib-note")
+                    .overlay(alignment: .top) { T.rule.frame(height: 1) }
                 }
             }
             .background(RoundedRectangle(cornerRadius: 14).fill(T.group)).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 16)
