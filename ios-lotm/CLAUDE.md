@@ -2,7 +2,7 @@
 
 A private Christian reading club (about 16 members): an iPhone/iPad app and the website lotmstudy.org.
 The same file lives in both repos (`life-of-the-mind/CLAUDE.md` and `abaya-portal/ios-lotm/CLAUDE.md`); keep them in step.
-Last updated Dec 31, 2026 (iOS build 236).
+Last updated Dec 31, 2026 (iOS build 237: build 236 never uploaded, its contents are in 237).
 
 ## Working with Joshua (the owner, an administrator)
 - Usually on his phone. Short, direct, unsugarcoated answers; lead with the answer; no flattery.
