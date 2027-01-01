@@ -8,7 +8,13 @@ import WebKit
 
 struct LRead: Identifiable, Equatable { let id: String; var page: Int, status: String, title: String, author: String?, cover: URL?, total: Int?, bookURL: String?, sort: Int; var book: String? = nil }
 struct LUpdate: Identifiable, Equatable { let id: String; var title: String, author: String?, synopsis: String?, position: String?, clubPage: Int? = nil, clubTotal: Int? = nil, bookURL: String?, cover: URL?, file: String?, studyAt: Date?, place: String?, placeURL: String?, created: Date; var book: String? = nil }
-struct LPast: Identifiable, Equatable { let id: String; var title: String, author: String?, cover: URL?, bookURL: String?, created: Date; var book: String? = nil }
+struct LPast: Identifiable, Equatable { let id: String; var title: String, author: String?, cover: URL?, bookURL: String?, created: Date; var book: String? = nil
+    /// The year the group read it: set by an administrator, else the year it was marked read.
+    var year: Int = 0
+    var synopsis: String? = nil
+}
+/// One year of the club's finished books, oldest first, as its shelf shows them.
+struct LYear: Identifiable, Equatable { let id: Int; let books: [LPast] }
 struct LEvent: Identifiable, Equatable { let id: String; var title: String, details: String?, place: String?, placeURL: String?, starts: Date, link: String? }
 struct LSug: Identifiable, Equatable { let id: String; var user: String, title: String, dateRaw: String?, place: String?, details: String? }
 struct LLink: Identifiable, Equatable { let id: String; var user: String, url: String, title: String, publication: String?, image: URL?, likes: Int }
@@ -50,6 +56,8 @@ final class LibraryModel: ObservableObject {
     @Published var reads: [LRead] = []
     @Published var current: [LUpdate] = []
     @Published var past: [LPast] = []
+    /// Years an administrator has closed (and when): a closed year's books are locked for everyone.
+    @Published var closedYears: [Int: Date] = [:]
     @Published var shelfOrder: [String] = []
     @Published var notes: [String: Int] = [:]
     @Published var goal = 20
@@ -75,10 +83,14 @@ final class LibraryModel: ObservableObject {
     var clubFinishedToAdd: [LPast] { past.filter { b in !reads.contains { lsame($0.title, b.title) } } }
     var year: Int { Calendar.current.component(.year, from: Date()) }
     var doneThisYear: [LPast] {
-        past.filter { Calendar.current.component(.year, from: $0.created) == year }.sorted { $0.created < $1.created }
+        past.filter { $0.year == year }.sorted { $0.created < $1.created }
             .filter { b in !current.contains { lnorm($0.title).prefix(14) == lnorm(b.title).prefix(14) } }
     }
-    var earlier: [LPast] { past.filter { Calendar.current.component(.year, from: $0.created) < year } }
+    /// The years before this one that have books, newest year first; each year's books in the order they were read.
+    var pastYears: [LYear] { Self.byYear(past, before: year) }
+    nonisolated static func byYear(_ past: [LPast], before year: Int) -> [LYear] {
+        Dictionary(grouping: past.filter { $0.year < year }, by: \.year).map { LYear(id: $0.key, books: $0.value.sorted { $0.created < $1.created }) }.sorted { $0.id > $1.id }
+    }
     func setClubPage(_ b: LUpdate, _ page: Int, _ total: Int) async {
         guard let a = await feed?.auth() else { return }
         var row: [String: Any] = ["club_page": page]; if total > 0 { row["club_total"] = total }
@@ -93,7 +105,9 @@ final class LibraryModel: ObservableObject {
         let me = db.a.me
         async let U = db.rows("/rest/v1/club_updates?select=*&order=created_at.desc&limit=30")
         async let R = db.rows("/rest/v1/current_reads?user_id=eq.\(me)&select=id,edition_id,current_page,status,sort_order,custom_title,custom_author,custom_cover_url,custom_total_pages,editions(title,author,cover_url,total_pages,book_url)&order=sort_order")
-        async let B = db.rows("/rest/v1/books_read?select=id,edition_id,title,author,cover_url,book_url,created_at&order=created_at.desc")
+        // every column, so the year and description are read once the database has them and their absence breaks nothing
+        async let B = db.rows("/rest/v1/books_read?select=*&order=created_at.desc")
+        async let Y = db.rows("/rest/v1/club_years?select=year,closed_at")
         async let O = db.rows("/rest/v1/club_shelf_order?year=eq.\(year)&select=titles")
         async let N = db.rows("/rest/v1/private_notes?user_id=eq.\(me)&book_title=not.is.null&select=book_title")
         async let P = db.rows("/rest/v1/profiles?id=eq.\(me)&select=role")
@@ -103,7 +117,10 @@ final class LibraryModel: ObservableObject {
         var rGot = try? await R
         if rGot == nil { try? await Task.sleep(nanoseconds: 600_000_000); rGot = try? await db.rows("/rest/v1/current_reads?user_id=eq.\(me)&select=id,edition_id,current_page,status,sort_order,custom_title,custom_author,custom_cover_url,custom_total_pages,editions(title,author,cover_url,total_pages,book_url)&order=sort_order") }
         let b = bGot ?? []
-        if bGot != nil || past.isEmpty { past = b.compactMap { x in (x["id"] as? String).map { LPast(id: $0, title: x["title"] as? String ?? "", author: x["author"] as? String, cover: lurl(x["cover_url"]), bookURL: x["book_url"] as? String, created: parseDate(x["created_at"]), book: x["edition_id"] as? String) } } }
+        if bGot != nil || past.isEmpty { past = b.compactMap { x in (x["id"] as? String).map { LPast(id: $0, title: x["title"] as? String ?? "", author: x["author"] as? String, cover: lurl(x["cover_url"]), bookURL: x["book_url"] as? String, created: parseDate(x["created_at"]), book: x["edition_id"] as? String,
+                                                                                       year: (x["read_year"] as? Int) ?? Calendar.current.component(.year, from: parseDate(x["created_at"])),
+                                                                                       synopsis: (x["synopsis"] as? String).flatMap { $0.isEmpty ? nil : $0 }) } } }
+        if let y = try? await Y { closedYears = Dictionary(y.compactMap { r in (r["year"] as? Int).map { ($0, parseDate(r["closed_at"])) } }, uniquingKeysWith: { a, _ in a }) }
         let rows: [LUpdate] = u.compactMap { x in
             guard let id = x["id"] as? String else { return nil }
             return LUpdate(id: id, title: x["book_title"] as? String ?? "", author: x["book_author"] as? String, synopsis: x["synopsis"] as? String, position: x["reading_position"] as? String, clubPage: x["club_page"] as? Int, clubTotal: x["club_total"] as? Int,
@@ -781,6 +798,7 @@ struct LibraryScreen: View {
     @State private var byHand: Bool?
     @State private var clubBook: LUpdate?
     @State private var pastPick: LPast?
+    @State private var yearKey: [Int: String] = [:]
     @State private var clubKey = ""
     @State private var editing: UpdateDraft?
     @State private var clubSearch = false
@@ -909,6 +927,30 @@ struct LibraryScreen: View {
                                  back: { close in AnyView(CoverBack(r: r, m: m, close: close)) }))
         }
         return out
+    }
+    /// An earlier year's books: the shelf this year has, with the centred book's description under it.
+    @ViewBuilder private func pastYear(_ y: LYear) -> some View {
+        let closed = m.closedYears[y.id] != nil
+        HStack(alignment: .center, spacing: 10) {
+            Text("LOTM \(String(y.id)) Books").font(.serif(20, .semibold)).foregroundStyle(T.ink)
+            if closed { Text("Locked").font(.sans(11.5, .bold)).foregroundStyle(T.muted).padding(.horizontal, 9).frame(height: 22).background(Capsule().fill(Color(rgb: 0x0c0e08, 0.08))) }
+            Spacer()
+        }
+        .padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 8)
+        .accessibilityIdentifier("year-\(y.id)")
+        Shelf(items: yearItems(y, closed: closed), w: 150, onCenter: { yearKey[y.id] = $0 }, onDrag: { shelfDrag = $0 })
+        if let b = y.books.first(where: { "yr" + $0.id == yearKey[y.id] }) ?? y.books.first {
+            let n = (y.books.firstIndex { $0.id == b.id } ?? 0) + 1
+            BookBio(title: lshort(b.title), author: b.author, kicker: "Read \(b.created.formatted(.dateTime.month(.wide).year())) · \(n) of \(y.books.count)", text: b.synopsis, link: amazon(b.title, b.author, b.bookURL)).id(b.id)
+        }
+    }
+    private func yearItems(_ y: LYear, closed: Bool) -> [ShelfItem] {
+        y.books.enumerated().map { i, b in
+            ShelfItem(id: "yr" + b.id, title: lshort(b.title), by: b.author, cover: b.cover, shade: SHADES[(i + 4) % SHADES.count],
+                      sub: AnyView(Text("Read · \(b.created.formatted(.dateTime.month(.wide)))").font(.sans(12)).foregroundStyle(T.muted)),
+                      // a closed year is a reference only; in an open one an administrator can still take a book off
+                      open: { if m.admin && !closed { pastPick = b } else { openPast(b) } })
+        }
     }
     private func openPast(_ b: LPast) { if b.book != nil { BookOpener.shared.show(b.book) } else { UIApplication.shared.open(amazon(b.title, b.author, b.bookURL)) } }
     private func clubItems() -> [ShelfItem] {
@@ -1080,18 +1122,9 @@ struct LibraryScreen: View {
         }
         .padding(.horizontal, 16)
 
-        if !m.earlier.isEmpty {
-            Text("Earlier years").font(.serif(20, .semibold)).foregroundStyle(T.ink).padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 4), spacing: 10) {
-                ForEach(Array(m.earlier.enumerated()), id: \.element.id) { i, b in
-                    VStack(spacing: 5) {
-                        CoverArt(url: b.cover, shade: SHADES[(i + 4) % SHADES.count]).aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 4))
-                        Text(lshort(b.title)).font(.serif(13)).foregroundStyle(T.ink).multilineTextAlignment(.center).lineLimit(3)
-                    }
-                }
-            }
-            .padding(.horizontal, 20).padding(.bottom, 20)
-        }
+        // Earlier years sit at the foot of the page as the same sideways shelf as this year's (Joshua, Dec 31 and Jan 1):
+        // no grid. A closed year is a reference only.
+        ForEach(m.pastYears) { y in pastYear(y) }
 
         H2(t: "Worth reading", action: "Share a link") { linkForm = true }
         ScrollView(.horizontal, showsIndicators: false) {

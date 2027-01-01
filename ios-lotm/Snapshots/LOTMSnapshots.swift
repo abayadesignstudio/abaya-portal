@@ -150,6 +150,19 @@ import SnapshotTesting
         XCTAssertEqual(say("numbers end on empty", n), "1. a\n2. b\nc")
         XCTAssertEqual(say("only a bullet", RichProbe().bullets()), "")
     }
+    /// Earlier years' books are grouped by the year the group read them, newest year first, each in reading order;
+    /// this year's are left for the shelf at the top (Joshua, Jan 1: each earlier year is its own sideways shelf).
+    func testBooksByYear() {
+        func d(_ s: String) -> Date { ISO8601DateFormatter().date(from: s + "T12:00:00Z")! }
+        let past = [LPast(id: "a", title: "Late 2026", created: d("2026-11-02"), year: 2026),
+                    LPast(id: "b", title: "Early 2026", created: d("2026-03-02"), year: 2026),
+                    LPast(id: "c", title: "Marked read in 2026, read in 2025", created: d("2026-01-05"), year: 2025),
+                    LPast(id: "d", title: "This year", created: d("2027-01-01"), year: 2027)]
+        let years = LibraryModel.byYear(past, before: 2027)
+        XCTAssertEqual(years.map(\.id), [2026, 2025])
+        XCTAssertEqual(years.first?.books.map(\.id), ["b", "a"])
+        XCTAssertEqual(years.last?.books.map(\.id), ["c"])
+    }
     /// A Return in the writer starts the next line straight under the last, as the post shows it: the writer stood
     /// the two about 16 pt apart while the post showed them together (Joshua's screenshots, Dec 31).
     func testReturnLeavesNoGap() {
