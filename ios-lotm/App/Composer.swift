@@ -469,7 +469,7 @@ private struct PostRow: View {
             .frame(width: 40)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text(name).font(.sans(17, .semibold)).foregroundStyle(C.ink)
+                    Text(name).font(.memberName(17)).foregroundStyle(C.ink)
                     Spacer()
                     if let remove { Button(action: remove) { Text("×").font(.sans(20)).foregroundStyle(C.muted).frame(width: 28, height: 28).hit44(28, 28) } }
                 }
@@ -572,8 +572,8 @@ private struct QuotedCard: View {
     let q: QuotedPost
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) { Avatar(url: q.avatar, name: q.name, size: 20); Text(q.name).font(.sans(14, .semibold)).foregroundStyle(C.ink) }
-            Text(q.text).font(.serif(16)).foregroundStyle(C.ink).lineLimit(4).multilineTextAlignment(.leading)
+            HStack(spacing: 6) { Avatar(url: q.avatar, name: q.name, size: 20); Text(q.name).font(.memberName(14)).foregroundStyle(C.ink) }
+            Text(q.text).font(.written(16)).foregroundStyle(C.ink).lineLimit(4).multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(rgb: 0x444530))).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(rgb: 0x54563c)))

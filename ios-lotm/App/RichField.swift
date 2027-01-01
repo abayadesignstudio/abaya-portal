@@ -69,7 +69,7 @@ struct RichField: UIViewRepresentable {
         #if DEBUG
         if NSClassFromString("XCTestCase") != nil { print("PROBE[box size] proposed \(proposal) fits \(h) frame \(uiView.frame) length \(uiView.textStorage.length)") }
         #endif
-        return CGSize(width: w, height: max(ceil(h), typeSize(size) * 1.5, minHeight))
+        return CGSize(width: w, height: max(ceil(h), writtenSize(size) * 1.5, minHeight))
     }
 
     static func dismantleUIView(_ tv: Aztec.TextView, coordinator: Coordinator) { coordinator.stop() }
@@ -211,13 +211,13 @@ final class WriterView: Aztec.TextView {
 /// The two forms of a post's words: lines with a mark before each quoted or listed one (what the app stores and
 /// posts from), and the editor's own paragraphs.
 enum RichText {
-    /// The editor as the writer shows it: the club's serif, cream ink, a cream rule beside a quote, no background.
+    /// The editor as the writer shows it: the club's sans (members' writing), cream ink, a cream rule beside a quote, no background.
     @MainActor static func editor(size: CGFloat, color: UIColor = UIColor(T.ink), italic: Bool = false) -> Aztec.TextView {
-        let pt = typeSize(size)
-        let font = UIFont(name: italic ? "EBGaramond-Italic" : "EBGaramond-Regular", size: pt) ?? UIFont.systemFont(ofSize: pt)
+        // The writer is set as the post is (what is seen in the draft is what the post shows): members' writing in the sans.
+        let font = UIFont.written(size, italic: italic)
         let para = Aztec.ParagraphStyle.default
-        para.lineSpacing = pt * 0.16
-        para.regularLineSpacing = pt * 0.16
+        para.lineSpacing = writtenLead(size)
+        para.regularLineSpacing = writtenLead(size)
         // A Return starts the next line straight under the last, as the post shows it (`Written`): the editor's own
         // style puts 8 pt after a paragraph and 8 before the next, which the post never had (Joshua, Dec 31).
         para.regularParagraphSpacing = 2

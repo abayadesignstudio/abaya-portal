@@ -277,7 +277,7 @@ struct SearchScreen: View {
                         ForEach(scope == "Top" ? Array(notes.prefix(3)) : notes) { n in
                             Button { close { openNote(web, id: n.id) } } label: {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text(n.text).font(.serif(16)).foregroundStyle(T.ink).lineLimit(3).multilineTextAlignment(.leading)
+                                    Text(n.text).font(.written(16)).foregroundStyle(T.ink).lineLimit(3).multilineTextAlignment(.leading)
                                     if !n.book.isEmpty { Text(n.book).font(.serif(14, italic: true)).foregroundStyle(T.muted) }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 12)

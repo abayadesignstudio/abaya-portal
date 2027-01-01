@@ -74,8 +74,8 @@ struct NNote: Identifiable, Equatable {
         var t = Text("")
         for (i, p) in paras.enumerated() {
             if i > 0 { t = t + Text("\n") }
-            t = p.hasPrefix(quoteMark) ? t + Text("▎").font(.serif(size)).foregroundColor(T.muted) + Text(String(p.dropFirst())).font(.serif(size, italic: true))
-                                       : t + Text(p).font(.serif(size, .medium))
+            t = p.hasPrefix(quoteMark) ? t + Text("▎").font(.written(size)).foregroundColor(T.muted) + Text(String(p.dropFirst())).font(.written(size, italic: true))
+                                       : t + Text(p).font(.written(size))
         }
         return t
     }
@@ -372,7 +372,7 @@ private struct NoteCard: View {
                 Button { shareNote(n) } label: { Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .medium)).frame(width: 36, height: 30).hit44(36, 30).contentShape(Rectangle()) }.buttonStyle(.plain).padding(.trailing, -8).padding(.vertical, -8).accessibilityLabel("Share")
             }.foregroundStyle(T.muted)
             if !n.quotation.isEmpty {
-                Text(n.quotation).font(.serif(18.5, italic: true)).foregroundStyle(T.ink).lineSpacing(3).multilineTextAlignment(.leading).lineLimit(8)
+                Text(n.quotation).font(.written(18.5, italic: true)).foregroundStyle(T.ink).lineSpacing(writtenLead(18.5)).multilineTextAlignment(.leading).lineLimit(8)
                     .padding(.leading, 12).overlay(alignment: .leading) { T.ink.frame(width: 3) }.padding(.top, 8)
             }
             if !n.title.isEmpty { Text(n.title).font(.serif(18, .semibold)).foregroundStyle(T.ink).multilineTextAlignment(.leading).padding(.top, 6) }
@@ -498,7 +498,7 @@ struct DefinitionCard: View {
             if !note.isEmpty {
                 T.rule.frame(height: 1).padding(.top, 12)
                 Text("YOUR NOTE").font(.sans(11, .bold)).tracking(0.9).foregroundStyle(T.muted).padding(.top, 10)
-                Text(linked(note)).font(.serif(18)).foregroundStyle(T.ink).tint(T.ink).lineSpacing(4).padding(.top, 4).fixedSize(horizontal: false, vertical: true)
+                Text(linked(note)).font(.written(18)).foregroundStyle(T.ink).tint(T.ink).lineSpacing(writtenLead(18)).padding(.top, 4).fixedSize(horizontal: false, vertical: true)
                     .environment(\.openURL, OpenURLAction { open?($0); return .handled })
             }
             if let link { LinkCard(url: link).id(link).padding(.top, 10) }
@@ -568,7 +568,7 @@ struct NoteEntry: View {
                         if !editing {
                             // A note opens to be read; its links can be followed. Edit, above, unlocks the words.
                             VStack(alignment: .leading, spacing: 12) {
-                                if n.kind == "quote", !n.quotation.isEmpty { Text(n.quotation).font(.serif(21, italic: true)).padding(.leading, 12).overlay(alignment: .leading) { T.ink.frame(width: 3) } }
+                                if n.kind == "quote", !n.quotation.isEmpty { Text(n.quotation).font(.written(21, italic: true)).lineSpacing(writtenLead(21)).padding(.leading, 12).overlay(alignment: .leading) { T.ink.frame(width: 3) } }
                                 if !n.body.isEmpty { Paras(text: n.readable, size: 20) }
                             }
                             .foregroundStyle(T.ink).tint(T.ink).lineSpacing(5).frame(maxWidth: .infinity, minHeight: hasPictures ? 0 : 120, alignment: .topLeading)   // (no empty block above pictures)
@@ -714,7 +714,7 @@ struct NoteEntry: View {
                         Button { if on { n.linked.removeAll { $0 == o.id } } else { n.linked.append(o.id) }; Haptic.tap() } label: {
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(o.quotation.isEmpty ? (o.title.isEmpty ? o.body : o.title) : o.quotation).font(.serif(15)).foregroundStyle(T.ink).lineLimit(2).multilineTextAlignment(.leading)
+                                    Text(o.quotation.isEmpty ? (o.title.isEmpty ? o.body : o.title) : o.quotation).font(.written(15)).foregroundStyle(T.ink).lineLimit(2).multilineTextAlignment(.leading)
                                     if !o.bookTitle.isEmpty { Text(o.bookTitle).font(.sans(12)).foregroundStyle(T.muted).lineLimit(1) }
                                 }
                                 Spacer(minLength: 0)

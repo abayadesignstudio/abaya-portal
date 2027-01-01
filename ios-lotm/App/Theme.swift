@@ -16,7 +16,37 @@ func typeSize(_ s: CGFloat) -> CGFloat {
     return (s * 1.13 * 2).rounded() / 2
 }
 
+/// What members write (posts, replies, notes, quotes, vocabulary) is set in the sans; a member's name in the serif;
+/// the small interface text is unchanged (Joshua, Dec 31: his draft set a post's words in Inter 16 where the serif
+/// stood at 18, and the name in the serif's semibold at 21 where the sans stood at 15).
+/// `s` is the size the place was drawn at in the serif, so every place keeps its own scale.
+func writtenSize(_ s: CGFloat) -> CGFloat { (typeSize(s) * 0.78 * 2).rounded() / 2 }
+/// The space added between lines of members' writing: a line is one and a half times the size of its letters.
+func writtenLead(_ s: CGFloat) -> CGFloat { writtenSize(s) * 0.29 }
+extension UIFont {
+    /// Members' writing for UIKit (the editor). Inter has no italic of its own here: a quoted passage in a note leans by a slant.
+    static func written(_ size: CGFloat, italic: Bool = false) -> UIFont {
+        let pt = writtenSize(size)
+        let f = UIFont(name: "Inter-Regular", size: pt) ?? UIFont.systemFont(ofSize: pt)
+        guard italic else { return f }
+        return UIFont(descriptor: f.fontDescriptor.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)), size: pt)
+    }
+}
+
 extension Font {
+    /// Members' writing: Inter, at the sans size that stands for the serif size `size`.
+    static func written(_ size: CGFloat, _ weight: Font.Weight = .regular, italic: Bool = false) -> Font {
+        if italic { return Font(UIFont.written(size, italic: true) as CTFont) }
+        let pt = writtenSize(size)
+        switch weight {
+        // the serif was drawn in its medium to give it body; the sans needs none, so medium here is the regular
+        case .semibold: return .custom("Inter-SemiBold", fixedSize: pt)
+        case .bold, .heavy, .black: return .custom("Inter-Bold", fixedSize: pt)
+        default: return .custom("Inter-Regular", fixedSize: pt)
+        }
+    }
+    /// A member's name: the serif's semibold, sized to stand where the sans stood at `sansSize`.
+    static func memberName(_ sansSize: CGFloat) -> Font { .custom("EBGaramond-SemiBold", fixedSize: (typeSize(sansSize) * 1.235 * 2).rounded() / 2) }
     /// EB Garamond (the app's serif).
     static func serif(_ size: CGFloat, _ weight: Font.Weight = .regular, italic: Bool = false, exact: Bool = false) -> Font {
         let size = exact ? size : typeSize(size)   // exact: lettering drawn to measure (the masthead's title)
@@ -277,11 +307,11 @@ struct Paras: View { let text: String; var size: CGFloat = 18; var leading: CGFl
         let ps = text.replacingOccurrences(of: "\r", with: "").split(separator: #/\n[ \t]*\n+/#).map { String($0).trimmingCharacters(in: .newlines) }.filter { !$0.isEmpty }
         VStack(alignment: .leading, spacing: gap) { ForEach(Array(ps.enumerated()), id: \.offset) { _, p in
             let quote = p.hasPrefix(quoteMark), words = quote ? String(p.dropFirst()) : p
-            VStack(alignment: .leading, spacing: max(0, size * leading - size * 1.305)) {
+            VStack(alignment: .leading, spacing: writtenLead(size)) {
                 ForEach(Array(Self.runs(words).enumerated()), id: \.offset) { _, r in
                     if let mark = r.mark {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(mark).font(.serif(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: size * 0.9, alignment: .trailing)
+                            Text(mark).font(.written(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: writtenSize(size) * 1.1, alignment: .trailing)
                             line(r.text)
                         }
                     } else { line(r.text) }
@@ -292,7 +322,7 @@ struct Paras: View { let text: String; var size: CGFloat = 18; var leading: CGFl
             .padding(.vertical, quote ? 2 : 0)
         } } }
     private func line(_ t: String) -> some View {
-        Text(linked(t)).font(.serif(size, weight)).foregroundStyle(T.ink).lineSpacing(max(0, size * leading - size * 1.305))
+        Text(linked(t)).font(.written(size, weight)).foregroundStyle(T.ink).lineSpacing(writtenLead(size))
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
     /// A paragraph as runs: each list item on its own with its mark ("•" or "3."), the lines between them together.
@@ -314,7 +344,7 @@ struct Written: View {
     var size: CGFloat = 18
     var leading: CGFloat = 1.4
     var weight: Font.Weight = .regular
-    private var lineGap: CGFloat { max(0, size * leading - size * 1.305) }
+    private var lineGap: CGFloat { writtenLead(size) }
     var body: some View {
         VStack(alignment: .leading, spacing: lineGap + 2) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
@@ -335,12 +365,12 @@ struct Written: View {
         }
     }
     private func line(_ t: String) -> some View {
-        Text(linked(t)).font(.serif(size, weight)).foregroundStyle(T.ink).lineSpacing(lineGap)
+        Text(linked(t)).font(.written(size, weight)).foregroundStyle(T.ink).lineSpacing(lineGap)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
     private func item(_ mark: String, _ t: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(mark).font(.serif(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: size * 0.9, alignment: .trailing)
+            Text(mark).font(.written(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: writtenSize(size) * 1.1, alignment: .trailing)
             line(t)
         }
     }
