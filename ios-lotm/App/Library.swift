@@ -7,7 +7,10 @@ import WebKit
 // MARK: - Data
 
 struct LRead: Identifiable, Equatable { let id: String; var page: Int, status: String, title: String, author: String?, cover: URL?, total: Int?, bookURL: String?, sort: Int; var book: String? = nil }
-struct LUpdate: Identifiable, Equatable { let id: String; var title: String, author: String?, synopsis: String?, position: String?, clubPage: Int? = nil, clubTotal: Int? = nil, bookURL: String?, cover: URL?, file: String?, studyAt: Date?, place: String?, placeURL: String?, created: Date; var book: String? = nil }
+struct LUpdate: Identifiable, Equatable { let id: String; var title: String, author: String?, synopsis: String?, position: String?, clubPage: Int? = nil, clubTotal: Int? = nil, bookURL: String?, cover: URL?, file: String?, studyAt: Date?, place: String?, placeURL: String?, created: Date; var book: String? = nil
+    /// The year the group reads it, when an administrator has chosen one.
+    var year: Int? = nil
+}
 struct LPast: Identifiable, Equatable { let id: String; var title: String, author: String?, cover: URL?, bookURL: String?, created: Date; var book: String? = nil
     /// The year the group read it: set by an administrator, else the year it was marked read.
     var year: Int = 0
@@ -125,7 +128,7 @@ final class LibraryModel: ObservableObject {
             guard let id = x["id"] as? String else { return nil }
             return LUpdate(id: id, title: x["book_title"] as? String ?? "", author: x["book_author"] as? String, synopsis: x["synopsis"] as? String, position: x["reading_position"] as? String, clubPage: x["club_page"] as? Int, clubTotal: x["club_total"] as? Int,
                            bookURL: x["book_url"] as? String, cover: lurl(x["cover_url"]) ?? lurl(x["cover_image_url"]), file: (x["reading_file_url"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                           studyAt: (x["study_at"] as? String).map { parseDate($0) }, place: x["study_location"] as? String, placeURL: x["study_location_url"] as? String, created: parseDate(x["created_at"]), book: x["edition_id"] as? String)
+                           studyAt: (x["study_at"] as? String).map { parseDate($0) }, place: x["study_location"] as? String, placeURL: x["study_location_url"] as? String, created: parseDate(x["created_at"]), book: x["edition_id"] as? String, year: x["read_year"] as? Int)
         }
         var seen: [String: LUpdate] = [:], order: [String] = []
         let newest = rows.first?.created ?? Date()
@@ -377,10 +380,24 @@ final class LibraryModel: ObservableObject {
             say(gone > 0 ? "Removed from LOTM’s books" : "Couldn’t remove it"); await load()
         } catch { say("Couldn’t remove it") }
     }
+    /// Move a finished club book to another year (an administrator; a closed year refuses, and says so).
+    func setYear(_ b: LPast, _ y: Int) async {
+        guard let db = await db() else { return }
+        do { _ = try await db.req("PATCH", "/rest/v1/books_read?id=eq.\(b.id)", json: ["read_year": y] as [String: Any], prefer: "return=minimal"); say("Moved to \(y)"); await load() } catch { say(error.localizedDescription) }
+    }
+    /// Close a year (an administrator): its books are locked for everyone from then on.
+    func closeYear(_ y: Int) async {
+        guard let db = await db() else { return }
+        do { _ = try await db.req("POST", "/rest/v1/club_years", json: ["year": y] as [String: Any], prefer: "return=minimal"); say("LOTM \(y) is closed"); await load() } catch { say(error.localizedDescription) }
+    }
+    /// The years a finished book can be moved to: the one before and after its own, never a closed one or one still to come.
+    func moveYears(_ b: LPast) -> [Int] { [b.year - 1, b.year + 1].filter { closedYears[$0] == nil && $0 <= year } }
     func completeForClub(_ b: LUpdate) async {
         guard let db = await db() else { return }
         do {
-            _ = try await db.req("POST", "/rest/v1/books_read", json: ["title": lshort(b.title), "author": nz(b.author), "cover_url": nz(b.cover?.absoluteString), "book_url": nz(b.bookURL), "created_by": db.a.me])
+            // it joins the year the group read it in: the one an administrator chose, else the year of its study, else this one
+            let y = b.year ?? b.studyAt.map { Calendar.current.component(.year, from: $0) } ?? year
+            _ = try await db.req("POST", "/rest/v1/books_read", json: ["title": lshort(b.title), "author": nz(b.author), "cover_url": nz(b.cover?.absoluteString), "book_url": nz(b.bookURL), "created_by": db.a.me, "read_year": y, "synopsis": nz(b.synopsis)] as [String: Any])
             say("Marked complete for LOTM"); await load()
         } catch { say(error.localizedDescription) }
     }
@@ -799,6 +816,8 @@ struct LibraryScreen: View {
     @State private var clubBook: LUpdate?
     @State private var pastPick: LPast?
     @State private var yearKey: [Int: String] = [:]
+    @State private var closing: Int?
+    @ObservedObject private var notebook = NotesModel.shared
     @State private var clubKey = ""
     @State private var editing: UpdateDraft?
     @State private var clubSearch = false
@@ -810,15 +829,16 @@ struct LibraryScreen: View {
 
     /// The room the tabs take at the top of the Library (the Notes page sits under them).
     static let tabsHeight: CGFloat = 54
-    static func paneIndex(_ v: String) -> CGFloat { v == "mine" ? 0 : v == "club" ? 2 : 1 }
+    /// "LOTM Library" first, "My Library" second; the notebook is inside My Library and slides in beyond it (Joshua, Dec 31).
+    static func paneIndex(_ v: String) -> CGFloat { v == "club" ? 0 : v == "notes" ? 2 : 1 }
     static let slide = Animation.smooth(duration: 0.36)
 
     var body: some View {
         VStack(spacing: 0) {
             // The tabs stay; the three panes slide beneath them like pages.
             HStack(spacing: 0) {
-                ForEach(beside ? [("mine", "My Library"), ("club", "LOTM")] : [("mine", "My Library"), ("notes", "Notes"), ("club", "LOTM")], id: \.0) { v, t in
-                    let on = web.libPane == v || (beside && v == "mine" && web.libPane == "notes")
+                ForEach([("club", "LOTM Library"), ("mine", "My Library")], id: \.0) { v, t in
+                    let on = web.libPane == v || (v == "mine" && web.libPane == "notes")
                     Button { Haptic.tap(); web.setLibPane(v) } label: {
                         Text(t).font(.sans(14, on ? .semibold : .regular)).foregroundStyle(T.ink).frame(maxWidth: .infinity).frame(height: 34)
                             .background { if on { Capsule().fill(T.card).shadow(color: .black.opacity(0.12), radius: 1.5, y: 1).matchedGeometryEffect(id: "on", in: segNS) } }
@@ -837,9 +857,18 @@ struct LibraryScreen: View {
                 .ignoresSafeArea(.container, edges: .bottom)
             } else {
             ZStack {
-                page { mine }.offset(x: (0 - Self.paneIndex(web.libPane)) * UIScreen.main.bounds.width)
-                NotesPane(m: NotesModel.shared, feed: feed, web: web).offset(x: (1 - Self.paneIndex(web.libPane)) * UIScreen.main.bounds.width)
-                page { club }.offset(x: (2 - Self.paneIndex(web.libPane)) * UIScreen.main.bounds.width)
+                page { club }.offset(x: (0 - Self.paneIndex(web.libPane)) * UIScreen.main.bounds.width)
+                page { mine }.offset(x: (1 - Self.paneIndex(web.libPane)) * UIScreen.main.bounds.width)
+                VStack(spacing: 0) {
+                    // the notebook is part of My Library: this goes back to it (so does the tab)
+                    Button { Haptic.tap(); web.setLibPane("mine") } label: {
+                        HStack(spacing: 4) { Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)); Text("My Library").font(.sans(14, .semibold)) }
+                            .foregroundStyle(T.muted).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 22).frame(height: 30).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("notes-back")
+                    NotesPane(m: NotesModel.shared, feed: feed, web: web)
+                }
+                .offset(x: (2 - Self.paneIndex(web.libPane)) * UIScreen.main.bounds.width)
             }
             // the panes run to the foot of the screen, under the bar, as the feed does
             .ignoresSafeArea(.container, edges: .bottom)
@@ -895,6 +924,40 @@ struct LibraryScreen: View {
         goals
         shelf("Want to read", m.want, want: true, ghosts: [])
         shelf("Finished · \(m.finished.count)", m.finished, want: false, ghosts: finishedGhosts())
+        myNotes
+    }
+    /// The member's notes, inside My Library (there is no Notes tab): the newest three and the way to all of them.
+    @ViewBuilder private var myNotes: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("My Notes").font(.serif(20, .semibold)).foregroundStyle(T.ink)
+            Spacer()
+            Button { Haptic.tap(); web.setLibPane("notes") } label: { Text("See all ›").font(.sans(14, .semibold)).foregroundStyle(Color(rgb: 0xd0ceb9)) }
+                .buttonStyle(.plain).accessibilityIdentifier("lib-notes")
+        }
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 8)
+        if notebook.notes.isEmpty {
+            Text(notebook.loaded ? "No notes yet. Quotes, thoughts and vocabulary you keep appear here." : " ").font(.sans(14)).foregroundStyle(T.muted).padding(.horizontal, 20)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(notebook.notes.prefix(3))) { n in
+                    Button { web.setLibPane("notes") } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(n.kindName.uppercased()).font(.sans(10.5, .bold)).tracking(0.8).foregroundStyle(T.muted)
+                            Text(Self.noteLine(n)).font(.sans(15)).foregroundStyle(T.ink).lineLimit(2).multilineTextAlignment(.leading)
+                            Text([n.bookTitle, n.created.formatted(.dateTime.month(.abbreviated).day())].filter { !$0.isEmpty }.joined(separator: " · ")).font(.sans(12.5)).foregroundStyle(T.muted)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).overlay(alignment: .top) { T.rule.frame(height: 1) }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 14).fill(T.group)).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 16)
+        }
+    }
+    /// One line for a note in that list: a quote's passage, else its title, else its first words.
+    static func noteLine(_ n: NNote) -> String {
+        let t = n.kind == "quote" && !n.quotation.isEmpty ? n.quotation : (n.title.isEmpty ? n.body : n.title)
+        return t.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
     }
     private func pct(_ r: LRead?) -> Int {
         guard let r, let t = r.total, t > 0, r.page > 0 else { return 0 }
@@ -935,9 +998,18 @@ struct LibraryScreen: View {
             Text("LOTM \(String(y.id)) Books").font(.serif(20, .semibold)).foregroundStyle(T.ink)
             if closed { Text("Locked").font(.sans(11.5, .bold)).foregroundStyle(T.muted).padding(.horizontal, 9).frame(height: 22).background(Capsule().fill(Color(rgb: 0x0c0e08, 0.08))) }
             Spacer()
+            // an administrator closes a year by hand; after that nobody can change it
+            if m.admin && !closed {
+                Button { closing = y.id } label: {
+                    Text("Close year").font(.sans(13, .bold)).foregroundStyle(T.ink).padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(Color(rgb: 0x0c0e08, 0.08)))
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("close-year-\(y.id)")
+                .confirmationDialog("Close LOTM \(String(y.id))?", isPresented: Binding(get: { closing == y.id }, set: { if !$0 { closing = nil } }), titleVisibility: .visible) {
+                    Button("Close and lock \(String(y.id))", role: .destructive) { Task { await m.closeYear(y.id) } }
+                } message: { Text("Its books become a reference for everyone. Nothing in it can be added, removed or changed after this, by anyone, and the app cannot reopen it.") }
+            }
         }
         .padding(.horizontal, 20).padding(.top, 26).padding(.bottom, 8)
-        .accessibilityIdentifier("year-\(y.id)")
         Shelf(items: yearItems(y, closed: closed), w: 150, onCenter: { yearKey[y.id] = $0 }, onDrag: { shelfDrag = $0 })
         if let b = y.books.first(where: { "yr" + $0.id == yearKey[y.id] }) ?? y.books.first {
             let n = (y.books.firstIndex { $0.id == b.id } ?? 0) + 1
@@ -1062,7 +1134,7 @@ struct LibraryScreen: View {
             Text("LOTM \(String(m.year)) Books").font(.serif(20, .semibold)).foregroundStyle(T.ink)
             Spacer()
             if m.admin {
-                Button { let c = m.current.first; editing = UpdateDraft(title: c.map { lshort($0.title) } ?? "", author: c?.author ?? "", cover: c?.cover?.absoluteString, bookURL: c?.bookURL, place: c?.place ?? "", position: c?.position.flatMap { $0 == "TBD" ? nil : $0 } ?? "") } label: {
+                Button { let c = m.current.first; editing = UpdateDraft(title: c.map { lshort($0.title) } ?? "", author: c?.author ?? "", cover: c?.cover?.absoluteString, bookURL: c?.bookURL, place: c?.place ?? "", position: c?.position.flatMap { $0 == "TBD" ? nil : $0 } ?? "", year: c?.year) } label: {
                     Text("Update").font(.sans(13, .bold)).foregroundStyle(T.ink).padding(.horizontal, 14).frame(height: 30).background(Capsule().fill(Color(rgb: 0x0c0e08, 0.08)))
                 }.buttonStyle(.plain)
             }
@@ -1076,6 +1148,7 @@ struct LibraryScreen: View {
                 // an administrator's tap on a finished club book asks what to do with it; removing it asks again in its own words
                 .confirmationDialog(pastPick.map { "“\(lshort($0.title))”" } ?? "", isPresented: Binding(get: { pastPick != nil }, set: { if !$0 { pastPick = nil } }), titleVisibility: .visible) {
                     Button("Open the book") { if let b = pastPick { openPast(b) } }
+                    if let b = pastPick { ForEach(m.moveYears(b), id: \.self) { y in Button("Move to LOTM \(String(y))") { Task { await m.setYear(b, y) } } } }
                     Button("Remove from LOTM’s books", role: .destructive) { if let b = pastPick { Task { await m.removePast(b) } } }
                 } message: { Text("Removing it takes it off the club’s shelf only. Members’ own shelves, ratings and notes are not touched.") }
         }
@@ -1484,7 +1557,10 @@ private struct ClubBookSheet: View {
     }
 }
 
-struct UpdateDraft: Identifiable { let id = UUID(); var title = "", author = "", cover: String? = nil, bookURL: String? = nil, publisher: String? = nil, place = "", position = "", page = "", file = "", notes = "", hasDate = false, when = Date() }
+struct UpdateDraft: Identifiable { let id = UUID(); var title = "", author = "", cover: String? = nil, bookURL: String? = nil, publisher: String? = nil, place = "", position = "", page = "", file = "", notes = "", hasDate = false, when = Date()
+    /// The year the group reads it; nil takes it from the study date, else this year.
+    var year: Int? = nil
+}
 
 /// Administrators: post the club's reading (book, what to read, when and where the next study is).
 private struct UpdateSheet: View {
@@ -1492,6 +1568,12 @@ private struct UpdateSheet: View {
     @ObservedObject var m: LibraryModel
     let find: (UpdateDraft) -> Void
     let close: () -> Void
+    private var yearChoices: [Int] { [m.year - 1, m.year, m.year + 1].filter { m.closedYears[$0] == nil } }
+    /// The year in force: the one chosen, else the one this book already has, else the study date's, else this year.
+    private var chosenYear: Int {
+        let y = d.year ?? m.current.first { lsame($0.title, d.title) }?.year ?? (d.hasDate ? Calendar.current.component(.year, from: d.when) : m.year)
+        return yearChoices.contains(y) ? y : m.year
+    }
     var body: some View {
         SheetBody {
             VStack(alignment: .leading, spacing: 10) {
@@ -1507,6 +1589,21 @@ private struct UpdateSheet: View {
                 if d.hasDate { DatePicker("When", selection: $d.when, displayedComponents: [.date, .hourAndMinute]).font(.sans(15)).foregroundStyle(T.ink) }
                 LField(label: "Where", text: $d.place, hint: "A place or address")
                 LField(label: "Reading file link (optional)", text: $d.file); LField(label: "Notes", text: $d.notes)
+                // the year the group reads it: from the study date unless chosen; a closed year can't be picked
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("YEAR THE GROUP READS IT").font(.sans(11.5, .bold)).tracking(0.9).foregroundStyle(T.muted)
+                    HStack(spacing: 8) {
+                        ForEach(yearChoices, id: \.self) { y in
+                            Button { d.year = y } label: {
+                                Text(String(y)).font(.sans(14, chosenYear == y ? .bold : .regular)).foregroundStyle(chosenYear == y ? T.paper : T.ink)
+                                    .frame(maxWidth: .infinity).frame(height: 34).background(Capsule().fill(chosenYear == y ? T.ink : Color(rgb: 0x0c0e08, 0.08)))
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("club-year-\(y)")
+                        }
+                    }
+                    Text("Set from the study date unless you choose. A locked year can’t be picked.").font(.sans(12.5)).foregroundStyle(T.muted)
+                }
+                .padding(.top, 4)
                 Button("Post update") {
                     guard !d.title.trimmingCharacters(in: .whitespaces).isEmpty else { m.say("Book title is required"); return }
                     func v(_ s: String?) -> Any { (s ?? "").isEmpty ? NSNull() as Any : s! }
@@ -1517,7 +1614,8 @@ private struct UpdateSheet: View {
                     let ct: Any = total.map { $0 as Any } ?? (NSNull() as Any)
                     let row: [String: Any] = ["book_title": d.title, "book_author": v(d.author), "book_publisher": v(d.publisher), "reading_position": v(d.position), "club_page": cp, "club_total": ct, "book_url": v(d.bookURL), "cover_url": v(d.cover),
                                               "reading_file_url": v(d.file), "synopsis": v(d.notes), "study_at": d.hasDate ? liso(d.when) as Any : NSNull(), "study_location": v(d.place),
-                                              "study_location_url": d.place.isEmpty ? NSNull() as Any : "https://www.google.com/maps/search/?api=1&query=\(d.place.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")"]
+                                              "study_location_url": d.place.isEmpty ? NSNull() as Any : "https://www.google.com/maps/search/?api=1&query=\(d.place.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")",
+                                              "read_year": chosenYear]
                     Task { if await m.postUpdate(row) { close() } }
                 }.buttonStyle(LBtn())
             }

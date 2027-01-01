@@ -245,8 +245,7 @@ final class LOTMUITests: XCTestCase {
         let words = mark("note")
         write(words, note: true)
         app.buttons["Library"].tap(); pause(1.5)
-        let notes = app.buttons["Notes"].firstMatch
-        if notes.exists { notes.tap(); pause(2) }
+        openNotes()
         let entry = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
         XCTAssert(entry.waitForExistence(timeout: 20), "The note wasn't in the notebook"); shot("note-listed")
         // long-press › Delete asks first: nothing is deleted on one tap (Joshua, Dec 22). Cancel, and the note is still there.
@@ -278,11 +277,21 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(entry.waitForNonExistence(timeout: 15), "The deleted note stayed in the notebook"); shot("note-deleted")
     }
 
+    /// The notebook lives inside My Library (there is no Notes tab): "See all" in My Notes, at the foot of that page.
+    private func openNotes() {
+        let mine = app.buttons["My Library"].firstMatch
+        if mine.waitForExistence(timeout: 10) { mine.tap(); pause(1.5) }
+        let all = app.buttons["lib-notes"].firstMatch
+        var n = 0
+        while !(all.exists && all.isHittable) && n < 12 { app.swipeUp(); n += 1; pause(0.6) }
+        XCTAssert(all.exists, "My Library has no way to the notes")
+        all.tap(); pause(2)
+    }
     /// The Drafting Board opens and draws.
     func testBoard() throws {
         try signedIn()
         app.buttons["Library"].tap(); pause(1.5)
-        if app.buttons["Notes"].firstMatch.exists { app.buttons["Notes"].firstMatch.tap(); pause(1.5) }
+        openNotes()
         let board = app.buttons["Board"].firstMatch
         XCTAssert(board.waitForExistence(timeout: 10), "No way to the Drafting Board from the notebook")
         board.tap(); pause(6); shot("board")
@@ -293,7 +302,12 @@ final class LOTMUITests: XCTestCase {
     func testScreensOpen() throws {
         try signedIn()
         app.buttons["Library"].tap(); pause(2); shot("library")
-        for tab in ["My Library", "LOTM", "Notes"] where app.buttons[tab].firstMatch.exists { app.buttons[tab].firstMatch.tap(); pause(1.5); shot(tab) }
+        XCTAssert(app.buttons["LOTM Library"].firstMatch.waitForExistence(timeout: 10), "The Library has no “LOTM Library” tab")
+        XCTAssertFalse(app.buttons["Notes"].firstMatch.exists && app.buttons["LOTM"].firstMatch.exists, "The old three tabs are still there")
+        for tab in ["LOTM Library", "My Library"] where app.buttons[tab].firstMatch.exists { app.buttons[tab].firstMatch.tap(); pause(1.5); shot(tab) }
+        openNotes()
+        XCTAssert(app.buttons["notes-back"].firstMatch.waitForExistence(timeout: 8), "The notebook didn't open from My Library")
+        app.buttons["notes-back"].firstMatch.tap(); pause(1.5)
         let chat = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chat'")).firstMatch
         if chat.exists && chat.isHittable { chat.tap(); pause(3); shot("chat") }
         let settings = app.buttons["Settings"].firstMatch
