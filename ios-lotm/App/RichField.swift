@@ -218,6 +218,10 @@ enum RichText {
         let para = Aztec.ParagraphStyle.default
         para.lineSpacing = pt * 0.16
         para.regularLineSpacing = pt * 0.16
+        // A Return starts the next line straight under the last, as the post shows it (`Written`): the editor's own
+        // style puts 8 pt after a paragraph and 8 before the next, which the post never had (Joshua, Dec 31).
+        para.regularParagraphSpacing = 2
+        para.regularParagraphSpacingBefore = 0
         para.blockquoteParagraphSpacing = 2
         para.blockquoteParagraphSpacingBefore = 2
         let tv = WriterView(defaultFont: font, defaultParagraphStyle: para, defaultMissingImage: UIImage())
@@ -424,6 +428,16 @@ enum RichText {
         let at = view.selectedTextRange?.start ?? view.endOfDocument
         let own = (view as? WriterView)?.editorsOwnCaret(for: at).height ?? 0
         return (view.caretRect(for: at).height, own, ceil(((view.typingAttributes[.font] as? UIFont) ?? view.defaultFont).lineHeight))
+    }
+    /// What a Return adds between two one-line paragraphs, beyond two lines of words and their own line spacing.
+    var returnGap: CGFloat {
+        let lm = view.layoutManager
+        lm.ensureLayout(for: view.textContainer)
+        var rects: [CGRect] = []
+        lm.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: lm.numberOfGlyphs)) { r, _, _, _, _ in rects.append(r) }
+        guard rects.count >= 2 else { return -1 }
+        let line = ((view.typingAttributes[.font] as? UIFont) ?? view.defaultFont).lineHeight + view.defaultParagraphStyle.regularLineSpacing
+        return rects[1].maxY - rects[0].minY - 2 * line
     }
     var marked: String { RichText.marked(view) }
     var markedAsNote: String { RichText.marked(view, quote: "> ") }
