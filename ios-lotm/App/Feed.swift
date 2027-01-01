@@ -779,8 +779,7 @@ struct PostCard: View {
                 Button { openMember(p.userId, web) } label: { Face(person, s: 36) }.buttonStyle(.plain)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(person?.name ?? "Member").font(.memberName(15)).foregroundStyle(T.ink).lineLimit(1).layoutPriority(1)
-                        if let h = person?.handle { Text(h).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1) }
+                        Text(person?.name ?? "Member").font(.sans(15, .bold)).foregroundStyle(T.ink).lineLimit(1).layoutPriority(1)
                     }
                     Text(kindLine).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1)
                 }
@@ -1028,8 +1027,8 @@ private struct QuoteEmbed: View {
     @ObservedObject var m: FeedModel
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) { Face(m.people[userId], s: 20); Text(m.people[userId]?.name ?? "").font(.memberName(14)).foregroundStyle(T.ink) }
-            Text(text).font(.written(16)).foregroundStyle(T.ink).lineLimit(3).multilineTextAlignment(.leading)
+            HStack(spacing: 6) { Face(m.people[userId], s: 20); Text(m.people[userId]?.name ?? "").font(.sans(14, .semibold)).foregroundStyle(T.ink) }
+            Text(text).font(.serif(16)).foregroundStyle(T.ink).lineLimit(3).multilineTextAlignment(.leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 12).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 12).stroke(T.border))

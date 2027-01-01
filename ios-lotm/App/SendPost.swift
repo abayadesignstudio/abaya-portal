@@ -19,11 +19,11 @@ struct ChatPostCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     Face(name: author?.name ?? "", url: author?.avatar, s: 22)
-                    Text(author?.name ?? "Member").font(.memberName(14)).foregroundStyle(T.ink).lineLimit(1)
+                    Text(author?.name ?? "Member").font(.sans(14, .bold)).foregroundStyle(T.ink).lineLimit(1)
                 }
                 .padding(.horizontal, 12).padding(.top, 10)
                 if !ref.text.isEmpty {
-                    Text(ref.text).font(.written(16)).foregroundStyle(T.ink).lineLimit(5).multilineTextAlignment(.leading)
+                    Text(ref.text).font(.serif(16)).foregroundStyle(T.ink).lineLimit(5).multilineTextAlignment(.leading)
                         .padding(.horizontal, 12).padding(.top, 6)
                 }
                 if let ph = ref.photo {

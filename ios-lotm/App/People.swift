@@ -168,7 +168,7 @@ struct MemberScreen: View {
                     Text(person?.name ?? "Member").font(.serif(24, .semibold)).foregroundStyle(T.ink)
                     Text([since.map { "Member since \($0.formatted(.dateTime.month(.wide).year()))" }, role == "member" ? nil : role.capitalized].compactMap { $0 }.joined(separator: " · "))
                         .font(.sans(14)).foregroundStyle(T.muted)
-                    if !bio.isEmpty { Text(bio).font(.written(17)).foregroundStyle(T.ink).lineSpacing(writtenLead(17)).fixedSize(horizontal: false, vertical: true).padding(.top, 10) }
+                    if !bio.isEmpty { Text(bio).font(.serif(17)).foregroundStyle(T.ink).lineSpacing(3).fixedSize(horizontal: false, vertical: true).padding(.top, 10) }
                     if !reads.isEmpty { shelf.padding(.top, 14) }
                     HStack(spacing: 16) { stat(mine.posts.count, "posts"); stat(replies.count, "replies"); stat(finished, "books read") }.padding(.top, 10)
                 }
@@ -194,7 +194,7 @@ struct MemberScreen: View {
                                 Face(name: person?.name ?? "", url: person?.avatar, s: 36)
                                 VStack(alignment: .leading, spacing: 3) {
                                     (Text(person?.name ?? "").font(.sans(14, .semibold)).foregroundColor(T.ink) + Text(" · Reply · \(stamp(r.created))").font(.sans(14)).foregroundColor(T.muted))
-                                    Text(r.body).font(.written(17)).foregroundStyle(T.ink).lineSpacing(writtenLead(17)).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                    Text(r.body).font(.serif(17)).foregroundStyle(T.ink).lineSpacing(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 0)
                             }

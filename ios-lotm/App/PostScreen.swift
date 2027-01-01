@@ -434,7 +434,7 @@ struct PostScreen: View {
             HStack(alignment: .bottom, spacing: 4) {
                 Face(name: m.person(m.me).name, url: m.person(m.me).avatar, s: 36).padding(.bottom, 1)
                 TextField("", text: $text, prompt: Text(first.isEmpty ? "Add a comment…" : "Reply to \(first)…").foregroundColor(T.muted), axis: .vertical)
-                    .font(.written(20)).foregroundStyle(T.ink).lineLimit(1...6).focused($typing)
+                    .font(.serif(20)).foregroundStyle(T.ink).lineLimit(1...6).focused($typing)
                     .padding(.horizontal, 4).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).frame(minHeight: 38)
                 PhotosPicker(selection: $pick, matching: .images) { GlyphView(n: "image", s: 23, w: 1.9).foregroundStyle(T.ink).frame(width: 38, height: 38).contentShape(Rectangle()) }
                     .onChange(of: pick) { _, it in
@@ -478,8 +478,8 @@ private struct PostBody: View {
                 HStack(spacing: 10) {
                     Button { m.close(); m.webGo("/member/\(p.userId)") } label: { Face(name: m.person(p.userId).name, url: m.person(p.userId).avatar, s: 44 * z) }.buttonStyle(.plain)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(m.person(p.userId).name).font(.memberName(15 * z)).foregroundStyle(T.ink)
-                        let sub = ([m.person(p.userId).handle].compactMap { $0 } + p.tags.map { "#" + $0 }).joined(separator: " · ")
+                        Text(m.person(p.userId).name).font(.sans(15 * z, .bold)).foregroundStyle(T.ink)
+                        let sub = p.tags.map { "#" + $0 }.joined(separator: " · ")
                         if !sub.isEmpty { Text(sub).font(.sans(13 * z)).foregroundStyle(T.muted).lineLimit(1) }
                     }
                     Spacer()
@@ -493,8 +493,8 @@ private struct PostBody: View {
             if let q = p.quoted {
                 Button { m.id = q.id; m.post = nil; m.parts = []; m.replies = []; Task { _ = await m.load() } } label: {
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) { Face(name: m.person(q.userId).name, url: m.person(q.userId).avatar, s: 20); Text(m.person(q.userId).name).font(.memberName(14)).foregroundStyle(T.ink) }
-                        Text(q.text).font(.written(16)).foregroundStyle(T.ink).lineLimit(3).multilineTextAlignment(.leading)
+                        HStack(spacing: 6) { Face(name: m.person(q.userId).name, url: m.person(q.userId).avatar, s: 20); Text(m.person(q.userId).name).font(.sans(14, .semibold)).foregroundStyle(T.ink) }
+                        Text(q.text).font(.serif(16)).foregroundStyle(T.ink).lineLimit(3).multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 12).fill(T.card)).overlay(RoundedRectangle(cornerRadius: 12).stroke(T.border))
@@ -555,8 +555,7 @@ private struct ReplyCard: View {
             Button { m.close(); m.webGo("/member/\(r.userId)") } label: { Face(name: m.person(r.userId).name, url: m.person(r.userId).avatar, s: 36) }.buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(m.person(r.userId).name).font(.memberName(15)).foregroundStyle(T.ink).lineLimit(1).layoutPriority(1)
-                    if let h = m.person(r.userId).handle { Text(h).font(.sans(13)).foregroundStyle(T.muted).lineLimit(1) }
+                    Text(m.person(r.userId).name).font(.sans(15, .bold)).foregroundStyle(T.ink).lineLimit(1).layoutPriority(1)
                     if r.hidden { Text("· hidden").font(.sans(12)).foregroundStyle(T.muted) }
                     Spacer(minLength: 0)
                     Menu {
@@ -575,7 +574,7 @@ private struct ReplyCard: View {
                     (Text("Replying to ").foregroundColor(T.muted) + Text("@\(m.person(parent.userId).name.split(separator: " ").first.map(String.init) ?? "")").foregroundColor(T.ticker)).font(.sans(13)).padding(.top, 1)
                 }
                 if !r.body.isEmpty {
-                    Text(linked(r.body)).font(.written(18.5)).foregroundStyle(T.ink).lineSpacing(writtenLead(18.5)).textSelection(.enabled)
+                    Text(linked(r.body)).font(.serif(18.5, .medium)).foregroundStyle(T.ink).lineSpacing(max(0, 18.5 * 1.36 - 18.5 * 1.305)).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
                 }
                 if let u = r.attachment {

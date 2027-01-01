@@ -21,6 +21,8 @@ struct RichField: UIViewRepresentable {
     var minHeight: CGFloat = 0
     /// The mark the stored words carry before a quoted line: "▎ " in posts, "> " in notes.
     var qmark = "▎ "
+    /// A note's editor: the sans. The post writer leaves it off and writes in the serif, as the post is shown.
+    var sans = false
     /// A number that takes the keyboard into the box each time it changes.
     var focus = 0
     /// When set, the box takes the keyboard as this turns true and gives it up as it turns false.
@@ -30,7 +32,7 @@ struct RichField: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> Aztec.TextView {
-        let tv = RichText.editor(size: size, color: UIColor(color), italic: italic)
+        let tv = RichText.editor(size: size, color: UIColor(color), italic: italic, sans: sans)
         tv.delegate = context.coordinator
         tv.accessibilityIdentifier = "compose-field"
 
@@ -69,7 +71,7 @@ struct RichField: UIViewRepresentable {
         #if DEBUG
         if NSClassFromString("XCTestCase") != nil { print("PROBE[box size] proposed \(proposal) fits \(h) frame \(uiView.frame) length \(uiView.textStorage.length)") }
         #endif
-        return CGSize(width: w, height: max(ceil(h), writtenSize(size) * 1.5, minHeight))
+        return CGSize(width: w, height: max(ceil(h), (sans ? writtenSize(size) : typeSize(size)) * 1.5, minHeight))
     }
 
     static func dismantleUIView(_ tv: Aztec.TextView, coordinator: Coordinator) { coordinator.stop() }
@@ -211,13 +213,15 @@ final class WriterView: Aztec.TextView {
 /// The two forms of a post's words: lines with a mark before each quoted or listed one (what the app stores and
 /// posts from), and the editor's own paragraphs.
 enum RichText {
-    /// The editor as the writer shows it: the club's sans (members' writing), cream ink, a cream rule beside a quote, no background.
-    @MainActor static func editor(size: CGFloat, color: UIColor = UIColor(T.ink), italic: Bool = false) -> Aztec.TextView {
-        // The writer is set as the post is (what is seen in the draft is what the post shows): members' writing in the sans.
-        let font = UIFont.written(size, italic: italic)
+    /// The editor as the writer shows it: the club's serif for a post (the sans for a note), cream ink, a cream rule beside a quote, no background.
+    @MainActor static func editor(size: CGFloat, color: UIColor = UIColor(T.ink), italic: Bool = false, sans: Bool = false) -> Aztec.TextView {
+        // The writer is set as what it writes will be shown: a post in the serif, a note in the sans (Joshua, Jan 1).
+        let pt = typeSize(size)
+        let font = sans ? UIFont.written(size, italic: italic) : (UIFont(name: italic ? "EBGaramond-Italic" : "EBGaramond-Regular", size: pt) ?? UIFont.systemFont(ofSize: pt))
+        let lead = sans ? writtenLead(size) : pt * 0.16
         let para = Aztec.ParagraphStyle.default
-        para.lineSpacing = writtenLead(size)
-        para.regularLineSpacing = writtenLead(size)
+        para.lineSpacing = lead
+        para.regularLineSpacing = lead
         // A Return starts the next line straight under the last, as the post shows it (`Written`): the editor's own
         // style puts 8 pt after a paragraph and 8 before the next, which the post never had (Joshua, Dec 31).
         para.regularParagraphSpacing = 2

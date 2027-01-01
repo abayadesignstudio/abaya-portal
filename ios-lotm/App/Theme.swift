@@ -301,17 +301,22 @@ struct SheetBody<Content: View>: View {
 /// breaks kept, web addresses tappable.
 /// A post's writing, paragraph by paragraph. A quoted passage (marked when the post is loaded) keeps its line down the left.
 struct Paras: View { let text: String; var size: CGFloat = 18; var leading: CGFloat = 1.4; var gap: CGFloat = 6; var weight: Font.Weight = .regular
+    /// A post is set in the serif; a note (members' private writing) in the sans (Joshua, Jan 1).
+    var sans = false
+    private var face: Font { sans ? .written(size, weight) : .serif(size, weight) }
+    private var lead: CGFloat { sans ? writtenLead(size) : max(0, size * leading - size * 1.305) }
+    private var markWidth: CGFloat { sans ? writtenSize(size) * 1.1 : size * 0.9 }
     // What is seen in the writer is what the post shows (Joshua, Dec 22): a quoted passage is upright with a solid line
     // down its left, never italic; a bullet or number hangs beside its item as the editor draws it.
     var body: some View {
         let ps = text.replacingOccurrences(of: "\r", with: "").split(separator: #/\n[ \t]*\n+/#).map { String($0).trimmingCharacters(in: .newlines) }.filter { !$0.isEmpty }
         VStack(alignment: .leading, spacing: gap) { ForEach(Array(ps.enumerated()), id: \.offset) { _, p in
             let quote = p.hasPrefix(quoteMark), words = quote ? String(p.dropFirst()) : p
-            VStack(alignment: .leading, spacing: writtenLead(size)) {
+            VStack(alignment: .leading, spacing: lead) {
                 ForEach(Array(Self.runs(words).enumerated()), id: \.offset) { _, r in
                     if let mark = r.mark {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(mark).font(.written(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: writtenSize(size) * 1.1, alignment: .trailing)
+                            Text(mark).font(face).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: markWidth, alignment: .trailing)
                             line(r.text)
                         }
                     } else { line(r.text) }
@@ -322,7 +327,7 @@ struct Paras: View { let text: String; var size: CGFloat = 18; var leading: CGFl
             .padding(.vertical, quote ? 2 : 0)
         } } }
     private func line(_ t: String) -> some View {
-        Text(linked(t)).font(.written(size, weight)).foregroundStyle(T.ink).lineSpacing(writtenLead(size))
+        Text(linked(t)).font(face).foregroundStyle(T.ink).lineSpacing(lead)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
     /// A paragraph as runs: each list item on its own with its mark ("•" or "3."), the lines between them together.
@@ -344,7 +349,11 @@ struct Written: View {
     var size: CGFloat = 18
     var leading: CGFloat = 1.4
     var weight: Font.Weight = .regular
-    private var lineGap: CGFloat { writtenLead(size) }
+    /// A post is set in the serif; a note in the sans (Joshua, Jan 1).
+    var sans = false
+    private var face: Font { sans ? .written(size, weight) : .serif(size, weight) }
+    private var markWidth: CGFloat { sans ? writtenSize(size) * 1.1 : size * 0.9 }
+    private var lineGap: CGFloat { sans ? writtenLead(size) : max(0, size * leading - size * 1.305) }
     var body: some View {
         VStack(alignment: .leading, spacing: lineGap + 2) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
@@ -365,12 +374,12 @@ struct Written: View {
         }
     }
     private func line(_ t: String) -> some View {
-        Text(linked(t)).font(.written(size, weight)).foregroundStyle(T.ink).lineSpacing(lineGap)
+        Text(linked(t)).font(face).foregroundStyle(T.ink).lineSpacing(lineGap)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
     private func item(_ mark: String, _ t: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(mark).font(.written(size, weight)).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: writtenSize(size) * 1.1, alignment: .trailing)
+            Text(mark).font(face).foregroundStyle(T.ink).monospacedDigit().frame(minWidth: markWidth, alignment: .trailing)
             line(t)
         }
     }
