@@ -194,6 +194,27 @@ final class WriterView: Aztec.TextView {
         r.size.height = h
         return r
     }
+    /// Paste brings in the words and nothing else. The editor's own paste takes whatever is on the clipboard: a web
+    /// page's formatting, a link, a picture. A post holds none of those, and a picture stopped the app outright (the
+    /// editor ends the app when it meets a picture and has nobody to ask about it): Joshua's crash, Jan 1, build 241,
+    /// three times running, pasting into a quote. The words go in as if typed, so they take the quote or list they land in.
+    override func paste(_ sender: Any?) {
+        guard let words = UIPasteboard.general.string, !words.isEmpty else { return }
+        insertText(words.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"))
+    }
+    override func pasteWithoutFormatting(_ sender: Any?) { paste(sender) }
+    /// Only words can be dropped in or pasted by the system's other routes, for the same reason.
+    override var pasteConfiguration: UIPasteConfiguration? {
+        get { UIPasteConfiguration(forAccepting: NSString.self) }
+        set { }
+    }
+    override func paste(itemProviders: [NSItemProvider]) {
+        guard let p = itemProviders.first(where: { $0.canLoadObject(ofClass: NSString.self) }) else { return }
+        _ = p.loadObject(ofClass: NSString.self) { [weak self] s, _ in
+            guard let words = s as? String, !words.isEmpty else { return }
+            DispatchQueue.main.async { self?.insertText(words) }
+        }
+    }
     #if DEBUG
     /// The cursor as the editor alone would draw it, for the checks' log.
     func editorsOwnCaret(for position: UITextPosition) -> CGRect { super.caretRect(for: position) }

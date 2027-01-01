@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 /// The app's own checks, run in the simulator before a build may go to TestFlight (and by hand: Actions ›
 /// "Life of the Mind iOS walk-through"). Each test photographs its steps, so a failure can be seen, not just read.
@@ -277,32 +278,34 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(entry.waitForNonExistence(timeout: 15), "The deleted note stayed in the notebook"); shot("note-deleted")
     }
 
-    /// Joshua's recording, Jan 1 (build 241): a new, empty post; a long press in the box; the Paste / Select / Select All
-    /// menu; then the app was gone. This walks the same way and says in the log what happened (`PROBE[writer menu]`);
-    /// the step after the checks prints the crash report if there was one. It does not fail the build yet: it is here
-    /// to find the fault. Once fixed, take the expected-failure wrapper away so it holds the fix.
-    func testWriterMenuOnEmptyPost() throws {
+    /// Joshua's crash, Jan 1 (build 241, three times running): the Quote tool on a new post, a long press, Paste, and
+    /// the app was gone. The clipboard here holds what a web page gives: words, their HTML and a picture in it. Paste
+    /// must leave the writer standing with the words in it, and nothing but the words.
+    func testPasteIntoAQuote() throws {
         try signedIn()
+        UIPasteboard.general.setItems([["public.html": "<p>LOTM test pasted <b>words</b> <img src=\"https://lotmstudy.org/icon.png\"> from a page</p>".data(using: .utf8)!,
+                                        "public.utf8-plain-text": "LOTM test pasted words from a page"]])
         dock.tap()
         XCTAssert(app.buttons["compose-send"].waitForExistence(timeout: 10), "The writer didn't open")
         let field = app.textViews.firstMatch
         XCTAssert(field.waitForExistence(timeout: 5), "The writer has no box to type in")
-        let loose = XCTExpectedFailure.Options()
-        loose.isStrict = false
-        XCTExpectFailure("Looking for the crash in Joshua's recording", options: loose) {
-            field.tap(); pause(0.6)
-            for (step, choice) in [("empty", "Select All"), ("empty", "Select"), ("after Return", "Select All"), ("after Return", "Select")] {
-                if step == "after Return" { field.typeText("\n"); pause(0.4) }
-                field.press(forDuration: 1.1); pause(0.9)
-                let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", choice)).firstMatch
-                let offered = item.exists
-                if offered { item.tap(); pause(1.2) }
-                let alive = app.state == .runningForeground && app.buttons["compose-send"].exists
-                print("PROBE[writer menu] \(step), \(choice): offered \(offered), writer still there \(alive)")
-                XCTAssert(alive, "The app went away after “\(choice)” in a post that was \(step)")
-                if !alive { break }
-            }
-        }
+        field.tap(); pause(0.6)
+        let quote = app.buttons["Quote"].firstMatch
+        XCTAssert(quote.exists, "The writer has no Quote tool")
+        quote.tap(); pause(0.6)
+        field.press(forDuration: 1.1); pause(0.9)
+        let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
+        guard paste.waitForExistence(timeout: 4) else { print("PROBE[paste] the menu offered no Paste"); throw XCTSkip("The simulator's menu offered no Paste") }
+        paste.tap(); pause(1.0)
+        // iOS may ask first whether the app may read the clipboard
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = board.buttons["Allow Paste"].firstMatch
+        if allow.waitForExistence(timeout: 2) { allow.tap(); pause(1.0) }
+        let alive = app.state == .runningForeground && app.buttons["compose-send"].exists
+        let got = (field.exists ? field.value as? String : nil) ?? ""
+        print("PROBE[paste] writer still there \(alive), words in the box \(got.contains("pasted words"))")
+        XCTAssert(alive, "The app went away on Paste into a quote")
+        XCTAssert(got.contains("LOTM test pasted words from a page"), "Paste didn't put the words in the box")
     }
     /// The notebook lives inside My Library (there is no Notes tab): "See all" in My Notes, at the foot of that page.
     private func openNotes() {
