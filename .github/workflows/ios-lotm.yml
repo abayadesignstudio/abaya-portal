@@ -38,6 +38,28 @@ jobs:
             -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/checks.xcresult" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 2>&1 | tee test.log | grep -E "error:|Test Case|TEST SUCC|TEST FAIL|XCTAssert|skipped|failed|TREE|PROBE" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" test.log
+      # If the app crashed under the checks, say where: the kind of fault and the crashed thread's first frames.
+      # (Code names only: the checks use the test member and made-up words.)
+      - name: Print the crash report, if the app crashed
+        if: ${{ !cancelled() }}
+        run: |
+          f=$(ls -t ~/Library/Logs/DiagnosticReports/LifeOfTheMind*.ips 2>/dev/null | head -1 || true)
+          if [ -z "$f" ]; then echo "CRASH[none] the app did not crash under the checks"; exit 0; fi
+          python3 - "$f" <<'PY' || true
+          import json, sys
+          raw = open(sys.argv[1]).read()
+          body = json.loads(raw.split("\n", 1)[1])
+          imgs = [i.get("name", "?") for i in body.get("usedImages", [])]
+          print("CRASH[file]", sys.argv[1].split("/")[-1])
+          print("CRASH[exception]", json.dumps(body.get("exception", {}))[:400])
+          print("CRASH[termination]", json.dumps(body.get("termination", {}))[:400])
+          for k, v in (body.get("asi") or {}).items(): print("CRASH[info]", k, str(v)[:600])
+          lem = body.get("lastExceptionBacktrace") or []
+          th = next((t for t in body.get("threads", []) if t.get("triggered")), {})
+          for name, frames in (("last exception", lem), ("crashed thread", th.get("frames", []))):
+              for n, fr in enumerate(frames[:40]):
+                  print("CRASH[%s] %2d %s %s +%s" % (name, n, imgs[fr["imageIndex"]] if fr.get("imageIndex", -1) < len(imgs) else "?", fr.get("symbol", "?"), fr.get("symbolLocation", "")))
+          PY
       # The screens, drawn with made-up data, against their kept pictures. Skipped until the first pictures are recorded.
       - name: Compare the screen pictures
         if: ${{ !cancelled() }}

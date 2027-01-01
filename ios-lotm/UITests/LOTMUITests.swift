@@ -277,6 +277,33 @@ final class LOTMUITests: XCTestCase {
         XCTAssert(entry.waitForNonExistence(timeout: 15), "The deleted note stayed in the notebook"); shot("note-deleted")
     }
 
+    /// Joshua's recording, Jan 1 (build 241): a new, empty post; a long press in the box; the Paste / Select / Select All
+    /// menu; then the app was gone. This walks the same way and says in the log what happened (`PROBE[writer menu]`);
+    /// the step after the checks prints the crash report if there was one. It does not fail the build yet: it is here
+    /// to find the fault. Once fixed, take the expected-failure wrapper away so it holds the fix.
+    func testWriterMenuOnEmptyPost() throws {
+        try signedIn()
+        dock.tap()
+        XCTAssert(app.buttons["compose-send"].waitForExistence(timeout: 10), "The writer didn't open")
+        let field = app.textViews.firstMatch
+        XCTAssert(field.waitForExistence(timeout: 5), "The writer has no box to type in")
+        let loose = XCTExpectedFailure.Options()
+        loose.isStrict = false
+        XCTExpectFailure("Looking for the crash in Joshua's recording", options: loose) {
+            field.tap(); pause(0.6)
+            for (step, choice) in [("empty", "Select All"), ("empty", "Select"), ("after Return", "Select All"), ("after Return", "Select")] {
+                if step == "after Return" { field.typeText("\n"); pause(0.4) }
+                field.press(forDuration: 1.1); pause(0.9)
+                let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", choice)).firstMatch
+                let offered = item.exists
+                if offered { item.tap(); pause(1.2) }
+                let alive = app.state == .runningForeground && app.buttons["compose-send"].exists
+                print("PROBE[writer menu] \(step), \(choice): offered \(offered), writer still there \(alive)")
+                XCTAssert(alive, "The app went away after “\(choice)” in a post that was \(step)")
+                if !alive { break }
+            }
+        }
+    }
     /// The notebook lives inside My Library (there is no Notes tab): "See all" in My Notes, at the foot of that page.
     private func openNotes() {
         let mine = app.buttons["My Library"].firstMatch
