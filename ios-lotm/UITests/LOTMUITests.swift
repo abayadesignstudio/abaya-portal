@@ -403,7 +403,7 @@ final class LOTMUITests: XCTestCase {
         let oldest = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "For Consideration")).firstMatch
         // swipe in fives and look between them: a lookup after every swipe kept the simulator from ever settling
         var swipes = 0
-        while !oldest.exists && swipes < 70 { for _ in 0..<5 { app.swipeUp(velocity: .fast) }; swipes += 5; pause(1) }
+        while !oldest.exists && swipes < 70 { for _ in 0..<5 { app.swipeUp(velocity: .fast) }; swipes += 5; pause(1); print("TREE[older] \(swipes) swipes, foot mark showing: \(app.descendants(matching: .any).matching(identifier: "feed-more").firstMatch.exists)") }
         print("TREE[older] oldest post found: \(oldest.exists) after \(swipes) swipes")
         XCTAssert(oldest.exists, "Scrolling never reached the club's oldest post: older pages didn't load")
     }
@@ -452,6 +452,13 @@ final class LOTMUITests: XCTestCase {
         if app.buttons["shelf-reading"].isSelected { app.buttons["shelf-reading"].tap(); if app.buttons["Remove"].waitForExistence(timeout: 5) { app.buttons["Remove"].tap() }; pause(2) }
         if let on = (1...5).last(where: { app.buttons["star-\($0)"].isSelected }) { app.buttons["star-\(on)"].tap(); pause(2) }
         app.buttons["shelf-reading"].tap(); pause(2)
+        // the tap can land before the page is ready for it: wait for the shelf to show as chosen, and tap once more if it doesn't
+        let onShelf = NSPredicate(format: "isSelected == true")
+        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: onShelf, object: app.buttons["shelf-reading"])], timeout: 8) != .completed {
+            print("TREE[book] the first shelf tap didn't take; tapping again"); app.buttons["shelf-reading"].tap()
+            XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: onShelf, object: app.buttons["shelf-reading"])], timeout: 8), .completed, "The shelf didn't take")
+        }
+        pause(2)
         app.buttons["star-4"].tap(); pause(2)
         XCTAssert(app.buttons["star-4"].isSelected && !app.buttons["star-5"].isSelected, "The rating didn't take")
         app.buttons["review-write"].tap()

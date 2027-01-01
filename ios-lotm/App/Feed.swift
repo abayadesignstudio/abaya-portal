@@ -438,7 +438,11 @@ struct FeedScreen: View {
                                 .onAppear { if p.id == m.posts.last?.id { Task { await m.more() } } }   // the last post in view: fetch the next page
                         }
                         if m.loaded && !m.ended && !m.posts.isEmpty {
-                            ProgressView().tint(T.muted).padding(20).task(id: m.rowLimit) { await m.more() }.accessibilityIdentifier("feed-more")
+                            // a spinner never comes to rest, and the simulator checks wait for the screen to be idle: under -lotmStill a still mark stands in
+                            Group {
+                                if UserDefaults.standard.bool(forKey: "lotmStill") { Circle().fill(T.muted.opacity(0.4)).frame(width: 8, height: 8) } else { ProgressView().tint(T.muted) }
+                            }
+                            .padding(20).task(id: m.rowLimit) { await m.more() }.accessibilityIdentifier("feed-more")
                         }
                         Color.clear.frame(height: 110)
                     }
