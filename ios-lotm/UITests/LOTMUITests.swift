@@ -313,6 +313,16 @@ final class LOTMUITests: XCTestCase {
         let alive = app.state == .runningForeground && app.buttons["compose-send"].exists
         let got = (field.exists ? field.value as? String : nil) ?? ""
         print("PROBE[paste] writer still there \(alive), words in the box \(got.contains("pasted words"))")
+        // Leave nothing behind: the writer keeps unsent words for the next time it opens, and in build 247 the next
+        // check's post began with these, so its delete confirmation named the wrong words.
+        if alive {
+            app.buttons["Cancel"].firstMatch.tap()
+            let drop = app.buttons["Delete post"].firstMatch
+            if drop.waitForExistence(timeout: 5) { drop.tap() }
+            let closed = app.buttons["compose-send"].waitForNonExistence(timeout: 10)
+            print("PROBE[paste] writer emptied and closed \(closed)")
+            XCTAssert(closed, "The writer didn't close after Cancel, Delete post")
+        }
         XCTAssert(alive, "The app went away on Paste into a quote")
         XCTAssert(got.contains("LOTM test pasted words from a page"), "Paste didn't put the words in the box")
     }
