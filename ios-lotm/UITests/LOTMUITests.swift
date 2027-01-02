@@ -296,9 +296,15 @@ final class LOTMUITests: XCTestCase {
         let quote = app.buttons["Quote"].firstMatch
         XCTAssert(quote.exists, "The writer has no Quote tool")
         quote.tap(); pause(0.6)
-        field.press(forDuration: 1.1); pause(0.9)
+        // a word first: on a wholly empty box the simulator's long press brought up no menu at all (build 246)
+        field.typeText("Said: "); pause(0.4)
         let paste = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Paste'")).firstMatch
-        guard paste.waitForExistence(timeout: 4) else { print("PROBE[paste] the menu offered no Paste"); throw XCTSkip("The simulator's menu offered no Paste") }
+        for way in ["a tap on the words", "a long press"] where !paste.exists {
+            if way == "a long press" { field.press(forDuration: 1.1) } else { field.tap() }
+            pause(0.9)
+            print("PROBE[paste] after \(way): Paste offered \(paste.exists); menu says \(app.menuItems.allElementsBoundByIndex.map(\.label))")
+        }
+        guard paste.waitForExistence(timeout: 3) else { print("PROBE[paste] the menu offered no Paste"); throw XCTSkip("The simulator's menu offered no Paste") }
         paste.tap(); pause(1.0)
         // iOS may ask first whether the app may read the clipboard
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -315,9 +321,15 @@ final class LOTMUITests: XCTestCase {
         let mine = app.buttons["My Library"].firstMatch
         if mine.waitForExistence(timeout: 10) { mine.tap(); pause(1.5) }
         let all = app.buttons["lib-notes"].firstMatch
+        // It must be clear of the bar at the foot of the screen before it is tapped: "hittable" is true of a button
+        // lying under that bar, and a tap there landed on the bar's Directory button (build 246).
+        let clear = app.frame.height - 150
+        func reachable() -> Bool { all.exists && all.frame.minY > 140 && all.frame.maxY < clear }
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)), to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.34))
         var n = 0
-        while !(all.exists && all.isHittable) && n < 12 { app.swipeUp(); n += 1; pause(0.6) }
-        XCTAssert(all.exists, "My Library has no way to the notes")
+        while !reachable() && n < 24 { from.press(forDuration: 0.05, thenDragTo: to); n += 1; pause(0.5) }
+        print("TREE[notes way] \(all.exists ? "\(all.frame)" : "not there") after \(n) drags, screen \(app.frame.height) tall")
+        XCTAssert(reachable(), "“See all” in My Notes can't be brought clear of the bar at the foot of the screen")
         all.tap(); pause(2)
     }
     /// The Drafting Board opens and draws.
